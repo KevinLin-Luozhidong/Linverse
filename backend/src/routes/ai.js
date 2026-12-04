@@ -3,7 +3,7 @@
 const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
-const { ask, askStream, listModels, isTimeSensitive } = require('../ai/providers');
+const { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators } = require('../ai/providers');
 const { ah, need } = require('./helpers');
 
 const router = express.Router();
@@ -90,7 +90,10 @@ function resolveImageForVision(imageUrl) {
 // 失败不留空会话，所以先调 AI、成功后才建会话存档。返回会话 id，串号时返回 null。
 // kbRefs：本轮 RAG 引用块，存进 assistant 消息的 metadata 里（迁移 011），
 // 重进历史会话时前端从这里还原引用块；没有引用时不传，存 '{}'。
+// 存库前剥掉回答末尾连续的分隔行（模型偶发答完后反复输出 ---，2026-11-28
+// 实测一条回答后跟了 569 行）；正文原样保留，只清末尾那串。
 async function saveTurn(profileId, conversationId, question, answer, kbRefs) {
+  const cleanAnswer = stripTrailingSeparators(answer);
   let cid = conversationId;
   if (cid) {
     // 防止串到别人的对话：必须同时匹配 profileId
@@ -101,7 +104,7 @@ async function saveTurn(profileId, conversationId, question, answer, kbRefs) {
     cid = (await dao.createConversation(profileId, title)).id;
   }
   await dao.addMessage(profileId, cid, 'user', question.trim());
-  await dao.addMessage(profileId, cid, 'assistant', answer, kbRefs && kbRefs.length ? { kbRefs } : undefined);
+  await dao.addMessage(profileId, cid, 'assistant', cleanAnswer, kbRefs && kbRefs.length ? { kbRefs } : undefined);
   return cid;
 }
 

@@ -26,6 +26,7 @@ stubModule(require.resolve('../src/ai/providers.js'), {
   askStream: async () => ({ answer: '桩回答', thinkSeconds: 0, webSearched: false }),
   listModels: async () => [],
   isTimeSensitive: realProviders.isTimeSensitive,
+  stripTrailingSeparators: realProviders.stripTrailingSeparators,
 });
 stubModule(require.resolve('../src/routes/kb.js'), {
   searchKbContext: async () => ({ context: '教材块', refs: [], faq: null }),

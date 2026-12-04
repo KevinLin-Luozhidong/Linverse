@@ -466,6 +466,20 @@ function stripUnbalancedQuotes(s) {
   }
   return text;
 }
+// 剥掉回答末尾连续的分隔行：模型偶发答完后反复输出 ---（2026-11-28 实测
+// 一条回答后跟了 569 行 ---，存库原文里就是这样）。只剥末尾连续的一串
+// （中间可隔空行），中间的分隔行、单个分隔行都不动；正文原样保留。
+// 提示词里各段之间就用 --- 分隔，模型顺着提示词结构复读分隔符是成因之一。
+function stripTrailingSeparators(s) {
+  const lines = String(s || '').split('\n');
+  let end = lines.length;
+  while (end > 0) {
+    const t = lines[end - 1].trim();
+    if (t === '' || /^(---+|\*\*\*+|___+)$/.test(t)) end -= 1;
+    else break;
+  }
+  return lines.slice(0, end).join('\n');
+}
 // 模型原文（JSON）＋搜索结果 → 渲染好的 Markdown。
 // 校验：source 必须在搜索结果里找得到（对不上就丢条，防编造）；date 以来源的
 // publish_date 为准（模型写错就纠正，没写就补上）；time 不在来源内容里就去掉；
@@ -990,6 +1004,6 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched };
 }
 
-module.exports = { ask, askStream, listModels, isTimeSensitive };
+module.exports = { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, todayZh, todayISO, searchForQuestion, MODELS_TIMEOUT_MS };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, MODELS_TIMEOUT_MS };

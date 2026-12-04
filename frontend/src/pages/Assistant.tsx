@@ -5,7 +5,7 @@ import Briefing from './Briefing'
 import Shantou from './Shantou'
 import PdfViewer from './PdfViewer'
 import { cleanLatex } from '../latex'
-import { renderInlineMath as renderUserText, mathNode, readFraction, readFractionGroup, readSqrt, readCe, SUPERSCRIPT_SPLIT } from '../richText'
+import { renderInlineMath as renderUserText, mathNode, readFraction, readFractionGroup, readSqrt, readCe, SUPERSCRIPT_SPLIT, collapseSeparators, splitWebSources, SEPARATOR_LINE } from '../richText'
 import { listFavs, removeFav, type Fav } from '../favs'
 import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
@@ -41,7 +41,8 @@ function briefDay(d: string) {
 // ---- 轻量富文本渲染：标题 / 列表 / **重点**（重点变蓝色）+ 分数叠排 ----
 function renderRich(text: string): ReactNode[] {
   const out: ReactNode[] = []
-  const lines = text.split('\n')
+  // 模型偶发连写几百行 ---（2026-11-28 实测 569 行），先压成一行再分行渲染
+  const lines = collapseSeparators(text).split('\n')
   let listBuf: { ordered: boolean; items: string[] } | null = null
   const flushList = () => {
     if (!listBuf) return
@@ -137,6 +138,10 @@ function renderRich(text: string): ReactNode[] {
     if (line.startsWith('##')) {
       flushList()
       out.push(<h4 key={i}>{inline(line.replace(/^#+\s*/, ''))}</h4>)
+    } else if (SEPARATOR_LINE.test(line)) {
+      // 单独一行的 --- / *** / ___ 是 Markdown 分隔线，画成横线而不是印出三个字符
+      flushList()
+      out.push(<hr key={i} />)
     } else if (ol || ul) {
       const ordered = !!ol
       const item = (ol ? ol[1] : ul![1])
@@ -204,6 +209,12 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 行内引用（参考：……）与底下“参考课本”卡片重复时，只留卡片，正文里剥掉；
   // 卡片没有引用时保留行内那句，不丢信息。
   const body = kbRefs && kbRefs.length > 0 ? stripInlineRefs(bodyRaw) : bodyRaw
+  // 联网来源单独成块：模型写在末尾的"信息来源：链接"从正文里剥出来，
+  // 放进和"参考课本"一样的卡片里；只有输出完成（!typing）才拆，
+  // 流式中保持原文不动；拆不出来（splitWebSources 返回 null）正文原样保留。
+  const src = !typing ? splitWebSources(body) : null
+  const bodyShown = src ? src.body : body
+  const webSources = src ? src.sources : []
   const know = knowRaw.map((k) => cleanLatex(k))
 
   const copy = async () => {
@@ -259,7 +270,7 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
 
   return (
     <div className="answer">
-      <div className="rich">{renderRich(body)}{typing && <span className="caret" />}</div>
+      <div className="rich">{renderRich(bodyShown)}{typing && <span className="caret" />}</div>
       {know.length > 0 && (
         <div className="ans-know">
           <b>相关知识点：</b>
@@ -278,6 +289,21 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
               </span>
               <I n="chev" size={18} />
             </button>
+          ))}
+        </div>
+      )}
+      {/* 联网来源块：和"参考课本"同一个卡片样式，正文末尾的"信息来源"链接剥出来放这里；
+          链接直接点开原文（新标签），长链接自动断行，不撑出屏幕 */}
+      {webSources.length > 0 && (
+        <div className="ans-refs fade-in">
+          <div className="ans-refs-title"><I n="search" size={13} />信息来源</div>
+          {webSources.map((u, i) => (
+            <a key={i} className="ans-ref" href={u} target="_blank" rel="noreferrer">
+              <span className="ans-ref-text">
+                <span className="ans-ref-url">{u}</span>
+              </span>
+              <I n="chev" size={18} />
+            </a>
           ))}
         </div>
       )}

@@ -156,3 +156,68 @@ export function renderInlineMath(text: string): ReactNode[] {
 export function MathText({ text }: { text: string }) {
   return <>{renderInlineMath(text)}</>
 }
+
+// ---- 回答末尾的杂项清理：分隔行压并 + 联网来源拆块 ----
+
+// 分隔行（Markdown 的 --- / *** / ___）：模型偶发在回答末尾反复输出
+// （2026-11-28 实测：一条点到直线距离的回答后跟了 569 行 ---，存库原文里
+// 就是这样，不是前端重复渲染）。成因：提示词里各段之间就用 --- 分隔
+// （buildFinalQuestion），模型答完后顺着提示词的结构复读分隔符，
+// 陷入重复循环直到写满才停。
+export const SEPARATOR_LINE = /^(---+|\*\*\*+|___+)$/
+
+// 压掉连续的分隔行：中间只隔空行也算连续，只留第一行；
+// 真正的内容行会断开连续，中间单个分隔行不受影响。
+export function collapseSeparators(text: string): string {
+  const out: string[] = []
+  let lastWasSep = false
+  for (const ln of text.split('\n')) {
+    const t = ln.trim()
+    if (SEPARATOR_LINE.test(t)) {
+      if (lastWasSep) continue
+      lastWasSep = true
+      out.push(ln)
+    } else {
+      if (t !== '') lastWasSep = false
+      out.push(ln)
+    }
+  }
+  return out.join('\n')
+}
+
+// 链接：http(s) 开头，到空白或中文标点/括号为止（模型常在链接后跟 。或 ））。
+const SOURCE_URL = /https?:\/\/[^\s\u3002\uff09\uff08）()\[\]<>\"'，。；、]+/g
+
+// 拆出回答末尾的"信息来源"段：模型在联网回答末尾顺手写的
+// "信息来源：https://..."（链接也可能在下一行），从正文里剥出来单独成块。
+// 拆不出来就返回 null——调用方保留原文，绝不吞正文。
+// 只认"尾巴全是链接"的情况：标记行之后每一非空行都必须含链接，
+// 否则（后面还有正文、没有链接、链接超过 10 条）一律不拆。
+export function splitWebSources(text: string): { body: string; sources: string[] } | null {
+  const lines = text.split('\n')
+  let marker = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^\s*[-*•]?\s*信息来源[:：]/.test(lines[i])) { marker = i; break }
+  }
+  if (marker < 0) return null
+  const tail = lines.slice(marker)
+  const urls: string[] = []
+  for (let j = 0; j < tail.length; j++) {
+    let t = tail[j].trim()
+    if (t === '') continue
+    if (j === 0) {
+      t = t.replace(/^[-*•]?\s*信息来源[:：]\s*/, '')
+      if (t === '') continue // 标记行本身没带链接，链接在下面几行
+    }
+    const found = t.match(SOURCE_URL)
+    if (!found) return null
+    // 这一行除链接外只允许空白和分隔标点；出现标题以外的文字就不拆
+    const stripped = t.replace(SOURCE_URL, '').trim()
+    if (/[^\s,;，。、]/.test(stripped)) return null
+    urls.push(...found)
+  }
+  if (urls.length === 0 || urls.length > 10) return null
+  const body = lines.slice(0, marker).join('\n').replace(/\s+$/, '')
+  if (body.trim() === '') return null
+  return { body, sources: [...new Set(urls)] }
+}

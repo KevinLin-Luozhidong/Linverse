@@ -450,6 +450,11 @@ body {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ans-ref-loc { font-size: calc(12px * var(--fss)); line-height: 1.4; color: var(--ink3); }
 .ans-ref svg { flex-shrink: 0; align-self: center; opacity: 0.8; }
+/* 联网来源链接：长链接自动断行，不撑出屏幕；蓝色表示可点开 */
+.ans-ref-url { font-size: calc(13px * var(--fss)); line-height: 1.5; color: var(--blue-deep);
+  overflow-wrap: break-word; word-break: break-all; }
+/* 回答里的 Markdown 分隔线：单独一行的 --- 画成细线，而不是印出三个字符 */
+.rich hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 /* 打字机 */
 .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--blue); vertical-align: -2px; animation: blink 0.9s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
