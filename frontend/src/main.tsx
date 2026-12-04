@@ -5,6 +5,9 @@ import './styles.css'
 import 'katex/dist/katex.min.css'
 import 'katex/contrib/mhchem'
 import App from './App'
+// 访问统计（Vercel Web Analytics，免费 Hobby 档）：在入口注入一次即可
+import { inject } from '@vercel/analytics'
+inject()
 
 // 应用入口：挂载到 #root
 createRoot(document.getElementById('root')!).render(
