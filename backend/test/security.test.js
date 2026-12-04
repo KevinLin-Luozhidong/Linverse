@@ -68,4 +68,8 @@ describe('自定义 AI 接口 SSRF 防护（providers.js）', () => {
     assert.equal(r.url, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
     assert.equal(r.format, 'openai');
   });
+  it('resolveCustomEndpoint 空地址报“未配置”，不报含糊的“写得不对”', async () => {
+    await assert.rejects(providers.resolveCustomEndpoint(''), /未配置自定义 AI 接口地址/);
+    await assert.rejects(providers.resolveCustomEndpoint(undefined), /未配置自定义 AI 接口地址/);
+  });
 });

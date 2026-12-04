@@ -818,13 +818,20 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       // 出错时：如果还在同一会话，移除用户消息并恢复图片、弹失败提示；已切走就不动也不弹（别在新会话里报旧会话的错）
       if (sendReqIdRef.current === reqId) {
         const msg = e instanceof Error ? e.message : '发送失败'
-        // 没填 Key 不一样：问题不能悄悄消失——留在对话里、下面跟一条常驻的
+        // 没填 Key / 自定义接口地址没配好不一样：问题不能悄悄消失——留在对话里、下面跟一条常驻的
         // 报错，再把问题放回输入框（输入框空着才放，不抢用户正在打的字），
-        // 填好 Key 点发送就能接着问（2026-11-28 快速开始实测：空号点入口
+        // 填好设置点发送就能接着问（2026-11-28 快速开始实测：空号点入口
         // 只闪一下 toast 就回到空状态，用户根本不知道问没问出去）。
-        if (msg.includes('还没填 AI Key')) {
+        // 自定义接口地址没配/写错也是配置问题，同样常驻报错，别只闪 toast。
+        const isConfigError = msg.includes('还没填 AI Key')
+          || msg.includes('自定义接口地址')
+          || msg.includes('未配置自定义')
+        if (isConfigError) {
+          const hint = msg.includes('还没填 AI Key')
+            ? msg
+            : '自定义接口地址没填对：去设置 → AI 接口，把接口地址填好再提问'
           setMsgs((v) => [...v, {
-            role: 'assistant' as const, content: msg, createdAt: new Date().toISOString(),
+            role: 'assistant' as const, content: hint, createdAt: new Date().toISOString(),
           }])
           setInput((cur) => (cur === '' ? question : cur))
         } else {

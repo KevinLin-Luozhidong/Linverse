@@ -259,9 +259,9 @@ async function fetchWithSafeRedirects(url, opts = {}) {
 // - 只有根地址（如 http://localhost:11434）→ 走 Ollama 的 /api/chat
 // - 已经是完整端点 → 原样使用
 async function resolveCustomEndpoint(endpoint) {
-await assertSafeEndpoint(endpoint);
 const e = String(endpoint || '').replace(/\/+$/, ''); // 去掉末尾多余的斜杠
 if (!e) throw new Error('未配置自定义 AI 接口地址');
+await assertSafeEndpoint(endpoint);
 // OpenAI 标准（/v1 结尾）和智谱（/v4 结尾）：自动拼上 /chat/completions
 // 用户填 https://open.bigmodel.cn/api/paas/v4 就行，不用自己拼
 if (e.endsWith('/v1') || e.endsWith('/v4')) {
