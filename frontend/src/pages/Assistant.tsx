@@ -56,11 +56,14 @@ function renderRich(text: string): ReactNode[] {
     const out: ReactNode[] = []
     let cursor = 0
     let key = 0
-    const renderPlain = (plain: string) => {
-      if (!plain) return
+    // Markdown 链接 [文本](url) 先拆出来：链接文本与 URL 都不进 cleanLatex，
+    // URL 里的 _数字会被 cleanLatex 洗成下标，必须原样保留；链接点开走新标签。
+    const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
+    const renderPlainText = (t: string) => {
+      if (!t) return
       // 先拆上标：单字符底数 + ^ + 指数（x^2、A^{n+1}）走 KaTeX；
       // 复杂底数（如 (x+y)^2）暂不拆，仍走 cleanLatex 原样显示，不出错即可。
-      const parts = plain.split(SUPERSCRIPT_SPLIT)
+      const parts = t.split(SUPERSCRIPT_SPLIT)
       for (const p of parts) {
         if (!p) continue
         if (/^[A-Za-z0-9]\^/.test(p)) {
@@ -78,6 +81,18 @@ function renderRich(text: string): ReactNode[] {
           key += 1
         })
       }
+    }
+    const renderPlain = (plain: string) => {
+      if (!plain) return
+      let last = 0
+      let m: RegExpExecArray | null
+      while ((m = LINK_RE.exec(plain)) !== null) {
+        if (m.index > last) renderPlainText(plain.slice(last, m.index))
+        out.push(<a key={key} href={m[2]} target="_blank" rel="noreferrer">{m[1]}</a>)
+        key += 1
+        last = m.index + m[0].length
+      }
+      if (last < plain.length) renderPlainText(plain.slice(last))
     }
     while (cursor < s.length) {
       const atFrac = s.indexOf('\\frac', cursor)

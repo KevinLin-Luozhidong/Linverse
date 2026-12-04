@@ -50,8 +50,8 @@ const raw = jsonItems([
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.match(out, new RegExp(`^`));
-assert.match(out, /1\. 央行调整大额存单起点（上午9点，来源：《早安长春！新闻早班车》）：个人不低于10万元，机构不低于500万元。/);
-assert.match(out, /2\. 蓝天立一审被判死缓（来源：《每日资讯简报》）：贪污5\.87亿元。/);
+assert.match(out, /1\. 央行调整大额存单起点（上午9点，来源：\[《早安长春！新闻早班车》\]\(https:\/\/example\.com\/a\)）：个人不低于10万元，机构不低于500万元。/);
+assert.match(out, /2\. 蓝天立一审被判死缓（来源：\[《每日资讯简报》\]\(https:\/\/example\.com\/b\)）：贪污5\.87亿元。/);
 // 同一天的日期只放最前面一次，正文里不再出现日期
 assert.equal((out.match(/2026-11-28/g) || []).length, 0);
 assert.equal((out.match(/11-28/g) || []).length, 0);
@@ -71,7 +71,7 @@ const raw = jsonItems([
 { title: '昨天的旧闻', time: '', summary: '旧闻摘要。', source: '昨日回顾', date: '2026-11-27'},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
-assert.match(out, /昨天的旧闻（11-27，来源：《昨日回顾》）：旧闻摘要。/);
+assert.match(out, /昨天的旧闻（11-27，来源：\[《昨日回顾》\]\(https:\/\/example\.com\/c\)）：旧闻摘要。/);
 });
 
 test('source 在搜索结果里找不到：该条丢弃（防编造）', () => {
@@ -90,7 +90,7 @@ const raw = jsonItems([
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.doesNotMatch(out, /23:59/);
-assert.match(out, /蓝天立一审被判死缓（来源：《每日资讯简报》）/);
+assert.match(out, /蓝天立一审被判死缓（来源：\[《每日资讯简报》\]\(https:\/\/example\.com\/b\)）/);
 });
 
 test('重复标题去重、超 10 条截断', () => {
@@ -116,7 +116,7 @@ const raw = jsonItems([
 { title: '蓝天立一审被判死缓', time: '', summary: '', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
-assert.match(out, /1\. 蓝天立一审被判死缓（来源：《每日资讯简报》）$/);
+assert.match(out, /1\. 蓝天立一审被判死缓（来源：\[《每日资讯简报》\]\(https:\/\/example\.com\/b\)）$/);
 });
 
 test('TODAY 桩日期与运行当天一致（防测试写死日期）', () => {
@@ -136,7 +136,7 @@ const raw = jsonItems([
 { title: '国常会稳市”提振A股', time: '', summary: '沪指涨超3%。', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
-assert.match(out, /1\. 国常会稳市提振A股（来源：《每日资讯简报》）：沪指涨超3%。/);
+assert.match(out, /1\. 国常会稳市提振A股（来源：\[《每日资讯简报》\]\(https:\/\/example\.com\/b\)）：沪指涨超3%。/);
 assert.doesNotMatch(out, /”/);
 });
 
@@ -223,7 +223,7 @@ assert.doesNotMatch(p1, /机构不低于/);
 assert.doesNotMatch(p1, /来源/);
 assert.doesNotMatch(p1, /新闻B/);
 assert.ok(p2);
-assert.match(p2, /1\. 新闻A（上午9点，来源：《早安长春！新闻早班车》）：个人不低于10万元，机构不低于500万元。/);
+assert.match(p2, /1\. 新闻A（上午9点，来源：\[《早安长春！新闻早班车》\]\(https:\/\/example\.com\/a\)）：个人不低于10万元，机构不低于500万元。/);
 assert.doesNotMatch(p2, /新闻B/);
 assert.equal(p3, renderNewsAnswer(full, RESULTS));
 });

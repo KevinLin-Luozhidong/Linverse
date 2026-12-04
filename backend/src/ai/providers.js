@@ -519,7 +519,7 @@ function validateNewsItems(items, results) {
     seen.add(key);
     const time = timeInContent(it.time, hit.content) ? String(it.time).trim() : '';
     const summary = stripUnbalancedQuotes(String((it && it.summary) || '').trim());
-    cands.push({ title, time, summary, source: hit.title, date: hit.publish_date || '' });
+    cands.push({ title, time, summary, source: hit.title, link: hit.link || '', date: hit.publish_date || '' });
   }
   if (!cands.length) return [];
   // 每来源最多取 2 条（提示词里的约束模型没遵守，后端强制）：先按原顺序各取前 2 条，
@@ -545,7 +545,7 @@ function formatNewsAnswer(out) {
     const parts = [];
     if (it.time) parts.push(it.time);
     if (it.date && it.date !== today) parts.push(it.date.slice(5));
-    parts.push(`来源：《${it.source}》`);
+    parts.push(it.link ? `来源：[《${it.source}》](${it.link})` : `来源：《${it.source}》`);
     let line = `${i + 1}. ${it.title}（${parts.join('，')}）`;
     if (it.summary) line += `：${it.summary}`;
     lines.push(line);
