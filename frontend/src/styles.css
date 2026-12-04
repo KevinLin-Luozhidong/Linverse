@@ -544,12 +544,15 @@ body {
   font-size: calc(17px * var(--fss)); padding: 9px 0;
   /* 符号走 STIX Two Math：键帽里的字形来源统一，不再混字体 */
   font-family: 'LinverseSymbols', 'PingFang SC', sans-serif;
-  /* 键面居中：光靠行内文本基线放，，. ! ° 这类字形会在框里忽高忽低；
-     flex 居中先把行框摆正，剩下的字形光学偏差由 MathKeyboard 的 NUDGE_EM 微调 */
+  /* 键面居中：flex 把行框摆正；19 个光学居中有问题的单字符号走 SVG 键帽
+     （字形轮廓包围盒中心定死在 viewBox 正中），其余仍走文字 */
   display: flex; align-items: center; justify-content: center; line-height: 1;
   transition: transform 0.12s var(--ease), background 0.2s var(--ease);
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
+/* SVG 键帽：26px 见 17px 字号，字形 1em 在 viewBox 里占 76，
+   视觉大小跟文字键相当；颜色跟键面文字走（currentColor） */
+.math-key-svg { width: calc(26px * var(--fss)); height: calc(26px * var(--fss)); flex-shrink: 0; }
 /* 超过 2 个字的键名（绝对值、log底）字号收一档，防换行顶高整行 */
 .math-key--sm { font-size: calc(13px * var(--fss)); }
 .math-key:active { transform: scale(0.92); background: var(--blue-soft); }
