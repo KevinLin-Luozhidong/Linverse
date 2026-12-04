@@ -5,7 +5,7 @@ import Briefing from './Briefing'
 import Shantou from './Shantou'
 import PdfViewer from './PdfViewer'
 import { cleanLatex } from '../latex'
-import { renderMathHtml } from '../math'
+import { renderInlineMath as renderUserText, mathNode, readFraction, readFractionGroup, readSqrt, readCe, SUPERSCRIPT_SPLIT } from '../richText'
 import { listFavs, removeFav, type Fav } from '../favs'
 import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
@@ -38,126 +38,6 @@ function briefDay(d: string) {
   return `${Number(m[2])}月${Number(m[3])}日`
 }
 
-// KaTeX 渲染一段 LaTeX 成行内节点；失败返回 null（调用方回退到纯文本）。
-// KaTeX 输出是安全的 HTML（trust:false），直接插进页面。
-function mathNode(latex: string, key: number | string): ReactNode | null {
-  const html = renderMathHtml(latex)
-  if (!html) return null
-  return <span key={key} dangerouslySetInnerHTML={{ __html: html }} />
-}
-
-// 从 source[start] 起读一个 {…} 组：按花括号深度配对，支持嵌套。
-// 失败（不配对、到文末未闭合、起首不是 {）返回 null，调用方负责回退。
-function readFractionGroup(source: string, start: number): { content: string; end: number } | null {
-  if (source[start] !== '{') return null
-  let depth = 0
-  for (let i = start; i < source.length; i += 1) {
-    if (source[i] === '{') depth += 1
-    else if (source[i] === '}') {
-      depth -= 1
-      if (depth === 0) return { content: source.slice(start + 1, i), end: i + 1 }
-      if (depth < 0) return null
-    }
-  }
-  return null
-}
-
-// 从 source[start] 起读 \frac{分子}{分母}；分子或分母为空也返回 null（走回退）。
-function readFraction(source: string, start: number): { numerator: string; denominator: string; end: number } | null {
-  if (!source.startsWith('\\frac', start)) return null
-  const num = readFractionGroup(source, start + 5)
-  if (!num) return null
-  const den = readFractionGroup(source, num.end)
-  if (!den) return null
-  if (!num.content || !den.content) return null
-  return { numerator: num.content, denominator: den.content, end: den.end }
-}
-
-// 从 source[start] 起读 \ce{化学式}；失败返回 null。
-// 化学方程式走 KaTeX 的 mhchem 扩展（\ce{H2O}、\ce{2H2 + O2 -> 2H2O}），不再手写。
-function readCe(source: string, start: number): { content: string; end: number } | null {
-  if (!source.startsWith('\\ce', start)) return null
-  const g = readFractionGroup(source, start + 3)
-  if (!g || !g.content) return null
-  return { content: g.content, end: g.end }
-}
-
-// 从 source[start] 起读 \sqrt{被开方数} 或 \sqrtX（单个字符）；失败返回 null。
-// 根号必须画成真正的部首（√ + 横线盖住被开方数），不能只转成 √{...} 纯文本——
-// 纯文本画不出横线，高中生要的是课本那种。渲染见 renderRich / renderUserText 里的 .sqrt。
-function readSqrt(source: string, start: number): { radicand: string; end: number } | null {
-  if (!source.startsWith('\\sqrt', start)) return null
-  const g = readFractionGroup(source, start + 5)
-  if (g) {
-    if (!g.content) return null
-    return { radicand: g.content, end: g.end }
-  }
-  // \sqrt 后直接跟单个字符（\sqrt5）也算开方；空格、反斜杠不算
-  const ch = source[start + 5]
-  if (ch && !/\s/.test(ch) && ch !== '\\') {
-    return { radicand: ch, end: start + 6 }
-  }
-  return null
-}
-
-// 用户气泡：\frac、\sqrt、\ce 走 KaTeX 专业渲染，其他内容原样显示。
-// 不走 renderRich：用户原话不做标题/列表/**重点**二次排版。
-function renderUserText(text: string): ReactNode[] {
-  const out: ReactNode[] = []
-  let cursor = 0
-  let key = 0
-  const pushPlain = (plain: string) => {
-    if (plain) { out.push(<span key={key}>{plain}</span>); key += 1 }
-  }
-  while (cursor < text.length) {
-    const atFrac = text.indexOf('\\frac', cursor)
-    const atSqrt = text.indexOf('\\sqrt', cursor)
-    const atCe = text.indexOf('\\ce', cursor)
-    let at = -1
-    let kind: 'frac' | 'sqrt' | 'ce' | null = null
-    if (atFrac >= 0 && (atSqrt < 0 || atFrac <= atSqrt) && (atCe < 0 || atFrac <= atCe)) { at = atFrac; kind = 'frac' }
-    else if (atSqrt >= 0 && (atCe < 0 || atSqrt <= atCe)) { at = atSqrt; kind = 'sqrt' }
-    else if (atCe >= 0) { at = atCe; kind = 'ce' }
-    if (at < 0 || !kind) { pushPlain(text.slice(cursor)); break }
-    pushPlain(text.slice(cursor, at))
-    if (kind === 'sqrt') {
-      const r = readSqrt(text, at)
-      if (r) {
-        const node = mathNode(text.slice(at, r.end), key)
-        if (node) { out.push(node); key += 1; cursor = r.end; continue }
-      }
-      pushPlain('\\sqrt')
-      cursor = at + 5
-      continue
-    }
-    if (kind === 'ce') {
-      const c = readCe(text, at)
-      if (c) {
-        const node = mathNode(text.slice(at, c.end), key)
-        if (node) { out.push(node); key += 1; cursor = c.end; continue }
-      }
-      pushPlain('\\ce')
-      cursor = at + 3
-      continue
-    }
-    const f = readFraction(text, at)
-    if (f) {
-      const node = mathNode(text.slice(at, f.end), key)
-      if (node) { out.push(node); key += 1; cursor = f.end; continue }
-    }
-    const num = readFractionGroup(text, at + 5)
-    if (num) {
-      const den = readFractionGroup(text, num.end)
-      if (den) { pushPlain(`${num.content}/${den.content}`); cursor = den.end }
-      else { pushPlain(`${num.content}/`); cursor = num.end }
-    } else {
-      pushPlain('\\frac')
-      cursor = at + 5
-    }
-  }
-  return out
-}
-
 // ---- 轻量富文本渲染：标题 / 列表 / **重点**（重点变蓝色）+ 分数叠排 ----
 function renderRich(text: string): ReactNode[] {
   const out: ReactNode[] = []
@@ -179,7 +59,7 @@ function renderRich(text: string): ReactNode[] {
       if (!plain) return
       // 先拆上标：单字符底数 + ^ + 指数（x^2、A^{n+1}）走 KaTeX；
       // 复杂底数（如 (x+y)^2）暂不拆，仍走 cleanLatex 原样显示，不出错即可。
-      const parts = plain.split(/([A-Za-z0-9]\^(?:\{[^{}]*\}|[A-Za-z0-9]))/g)
+      const parts = plain.split(SUPERSCRIPT_SPLIT)
       for (const p of parts) {
         if (!p) continue
         if (/^[A-Za-z0-9]\^/.test(p)) {

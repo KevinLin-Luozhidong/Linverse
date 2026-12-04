@@ -3,6 +3,7 @@ import { I, Toast, Spin, Empty, Sheet, useToast} from '../components'
 import MathKeyboard, { insertIntoTextarea, deleteBackward } from '../MathKeyboard'
 import Cropper from '../Cropper'
 import { cleanLatex } from '../latex'
+import { MathText } from '../richText'
 import {
   listMistakes, createMistake, updateMistake, deleteMistake,
   uploadImage, ocr, imgSrc, getAiKey, type Mistake,
@@ -310,7 +311,7 @@ export default function Mistakes({ profileId }: { profileId: string | null }) {
                       display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
                       overflow: 'hidden', marginTop: 6,
                     }}>
-                      {cleanLatex(m.questionText)}
+                      {<MathText text={m.questionText} />}
                     </div>
                   )}
                 </div>

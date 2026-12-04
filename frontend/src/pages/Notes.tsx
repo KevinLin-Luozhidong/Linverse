@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { I, Toast, Spin, Empty, Sheet, useToast} from '../components'
 import MathKeyboard, { insertIntoTextarea, deleteBackward } from '../MathKeyboard'
+import { MathText } from '../richText'
 import Cropper from '../Cropper'
 import {
   listNotes, createNote, updateNote, deleteNote,
@@ -270,7 +271,7 @@ export default function Notes({ profileId }: { profileId: string | null }) {
                 {!!n.pinned && <span className="pin-flag"><I n="pin" size={14} sw={2.5} /></span>}
                 {n.title || '无标题'}
               </div>
-              <div className="note-content">{n.content}</div>
+              <div className="note-content"><MathText text={n.content} /></div>
               {(n.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}
             </div>
           ))}
