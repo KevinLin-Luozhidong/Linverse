@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { cleanLatex } from './latex'
 import { renderMathHtml } from './math'
+import { mathInline } from './inlineMath'
 
 // KaTeX 渲染一段 LaTeX 成行内节点；失败返回 null（调用方回退到纯文本）。
 // KaTeX 输出是安全的 HTML（trust:false），直接插进页面。
@@ -91,64 +92,14 @@ function renderPlainSegment(plain: string, keyRef: { k: number }): ReactNode[] {
   return out
 }
 
-// 行内数学渲染：\frac、\sqrt、\ce 走 KaTeX 专业渲染，其他内容原样显示。
+// 行内数学渲染：通用 LaTeX 扫描（见 inlineMath.tsx）——任何 \命令 都试送 KaTeX，
+// 不再只认 \frac、\sqrt、\ce；其余普通文本段走 renderPlainSegment（上标 + cleanLatex）。
 // 不做标题/列表/**重点**二次排版——那是 AI 回答专用的 renderRich 的事。
 export function renderInlineMath(text: string): ReactNode[] {
-  const out: ReactNode[] = []
-  let cursor = 0
   const keyRef = { k: 0 }
-  const pushPlain = (plain: string) => {
-    for (const n of renderPlainSegment(plain, keyRef)) out.push(n)
-  }
-  while (cursor < text.length) {
-    const atFrac = text.indexOf('\\frac', cursor)
-    const atSqrt = text.indexOf('\\sqrt', cursor)
-    const atCe = text.indexOf('\\ce', cursor)
-    let at = -1
-    let kind: 'frac' | 'sqrt' | 'ce' | null = null
-    if (atFrac >= 0 && (atSqrt < 0 || atFrac <= atSqrt) && (atCe < 0 || atFrac <= atCe)) { at = atFrac; kind = 'frac' }
-    else if (atSqrt >= 0 && (atCe < 0 || atSqrt <= atCe)) { at = atSqrt; kind = 'sqrt' }
-    else if (atCe >= 0) { at = atCe; kind = 'ce' }
-    if (at < 0 || !kind) { pushPlain(text.slice(cursor)); break }
-    pushPlain(text.slice(cursor, at))
-    if (kind === 'sqrt') {
-      const r = readSqrt(text, at)
-      if (r) {
-        const node = mathNode(text.slice(at, r.end), keyRef.k)
-        if (node) { out.push(node); keyRef.k += 1; cursor = r.end; continue }
-      }
-      pushPlain('\\sqrt')
-      cursor = at + 5
-      continue
-    }
-    if (kind === 'ce') {
-      const c = readCe(text, at)
-      if (c) {
-        const node = mathNode(text.slice(at, c.end), keyRef.k)
-        if (node) { out.push(node); keyRef.k += 1; cursor = c.end; continue }
-      }
-      pushPlain('\\ce')
-      cursor = at + 3
-      continue
-    }
-    const f = readFraction(text, at)
-    if (f) {
-      const node = mathNode(text.slice(at, f.end), keyRef.k)
-      if (node) { out.push(node); keyRef.k += 1; cursor = f.end; continue }
-    }
-    // 解析失败回退，绝不抛异常：能拆出分子/分母就拼成 a/b 纯文本；
-    // 只拆出分子就拼成分子/；连分子都没有就原样保留 \frac，继续往后扫。
-    const num = readFractionGroup(text, at + 5)
-    if (num) {
-      const den = readFractionGroup(text, num.end)
-      if (den) { pushPlain(`${num.content}/${den.content}`); cursor = den.end }
-      else { pushPlain(`${num.content}/`); cursor = num.end }
-    } else {
-      pushPlain('\\frac')
-      cursor = at + 5
-    }
-  }
-  return out
+  const takeKey = () => 'k' + (keyRef.k++)
+  const plain = (src: string): ReactNode => <>{renderPlainSegment(src, keyRef)}</>
+  return mathInline(text, plain, takeKey)
 }
 
 // 展示态用的行内数学文本组件：错题本题面、笔记本内容直接用这个包一层。

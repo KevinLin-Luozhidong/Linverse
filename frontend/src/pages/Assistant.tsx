@@ -5,7 +5,8 @@ import Briefing from './Briefing'
 import Shantou from './Shantou'
 import PdfViewer from './PdfViewer'
 import { cleanLatex } from '../latex'
-import { renderInlineMath as renderUserText, mathNode, readFraction, readFractionGroup, readSqrt, readCe, SUPERSCRIPT_SPLIT, collapseSeparators, splitWebSources, SEPARATOR_LINE } from '../richText'
+import { renderInlineMath as renderUserText, mathNode, SUPERSCRIPT_SPLIT, collapseSeparators, splitWebSources, SEPARATOR_LINE } from '../richText'
+import { mathInline } from '../inlineMath'
 import { listFavs, removeFav, type Fav } from '../favs'
 import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
@@ -50,36 +51,41 @@ function renderRich(text: string): ReactNode[] {
     out.push(<L key={'l' + out.length}>{listBuf.items.map((t, i) => <li key={i}>{inline(t)}</li>)}</L>)
     listBuf = null
   }
-  // 行内：**重点** 转蓝色高亮；\frac、\sqrt、\ce 走 KaTeX 专业渲染（根号横线、分数、化学式）；
+  // 行内：**重点** 转蓝色高亮；LaTeX 命令走通用扫描进 KaTeX（见 inlineMath.tsx）；
   // 上标 base^exp 走 KaTeX；其余普通文本段跑 cleanLatex（下标、简单符号）。
   function inline(s: string): ReactNode[] {
     const out: ReactNode[] = []
-    let cursor = 0
     let key = 0
+    const takeKey = () => 'k' + (key++)
     // Markdown 链接 [文本](url) 先拆出来：链接文本与 URL 都不进 cleanLatex，
     // URL 里的 _数字会被 cleanLatex 洗成下标，必须原样保留；链接点开走新标签。
     const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
-    const renderPlainText = (t: string) => {
-      if (!t) return
-      // 先拆上标：单字符底数 + ^ + 指数（x^2、A^{n+1}）走 KaTeX；
-      // 复杂底数（如 (x+y)^2）暂不拆，仍走 cleanLatex 原样显示，不出错即可。
-      const parts = t.split(SUPERSCRIPT_SPLIT)
-      for (const p of parts) {
+    // 纯文本叶：上标 base^exp 走 KaTeX；其余跑 cleanLatex（下标、简单符号）。
+    // 先拆上标再 cleanLatex——cleanLatex 会把 \frac 压成 a/b，
+    // 所以 LaTeX 命令必须由 mathInline 先配对解析，不能直接整段丢进来。
+    const plainLeaf = (t: string): ReactNode => {
+      const nodes: ReactNode[] = []
+      for (const p of t.split(SUPERSCRIPT_SPLIT)) {
         if (!p) continue
         if (/^[A-Za-z0-9]\^/.test(p)) {
-          const node = mathNode(p, key)
-          if (node) { out.push(node); key += 1; continue }
+          const node = mathNode(p, takeKey())
+          if (node) { nodes.push(node); continue }
         }
-        const cleaned = cleanLatex(p)
-        cleaned.split(/(\*\*[^*]+\*\*)/g).forEach((q) => {
-          if (!q) return
-          if (q.startsWith('**') && q.endsWith('**') && q.length > 4) {
-            out.push(<span key={key} className="hl">{q.slice(2, -2)}</span>)
-          } else {
-            out.push(<span key={key}>{q}</span>)
-          }
-          key += 1
-        })
+        nodes.push(<span key={takeKey()}>{cleanLatex(p)}</span>)
+      }
+      return <>{nodes}</>
+    }
+    const renderPlainText = (t: string) => {
+      if (!t) return
+      // **重点** 先拆：高亮标记不能进 KaTeX 扫描，否则 ** 会被数学段吞掉。
+      // 复杂底数（如 (x+y)^2）暂不拆，仍走 cleanLatex 原样显示，不出错即可。
+      for (const bp of t.split(/(\*\*[^*]+\*\*)/g)) {
+        if (!bp) continue
+        if (bp.startsWith('**') && bp.endsWith('**') && bp.length > 4) {
+          out.push(<span key={takeKey()} className="hl">{mathInline(bp.slice(2, -2), plainLeaf, takeKey)}</span>)
+        } else {
+          for (const n of mathInline(bp, plainLeaf, takeKey)) out.push(n)
+        }
       }
     }
     const renderPlain = (plain: string) => {
@@ -88,62 +94,12 @@ function renderRich(text: string): ReactNode[] {
       let m: RegExpExecArray | null
       while ((m = LINK_RE.exec(plain)) !== null) {
         if (m.index > last) renderPlainText(plain.slice(last, m.index))
-        out.push(<a key={key} href={m[2]} target="_blank" rel="noreferrer">{m[1]}</a>)
-        key += 1
+        out.push(<a key={takeKey()} href={m[2]} target="_blank" rel="noreferrer">{m[1]}</a>)
         last = m.index + m[0].length
       }
       if (last < plain.length) renderPlainText(plain.slice(last))
     }
-    while (cursor < s.length) {
-      const atFrac = s.indexOf('\\frac', cursor)
-      const atSqrt = s.indexOf('\\sqrt', cursor)
-      const atCe = s.indexOf('\\ce', cursor)
-      let at = -1
-      let kind: 'frac' | 'sqrt' | 'ce' | null = null
-      if (atFrac >= 0 && (atSqrt < 0 || atFrac <= atSqrt) && (atCe < 0 || atFrac <= atCe)) { at = atFrac; kind = 'frac' }
-      else if (atSqrt >= 0 && (atCe < 0 || atSqrt <= atCe)) { at = atSqrt; kind = 'sqrt' }
-      else if (atCe >= 0) { at = atCe; kind = 'ce' }
-      if (at < 0 || !kind) { renderPlain(s.slice(cursor)); break }
-      renderPlain(s.slice(cursor, at))
-      if (kind === 'sqrt') {
-        const r = readSqrt(s, at)
-        if (r) {
-          // 整段 LaTeX 交给 KaTeX（根号横线、嵌套分数、上下标一次到位）。
-          const node = mathNode(s.slice(at, r.end), key)
-          if (node) { out.push(node); key += 1; cursor = r.end; continue }
-        }
-        // 解析失败回退，绝不抛异常：原样交给 cleanLatex（√{...} 纯文本兜底）。
-        renderPlain('\\sqrt')
-        cursor = at + 5
-        continue
-      }
-      if (kind === 'ce') {
-        const c = readCe(s, at)
-        if (c) {
-          const node = mathNode(s.slice(at, c.end), key)
-          if (node) { out.push(node); key += 1; cursor = c.end; continue }
-        }
-        renderPlain('\\ce')
-        cursor = at + 3
-        continue
-      }
-      const f = readFraction(s, at)
-      if (f) {
-        const node = mathNode(s.slice(at, f.end), key)
-        if (node) { out.push(node); key += 1; cursor = f.end; continue }
-      }
-      // 解析失败回退，绝不抛异常：能拆出分子/分母就拼成 a/b 纯文本；
-      // 只拆出分子就拼成分子/；连分子都没有就原样保留 \frac，继续往后扫。
-      const num = readFractionGroup(s, at + 5)
-      if (num) {
-        const den = readFractionGroup(s, num.end)
-        if (den) { renderPlain(`${num.content}/${den.content}`); cursor = den.end }
-        else { renderPlain(`${num.content}/`); cursor = num.end }
-      } else {
-        renderPlain('\\frac')
-        cursor = at + 5
-      }
-    }
+    renderPlain(s)
     return out
   }
   lines.forEach((raw, i) => {
