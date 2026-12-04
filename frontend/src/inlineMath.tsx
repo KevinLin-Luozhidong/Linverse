@@ -46,6 +46,14 @@ export function splitMathSegments(text: string): MathSegment[] {
   return out
 }
 
+// 剥掉 LaTeX 定界符：模型常把公式包在 \(...\) 或 \[...\] 里（提示词明令不用包，
+// 但模型并不总遵守，2026-12-05 真站验证又撞上），KaTeX 不认这些定界符，
+// 必须先剥掉再送渲染；\(、\)、\[、\] 在 LaTeX 里只作定界符，没有别的含义，
+// 剥掉不影响公式本身。剥完为空（如只有定界符）返回空串，调用方回退纯文本。
+export function stripMathDelimiters(src: string): string {
+  return src.replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+}
+
 // 行内数学渲染：含反斜杠且括号配对的片段送 KaTeX；其余走 plain 回调
 // （旧的上标拆分 + cleanLatex）；KaTeX 失败或括号不配对时原样输出文本，
 // 绝不进 cleanLatex（会被洗成命令名）。
@@ -67,7 +75,9 @@ export function mathInline(
     let html: string | null = null
     if (seg.depth === 0) {
       try {
-        html = renderMathHtml(seg.src)
+        // 先剥定界符再渲染：\(...\)、\[...\] 是模型包公式用的，KaTeX 不认。
+        const stripped = stripMathDelimiters(seg.src)
+        html = stripped.trim() ? renderMathHtml(stripped) : null
       } catch {
         html = null
       }
