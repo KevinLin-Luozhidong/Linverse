@@ -3,13 +3,13 @@ const { describe, test} = require('node:test');
 const providers = require('../src/ai/providers');
 const { isNewsQuestion, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, stripUnbalancedQuotes, NEWS_JSON_RULES, todayISO, todayZh} = providers._test;
 
+const TODAY = todayISO(); // 运行当天的 YYYY-MM-DD（与 render 用的同一天）
 // 搜索结果桩（publish_date 已是归一化后的 YYYY-MM-DD）
 const RESULTS = [
-{ title: '早安长春！新闻早班车', content: '今天是 2026年11月28日 星期六。央行：大额存单起点调整，个人不低于10万元，机构不低于500万元。会议于上午9点召开。', link: 'https://example.com/a', publish_date: '2026-11-28'},
-{ title: '每日资讯简报', content: '1、蓝天立一审被判死缓，贪污5.87亿元。2、民政部推进全国殡葬服务热线建设。', link: 'https://example.com/b', publish_date: '2026-11-28'},
+{ title: '早安长春！新闻早班车', content: '今天是 2026年11月28日 星期六。央行：大额存单起点调整，个人不低于10万元，机构不低于500万元。会议于上午9点召开。', link: 'https://example.com/a', publish_date: TODAY},
+{ title: '每日资讯简报', content: '1、蓝天立一审被判死缓，贪污5.87亿元。2、民政部推进全国殡葬服务热线建设。', link: 'https://example.com/b', publish_date: TODAY},
 { title: '昨日回顾', content: '昨天的旧闻，无具体时间。', link: 'https://example.com/c', publish_date: '2026-11-27'},
 ];
-const TODAY = todayISO(); // 运行当天的 YYYY-MM-DD（与 render 用的同一天）
 
 function jsonItems(items) {
 return JSON.stringify({ items});
@@ -45,8 +45,8 @@ assert.match(NEWS_JSON_RULES, /"source": "来源标题"/);
 describe('renderNewsAnswer（JSON 解析校验渲染）', () => {
 test('正常渲染：首行是今天日期＋今日新闻，每条有时间就放时间、来源保留', () => {
 const raw = jsonItems([
-{ title: '央行调整大额存单起点', time: '上午9点', summary: '个人不低于10万元，机构不低于500万元。', source: '早安长春！新闻早班车', date: '2026-11-28'},
-{ title: '蓝天立一审被判死缓', time: '', summary: '贪污5.87亿元。', source: '每日资讯简报', date: '2026-11-28'},
+{ title: '央行调整大额存单起点', time: '上午9点', summary: '个人不低于10万元，机构不低于500万元。', source: '早安长春！新闻早班车', date: TODAY},
+{ title: '蓝天立一审被判死缓', time: '', summary: '贪污5.87亿元。', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.match(out, new RegExp(`^`));
@@ -76,8 +76,8 @@ assert.match(out, /昨天的旧闻（11-27，来源：《昨日回顾》）：�
 
 test('source 在搜索结果里找不到：该条丢弃（防编造）', () => {
 const raw = jsonItems([
-{ title: '央行调整大额存单起点', time: '', summary: '个人不低于10万元。', source: '早安长春！新闻早班车', date: '2026-11-28'},
-{ title: '凭空编出来的新闻', time: '', summary: '查无此事。', source: '不存在的来源', date: '2026-11-28'},
+{ title: '央行调整大额存单起点', time: '', summary: '个人不低于10万元。', source: '早安长春！新闻早班车', date: TODAY},
+{ title: '凭空编出来的新闻', time: '', summary: '查无此事。', source: '不存在的来源', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.match(out, /央行调整大额存单起点/);
@@ -86,7 +86,7 @@ assert.doesNotMatch(out, /凭空编出来的新闻/);
 
 test('time 不在来源内容里：去掉该 time（防编造）', () => {
 const raw = jsonItems([
-{ title: '蓝天立一审被判死缓', time: '23:59', summary: '贪污5.87亿元。', source: '每日资讯简报', date: '2026-11-28'},
+{ title: '蓝天立一审被判死缓', time: '23:59', summary: '贪污5.87亿元。', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.doesNotMatch(out, /23:59/);
@@ -96,9 +96,9 @@ assert.match(out, /蓝天立一审被判死缓（来源：《每日资讯简报�
 test('重复标题去重、超 10 条截断', () => {
 const items = [];
 for (let i = 1; i <= 12; i++) {
-items.push({ title: `新闻${i}`, time: '', summary: `摘要${i}。`, source: i % 2? '早安长春！新闻早班车': '每日资讯简报', date: '2026-11-28'});
+items.push({ title: `新闻${i}`, time: '', summary: `摘要${i}。`, source: i % 2? '早安长春！新闻早班车': '每日资讯简报', date: TODAY});
 }
-items.push({ title: '新闻1', time: '', summary: '重复的。', source: '每日资讯简报', date: '2026-11-28'});
+items.push({ title: '新闻1', time: '', summary: '重复的。', source: '每日资讯简报', date: TODAY});
 const out = renderNewsAnswer(jsonItems(items), RESULTS);
 assert.match(out, /^10\. /m);
 assert.doesNotMatch(out, /^11\. /m);
@@ -113,7 +113,7 @@ assert.equal(renderNewsAnswer('```json\n{"items": [{"title": "央行调整大额
 
 test('无 summary：该条不写冒号和摘要', () => {
 const raw = jsonItems([
-{ title: '蓝天立一审被判死缓', time: '', summary: '', source: '每日资讯简报', date: '2026-11-28'},
+{ title: '蓝天立一审被判死缓', time: '', summary: '', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.match(out, /1\. 蓝天立一审被判死缓（来源：《每日资讯简报》）$/);
@@ -133,7 +133,7 @@ assert.equal(stripUnbalancedQuotes('a"b"c'), 'a"b"c');
 
 test('渲染时标题里不成对的引号也被去掉', () => {
 const raw = jsonItems([
-{ title: '国常会稳市”提振A股', time: '', summary: '沪指涨超3%。', source: '每日资讯简报', date: '2026-11-28'},
+{ title: '国常会稳市”提振A股', time: '', summary: '沪指涨超3%。', source: '每日资讯简报', date: TODAY},
 ]);
 const out = renderNewsAnswer(raw, RESULTS);
 assert.match(out, /1\. 国常会稳市提振A股（来源：《每日资讯简报》）：沪指涨超3%。/);
@@ -143,10 +143,10 @@ assert.doesNotMatch(out, /”/);
 test('每来源最多取 2 条由后端强制：先各取前 2 条，再按原顺序补满', () => {
 const items = [];
 for (let i = 1; i <= 7; i++) {
-items.push({ title: `早报新闻${i}`, time: '', summary: `摘要${i}。`, source: '早安长春！新闻早班车', date: '2026-11-28'});
+items.push({ title: `早报新闻${i}`, time: '', summary: `摘要${i}。`, source: '早安长春！新闻早班车', date: TODAY});
 }
 for (let i = 1; i <= 2; i++) {
-items.push({ title: `简报新闻${i}`, time: '', summary: `摘要${i}。`, source: '每日资讯简报', date: '2026-11-28'});
+items.push({ title: `简报新闻${i}`, time: '', summary: `摘要${i}。`, source: '每日资讯简报', date: TODAY});
 }
 const out = renderNewsAnswer(jsonItems(items), RESULTS);
 const lines = out.split('\n').filter((l) => /^\d+\. /.test(l));
@@ -162,7 +162,7 @@ assert.match(lines[8], /早报新闻7/);
 test('只有一个来源时：先取 2 条再补满，仍出 10 条', () => {
 const items = [];
 for (let i = 1; i <= 12; i++) {
-items.push({ title: `早报新闻${i}`, time: '', summary: `摘要${i}。`, source: '早安长春！新闻早班车', date: '2026-11-28'});
+items.push({ title: `早报新闻${i}`, time: '', summary: `摘要${i}。`, source: '早安长春！新闻早班车', date: TODAY});
 }
 const out = renderNewsAnswer(jsonItems(items), RESULTS);
 const lines = out.split('\n').filter((l) => /^\d+\. /.test(l));
@@ -187,9 +187,9 @@ assert.equal(extractNewsPartial('', RESULTS), null);
 
 test('逐条渲染：分段喂入，最后一条 partial 与最终答案一致', () => {
 const full = jsonItems([
-{ title: '新闻A', time: '', summary: '摘要A。', source: '早安长春！新闻早班车', date: '2026-11-28'},
-{ title: '新闻B', time: '', summary: '摘要B。', source: '每日资讯简报', date: '2026-11-28'},
-{ title: '新闻C', time: '', summary: '摘要C。', source: '早安长春！新闻早班车', date: '2026-11-28'},
+{ title: '新闻A', time: '', summary: '摘要A。', source: '早安长春！新闻早班车', date: TODAY},
+{ title: '新闻B', time: '', summary: '摘要B。', source: '每日资讯简报', date: TODAY},
+{ title: '新闻C', time: '', summary: '摘要C。', source: '早安长春！新闻早班车', date: TODAY},
 ]);
 // 在第二、三条的开头处切开，模拟流式逐词到达（jsonItems 是 JSON.stringify，无空格）
 const cut1 = full.indexOf('{"title":"新闻B"');
@@ -208,8 +208,8 @@ assert.equal(partials[2], renderNewsAnswer(full, RESULTS));
 
 test('流式：摘要一词一词长出来，越喂越长，最后与最终答案一致', () => {
 const full = jsonItems([
-{ title: '新闻A', time: '上午9点', summary: '个人不低于10万元，机构不低于500万元。', source: '早安长春！新闻早班车', date: '2026-11-28'},
-{ title: '新闻B', time: '', summary: '贪污5.87亿元。', source: '每日资讯简报', date: '2026-11-28'},
+{ title: '新闻A', time: '上午9点', summary: '个人不低于10万元，机构不低于500万元。', source: '早安长春！新闻早班车', date: TODAY},
+{ title: '新闻B', time: '', summary: '贪污5.87亿元。', source: '每日资讯简报', date: TODAY},
 ]);
 // 在第一条摘要中间切开，模拟流式逐词到达；来源字段还没写到，所以第一段只有时间没有来源
 const cutSummary = full.indexOf('机构不低于');
