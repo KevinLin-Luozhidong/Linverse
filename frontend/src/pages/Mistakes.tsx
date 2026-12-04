@@ -314,6 +314,15 @@ export default function Mistakes({ profileId }: { profileId: string | null }) {
                       {<MathText text={m.questionText} />}
                     </div>
                   )}
+                  {m.answerText && (
+                    <div className="m-a" style={{
+                      display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden', marginTop: 6,
+                    }}>
+                      <span style={{ color: 'var(--ink3)' }}>答案：</span>
+                      {<MathText text={m.answerText} />}
+                    </div>
+                  )}
                 </div>
               </div>
               {!selectMode && (
