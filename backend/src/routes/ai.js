@@ -143,8 +143,9 @@ router.post('/ask', ah(async (req, res) => {
   let modelName = reqModelName || '';
   if (model === 'custom') {
     const s = await dao.getSettings(profileId);
-    endpoint = s.aiEndpoint;
-    if (!modelName) modelName = s.aiModel;
+    // 自定义没配地址/模型时默认走内置智谱：老账号（建行时还是旧默认）切到自定义也能直接用，不用先填地址
+    endpoint = s.aiEndpoint || 'https://open.bigmodel.cn/api/paas/v4';
+    if (!modelName) modelName = s.aiModel || 'glm-4v-flash';
   }
 
   // 时效问题（"今日新闻"这类）＋开了联网搜索：课本根本答不了，检索到的无关教材块
@@ -285,8 +286,8 @@ router.post('/ocr', ah(async (req, res) => {
   let modelName = req.body.modelName || '';
   if (model === 'custom' && req.body.profileId) {
     const s = await dao.getSettings(req.body.profileId);
-    endpoint = endpoint || s.aiEndpoint || '';
-    modelName = modelName || s.aiModel || '';
+    endpoint = endpoint || s.aiEndpoint || 'https://open.bigmodel.cn/api/paas/v4';
+    modelName = modelName || s.aiModel || 'glm-4v-flash';
   }
   const started = Date.now();
   try {

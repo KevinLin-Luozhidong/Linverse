@@ -551,7 +551,7 @@ export default function Settings({ profileId, onBack, onProfileChange }: {
     setAiModel(getAiModel(p.v)) // 再换成新供应商的模型名（没存过就显示建议值）
     setModelList(null) // 换供应商：旧的模型列表作废
     if (p.v === 'custom') setCustomName(getCustomName(endpoint)) // 切进"自定义"：名字按接口地址推断（没改过名时）
-  }}>{p.label}</button>
+  }}>{p.label}{p.v === 'custom' && endpoint.includes('bigmodel.cn') ? ' · 内置' : ''}</button>
   ))}
   </div>
   </div>
@@ -626,8 +626,9 @@ export default function Settings({ profileId, onBack, onProfileChange }: {
   <div className="field">
   <div className="field-label">Key</div>
   <input className="input" type="password" value={key}
-  placeholder="粘贴你的 API Key"
+  placeholder={provider === 'custom' && endpoint.includes('bigmodel.cn') ? '已内置，不用填' : '粘贴你的 API Key'}
   onChange={(e) => setKey(e.target.value)} autoComplete="off" />
+  {provider === 'custom' && endpoint.includes('bigmodel.cn') && (<div className="safe-note">本站已内置智谱，不用填 Key，直接能用</div>)}
   <div className="safe-note">Key 只保存在这台设备的浏览器里，不会上传到服务器，换设备需要重新填写；每个供应商的 Key 分开保存，切换供应商时 Key 跟着换</div>
   <div className="safe-note">已保存的 Key：{providers.filter((p) => getAiKey(p.v)).map((p) => p.label).join('、') || '无'}</div>
   </div>

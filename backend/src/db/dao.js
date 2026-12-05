@@ -595,8 +595,9 @@ async function getSettings(profileId) {
   if (hit.found) return { ...hit.value }; // 拷一份，避免调用方误改缓存里的对象
   let r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   if (r.rows.length === 0) {
-    // 第一次访问自动建一行默认设置
-    await query('INSERT INTO settings ("profileId") VALUES ($1)', [profileId]);
+    // 第一次访问自动建一行默认设置：新账号默认走内置智谱（custom + 智谱地址 + glm-4v-flash），
+    // 后端 AI_API_KEY 已内置智谱 Key，不用填 Key 就能直接问；想换供应商在设置里一键切
+    await query('INSERT INTO settings ("profileId", "aiProvider", "aiEndpoint", "aiModel") VALUES ($1, \'custom\', \'https://open.bigmodel.cn/api/paas/v4\', \'glm-4v-flash\')', [profileId]);
     r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   }
   cacheSet(settingsCache, key, r.rows[0]);
