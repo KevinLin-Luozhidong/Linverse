@@ -13,11 +13,11 @@ import {
 // 设置页：八个多彩圆角入口，点进二级页用横向推入转场（苹果味）
 // AI 的 Key 只存前端 localStorage，不经过后端
 
-type View = 'menu' | 'profile' | 'accounts' | 'ai' | 'appearance' | 'font' | 'storage' | 'about' | 'sitepw' | 'ownerpw' | 'regswitch'
+type View = 'menu' | 'profile' | 'accounts' | 'ai' | 'appearance' | 'font' | 'storage' | 'about' | 'password'
 const TITLES: Record<View, string> = {
   menu: '设置', profile: '个人资料', accounts: '多账号', ai: 'AI 接口',
   appearance: '外观', font: '字体大小', storage: '存储空间', about: '关于',
-  sitepw: '访问密码', ownerpw: '所有者密码', regswitch: '注册开关',
+  password: '密码',
 }
 
 const PROVIDERS = [
@@ -39,9 +39,9 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   profileId: string | null; initialView?: View; onBack: () => void; onProfileChange: (id: string) => void
 }) {
   const [view, setView] = useState<View>(initialView ?? 'menu')
-  // 每次进入访问密码页面都刷新状态，避免内外显示不一致
+  // 每次进入密码页面都刷新状态，避免内外显示不一致
   useEffect(() => {
-    if (view === 'sitepw') {
+    if (view === 'password') {
       siteStatus().then((s) => setPwSet(s.passwordSet)).catch(() => {})
     }
   }, [view])
@@ -330,7 +330,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
 
   // 清空所有数据（恢复出厂设置）：删掉全部账号、错题、笔记、生词、会话，ID 从 1 重来。
   // 访问密码保留；本地存的账号 ID 也清掉，App 重启后会自动建新账号
-  // 必须输入所有者密码：只有本人能操作，朋友知道访问密码也清空不了
+  // 必须输入所有者密码：只有网站主人能操作，朋友知道访问密码也清空不了
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [wipePw, setWipePw] = useState('')
   const [wiping, setWiping] = useState(false)
@@ -469,7 +469,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } finally { setTogglingSignup(false) }
   }
 
-  // 所有者密码：只属于本人的密码，专管"清空所有数据"。朋友知道访问密码也动不了数据。
+  // 所有者密码：只属于网站主人的密码，专管"清空所有数据"。朋友知道访问密码也动不了数据。
   const [dangerSet, setDangerSet] = useState(false)
   const [ownerVerifyPw, setOwnerVerifyPw] = useState('')
   const [verifyingOwner, setVerifyingOwner] = useState(false)
@@ -747,7 +747,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   {confirmClear ? '再点一次确认清理' : '清理缓存'}
   </button>
   <div className="safe-note" style={{ marginTop: 16, color: 'var(--red)' }}>危险区</div>
-  <div className="safe-note">清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始，访问密码保留。必须输入所有者密码，只有本人能操作。</div>
+  <div className="safe-note">清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始，访问密码保留。必须输入所有者密码，只有网站主人能操作。</div>
   <div className="field" style={{ marginTop: 12 }}>
   <div className="field-label">所有者密码</div>
   <input className="input" type="password" value={wipePw}
@@ -759,7 +759,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   </button>
   </>),
 
-  sitepw: (<>
+  password: (<>
+  <div className="field-label">访问密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {pwSet
   ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。'
@@ -780,14 +781,11 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
   {savingSitePw ? '保存中…' : (pwSet ? '修改密码' : '设置密码')}
   </button>
-  </>),
-
-  ownerpw: (<>
-  {/* 所有者密码：只有本人知道，专管清空数据、帮别人找回账号这些危险操作 */}
+  <div className="field-label" style={{ marginTop: 24 }}>所有者密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {dangerSet
-  ? '所有者密码是只属于你一个人的保险柜钥匙：清空所有数据、帮别人找回账号时必须输对它，朋友不知道这个密码就动不了数据。'
-  : (pwSet ? '所有者密码是只属于你一个人的保险柜钥匙：清空所有数据、帮别人找回账号时必须输对它。' : '请先设置访问密码，再设置所有者密码')}
+  ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它，别人不知道这个密码就动不了数据。'
+  : (pwSet ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它。' : '请先设置访问密码，再设置所有者密码')}
   </div>
   {dangerSet && (
   <div className="field">
@@ -799,7 +797,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
   <div className="field-label">{dangerSet ? '新的所有者密码' : '所有者密码'}（至少 8 位）</div>
   <input className="input" type="password" value={newDanger}
-  onChange={(e) => setNewDanger(e.target.value)} placeholder={dangerSet ? '输入新密码' : '定一个只有你知道的密码'} />
+  onChange={(e) => setNewDanger(e.target.value)} placeholder={dangerSet ? '输入新密码' : '定一个只有网站主人知道的密码'} />
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={saveDangerPw} disabled={savingDangerPw}>
   {savingDangerPw ? '保存中…' : (dangerSet ? '修改所有者密码' : '设置所有者密码')}
@@ -816,14 +814,11 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={verifyOwner} disabled={verifyingOwner}>
     {verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）'}
   </button>
-  </>),
-
-  regswitch: (<>
-  {/* 新账号注册总闸：只有所有者密码能改。关掉后，新设备打不开 App（显示"未开放注册"），已建好的账号不受影响 */}
+  <div className="field-label" style={{ marginTop: 16 }}>注册开关</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {signupAllow
-    ? '新账号注册：开着。新设备打开网址会自动建账号。'
-    : '新账号注册：关着。新设备打不开了，只有已建好的账号能用。'}
+    ? '只有网站主人能改。新账号注册：开着，新设备打开网址会自动建账号。'
+    : '只有网站主人能改。新账号注册：关着，新设备打不开了，只有已建好的账号能用。'}
   </div>
   <div className="field">
   <div className="field-label">所有者密码（改这个开关要验证）</div>
@@ -870,9 +865,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
             <div className="set-group">
               {row('appearance', 'moon', 'blue', '外观', themeLabel)}
               {row('font', 'textsize', 'green', '字体大小', fontLabel)}
-              {row('sitepw', 'lock', 'gray', '访问密码', pwLoaded ? (pwSet ? '已设置' : '未设置') : '加载中…')}
-              {row('ownerpw', 'key', 'gray', '所有者密码', dangerSet ? '已设置' : '未设置')}
-              {row('regswitch', 'gear', 'gray', '注册开关', signupAllow ? '开着' : '关着')}
+              {row('password', 'lock', 'gray', '密码', pwLoaded ? (pwSet ? '已设置' : '未设置') : '加载中…')}
               {row('storage', 'db', 'orange', '存储空间', `缓存 ${cacheMB} MB`)}
             </div>
             <div className="set-group">
