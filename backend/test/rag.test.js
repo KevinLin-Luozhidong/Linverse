@@ -103,13 +103,13 @@ describe('filterByDistance：P1 相关性门槛', () => {
     { text: '跑题块', distance: 0.71 },
     { text: '无距离块' },
   ];
-  it('默认阈值 0.6：保住课内块（最大 0.581），拦住题外块（0.71+）', () => {
-    assert.equal(CHUNK_DISTANCE_THRESHOLD, 0.6);
+  it('默认阈值 0.65：保住课内块（最大 0.581）和生物题块（0.607–0.632），拦住题外块（0.71+）', () => {
+    assert.equal(CHUNK_DISTANCE_THRESHOLD, 0.65);
     const kept = filterByDistance(rows);
-    assert.deepEqual(kept.map((r) => r.text), ['相关块A', '相关块B']);
+    assert.deepEqual(kept.map((r) => r.text), ['相关块A', '相关块B', '边界块']);
   });
-  it('边界值 0.6 本身不保留（严格小于）', () => {
-    const kept = filterByDistance([{ text: 'x', distance: 0.6 }]);
+  it('边界值 0.65 本身不保留（严格小于）', () => {
+    const kept = filterByDistance([{ text: 'x', distance: 0.65 }]);
     assert.equal(kept.length, 0);
   });
   it('无 distance 字段的块不保留', () => {

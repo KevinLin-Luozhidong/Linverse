@@ -234,9 +234,31 @@ router.post('/ask', ah(async (req, res) => {
   if (doKb) {
     try {
       const { searchKbContext, buildRetrievalQuery } = require('./kb');
+      // 图片题：只拿“请讲讲这张图里的题目”这种通用问法去检索，检索不到题目
+      // 的学科内容（实测：生物题检出 4 块数学集合/函数块 + 1 块生物块），因为
+      // 检索 query 里根本没有题目文字。带图时先 OCR 读出图里的题目文字，再用
+      // 它做检索 query；OCR 失败就回落到原问题，不炸流程。
+      let retrievalText = question.trim();
+      if (imageUrl) {
+        try {
+          const { answer: ocrText } = await ask({
+            model: effModel,
+            question: '请识别这张图片中的所有文字，原样输出，不要添加任何解释。',
+            imageUrl: resolveImageForVision(imageUrl),
+            deepThink: false,
+            aiKey: effAiKey,
+            endpoint: effEndpoint,
+            modelName: effModelName,
+          });
+          const t = (ocrText || '').trim();
+          if (t) retrievalText = question.trim() + ' ' + t;
+        } catch (e) {
+          console.warn('[rag] 图片 OCR 失败，用原问题检索：', e.message);
+        }
+      }
       // 检索 query 带上文（M2 根因修法 P0）：本轮问题可能是指代式追问，单看它不知
       // 道指什么；检索 query 里带上最近的用户问题，主题才不会丢。回答用的仍是原始问题。
-      const retrievalQuery = buildRetrievalQuery(question.trim(), historyMsgs);
+      const retrievalQuery = buildRetrievalQuery(retrievalText, historyMsgs);
       const { context, refs, faq } = await searchKbContext(retrievalQuery, 5, profileId);
       if (faq || context) {
         kbUsed = true;

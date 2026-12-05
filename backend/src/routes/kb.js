@@ -81,13 +81,16 @@ function buildRetrievalQuery(question, historyMsgs) {
   return [...users.slice(-2), q].join(' ');
 }
 const FAQ_DISTANCE_THRESHOLD = parseFloat(process.env.FAQ_THRESHOLD) || 0.3;
-// P1 相关性门槛（2026-11-28 标定）：向量检索的块按余弦距离过滤，距离超过此值视为不相关、不进 RRF。
+// P1 相关性门槛（2026-11-28 标定，2026-12-05 由 0.6 放宽到 0.65）：向量检索的块按余弦距离过滤，距离超过此值视为不相关、不进 RRF。
 // 标定数据（21 个问题 × top9，见 /tmp/kb_calib_results.json）：课内问题 top1 距离 0.32–0.52、
 // 相关块最大 0.581；题外问题（天气/红烧肉/世界杯）top1 距离 0.71–0.75。阈值 0.6 取在两者
 // 之间的空隙（0.58–0.71），既保住课内检索、又拦住明显跑题的块。注意：余弦距离不能
 // 区分“题目在另一本没入库的书里”的情况（如点到直线距离公式在必修第二册），那类仍
 // 会返回库内最接近的块，属已知局限。
-const CHUNK_DISTANCE_THRESHOLD = parseFloat(process.env.KB_CHUNK_THRESHOLD) || 0.6;
+// 2026-12-05 放宽原因：图片题 OCR 后的生物题（寄生虫致下肢水肿），真正相关的生物
+// 块（第4章 细胞的物质输入和输出）距离在 0.607–0.632，全被 0.6 拦掉、整轮变无引用。
+// 0.65 仍在空隙内（0.58–0.71），题外问题（≥0.71）照样拦得住。
+const CHUNK_DISTANCE_THRESHOLD = parseFloat(process.env.KB_CHUNK_THRESHOLD) || 0.65;
 // P1 相关性门槛（纯函数，可离线测）：向量块按余弦距离过滤，超过阈值的块不进 RRF。
 function filterByDistance(rows, threshold = CHUNK_DISTANCE_THRESHOLD) {
   return (rows || []).filter((r) => typeof r.distance === 'number' && r.distance < threshold);
