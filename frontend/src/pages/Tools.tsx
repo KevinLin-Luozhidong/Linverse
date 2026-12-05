@@ -93,6 +93,22 @@ export default function Tools({ profileId }: { profileId: string | null }) {
     getStats(profileId).then(setStats).catch(() => {})
   }, [active, profileId])
 
+  // 后台预取：点开一张后，其余三张在后台逐个加载（每 1.5 秒一张），
+  // 切过去时就不用等了。先给当前这张 1.5 秒 head start，不跟它抢请求；
+  // 手动点开某张时它立即加载，不受预取排队影响。
+  useEffect(() => {
+    if (!active) return
+    const timers: number[] = []
+    for (let i = 0; i < TOOLS.length - 1; i++) {
+      timers.push(window.setTimeout(() => {
+        setVisited((v) => {
+          const next = TOOLS.find((t) => !v.includes(t.id))
+          return next ? [...v, next.id] : v
+        })
+      }, 1500 * (i + 1)))
+    }
+    return () => { timers.forEach((t) => window.clearTimeout(t)) }
+  }, [active])
   // 滑动时更新指示点：看哪张卡最接近中心
   const onScroll = () => {
     const el = streamRef.current
