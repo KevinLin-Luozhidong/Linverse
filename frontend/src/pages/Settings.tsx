@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { I, Toast, useSwipeBack, useToast} from '../components'
 import {
   listProfiles, createProfile, renameProfile, deleteProfile,
-  getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
+  getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, searchAvailability, getCachedProfiles, type Profile as P,
   siteStatus, siteSetPassword, siteReset,
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
@@ -121,6 +121,19 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [loadingModels, setLoadingModels] = useState(false)
   // 供应商列表里的"自定义"那行：显示用户定的名字，别的名字不动
   const providers = PROVIDERS.map((p) => (p.v === 'custom' ? { ...p, label: customName } : p))
+  // 内置供应商：以后端为准（AI_API_PROVIDER），不暴露在接口页——
+  // 内置那一栏不在供应商列表里出现，提醒只放在助手页。
+  const [builtinProvider, setBuiltinProvider] = useState('')
+  const [builtinLoaded, setBuiltinLoaded] = useState(false)
+  useEffect(() => {
+    searchAvailability()
+      .then((s) => { if (s.builtinAvailable) setBuiltinProvider(s.builtinProvider || '') })
+      .catch(() => {})
+      .finally(() => setBuiltinLoaded(true))
+  }, [profileId])
+  // 内置供应商不出现在接口页的供应商列表里
+  const visibleProviders = providers.filter((p) => p.v !== builtinProvider)
+  const onBuiltinProvider = builtinLoaded && !!builtinProvider && provider === builtinProvider
   const [endpoint, setEndpoint] = useState('')
   const [key, setKey] = useState('')
   // 深度思考开时聊天实际用的是推理模型名（o3 等），输入框里是基础模型名：
@@ -495,7 +508,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } finally { setSavingDangerPw(false) }
   }
 
-  const providerLabel = providers.find((p) => p.v === provider)?.label || 'DeepSeek'
+  const providerLabel = onBuiltinProvider ? '内置' : (providers.find((p) => p.v === provider)?.label || 'DeepSeek')
   const themeLabel = theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色'
   const fontLabel = fontSize === 'small' ? '小' : fontSize === 'large' ? '大' : '标准'
 
@@ -610,10 +623,11 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   </>),
 
   ai: (<>
+  {!(providerLoaded && builtinLoaded) ? (<div className="safe-note">加载中…</div>) : (<>
   <div className="field">
   <div className="field-label">供应商</div>
   <div className="seg">
-  {providers.map((p) => (
+  {visibleProviders.map((p) => (
   <button key={p.v} className={provider === p.v ? 'on' : ''}
   onClick={() => {
     if (p.v === provider) return
@@ -628,10 +642,13 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     setAiModel(getAiModel(p.v)) // 再换成新供应商的模型名（没存过就显示建议值）
     setModelList(null) // 换供应商：旧的模型列表作废
     if (p.v === 'custom') setCustomName(getCustomName(endpoint)) // 切进"自定义"：名字按接口地址推断（没改过名时）
-  }}>{p.label}{p.v === 'custom' && endpoint.includes('bigmodel.cn') ? ' · 内置' : ''}</button>
+  }}>{p.label}</button>
   ))}
   </div>
   </div>
+  {onBuiltinProvider ? (
+  <div className="safe-note">当前直接用内置，不用填 Key；选一个供应商、填自己的 Key 就能换成它。</div>
+  ) : (<>
   <div className="field">
   <div className="field-label">模型名（可改）</div>
   <input className="input" value={aiModel}
@@ -703,13 +720,14 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
   <div className="field-label">Key</div>
   <input className="input" type="password" value={key}
-  placeholder={provider === 'custom' && endpoint.includes('bigmodel.cn') ? '已内置，不用填' : '粘贴你的 API Key'}
+  placeholder="粘贴你的 API Key"
   onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-  {provider === 'custom' && endpoint.includes('bigmodel.cn') && (<div className="safe-note">本站已内置智谱，不用填 Key，直接能用</div>)}
   <div className="safe-note">Key 只保存在这台设备的浏览器里，不会上传到服务器，换设备需要重新填写；每个供应商的 Key 分开保存，切换供应商时 Key 跟着换</div>
-  <div className="safe-note">已保存的 Key：{providers.filter((p) => getAiKey(p.v)).map((p) => p.label).join('、') || '无'}</div>
+  <div className="safe-note">已保存的 Key：{visibleProviders.filter((p) => getAiKey(p.v)).map((p) => p.label).join('、') || '无'}</div>
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={saveAi} disabled={savingAi}>{savingAi ? '保存中…' : '保存'}</button>
+  </>)}
+  </>)}
   </>),
 
   appearance: (<>
@@ -760,6 +778,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   </>),
 
   password: (<>
+  <div className="set-group" style={{ padding: 16 }}>
   <div className="field-label">访问密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {pwSet
@@ -781,7 +800,9 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
   {savingSitePw ? '保存中…' : (pwSet ? '修改密码' : '设置密码')}
   </button>
-  <div className="field-label" style={{ marginTop: 24 }}>所有者密码</div>
+  </div>
+  <div className="set-group" style={{ padding: 16 }}>
+  <div className="field-label">所有者密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {dangerSet
   ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它，别人不知道这个密码就动不了数据。'
@@ -828,6 +849,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={toggleSignup} disabled={togglingSignup}>
   {togglingSignup ? '设置中…' : (signupAllow ? '关闭新账号注册' : '允许新账号注册')}
   </button>
+  </div>
   </>),
 
   about: (<>
@@ -859,7 +881,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
           <div className="settings-page">
             <div className="set-group">
               {row('profile', 'user', 'blue', '个人资料', displayName)}
-              {row('ai', 'key', 'green', 'AI 接口', providerLoaded ? providerLabel : '加载中…')}
+              {row('ai', 'key', 'green', 'AI 接口', providerLoaded && builtinLoaded ? providerLabel : '加载中…')}
               {row('accounts', 'users', 'orange', '多账号', `共 ${profiles.length} 个`)}
             </div>
             <div className="set-group">

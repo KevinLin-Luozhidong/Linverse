@@ -384,10 +384,19 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 内置联网搜索：以后端返回的布尔值为准（只返回布尔值，不返回 Key）；
   // 内置 Key 换供应商时搜索跟着换供应商走，不写死智谱一家。
   const [builtinSearchAvailable, setBuiltinSearchAvailable] = useState(false)
+  // 内置问答：当前模型没填 Key 时走站主内置——提醒只放助手页，不在接口页暴露内置配置
+  const [builtinAvailable, setBuiltinAvailable] = useState(false)
+  const [builtinProvider, setBuiltinProvider] = useState('')
+  const [builtinLoaded, setBuiltinLoaded] = useState(false)
   useEffect(() => {
     searchAvailability()
-      .then((s) => setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported))
-      .catch(() => setBuiltinSearchAvailable(false))
+      .then((s) => {
+        setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported)
+        setBuiltinAvailable(!!s.builtinAvailable)
+        setBuiltinProvider(s.builtinProvider || '')
+      })
+      .catch(() => { setBuiltinSearchAvailable(false); setBuiltinAvailable(false) })
+      .finally(() => setBuiltinLoaded(true))
   }, [profileId])
   const webSearchAvailable = (isZhipu && !!getAiKey('custom')) || builtinSearchAvailable
   // 搜索没用上时按原因说清楚：额度、Key 无效、没配 Key、搜太快、搜索正忙各有各的说法
@@ -843,9 +852,13 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 没填过模型名时回落到供应商名字
   const modelLabel = effectiveModelName(model, deepThink)
     || (models.find((m) => m.v === model)?.label || 'DeepSeek')
+  // 内置提醒：当前模型没填 Key 且站主配了内置时，聊天走内置，不用填 Key
+  const builtinLabel = models.find((m) => m.v === builtinProvider)?.label || ''
+  const onBuiltin = builtinLoaded && builtinAvailable && !!builtinLabel && !getAiKey(model)
   // 右上状态胶囊只在有事要提醒时出现：未填 Key（要去设置里填 Key）。
   // 按当前模型查：DeepSeek 没填 Key 就提醒，智谱填了就不提醒，各算各的。
-  const statusCap = getAiKey(model)
+  // 内置配好时没填 Key 也不提醒——聊天走内置，提醒在顶栏下面那行。
+  const statusCap = getAiKey(model) || !builtinLoaded || builtinAvailable
     ? null
     : { t: '未填 Key', cls: 'demo' }
 
@@ -922,7 +935,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 </button>
                 <button className={webSearch && webSearchAvailable ? 'on' : ''}
                   disabled={!webSearchAvailable}
-                  title={!webSearchAvailable ? '联网搜索要用智谱的 Key（设置 → AI 接口 → 自定义那栏填好），或由站主配置内置搜索' : undefined}
+                  title={!webSearchAvailable ? '联网搜索要用智谱 Key 或内置搜索' : undefined}
                   style={!webSearchAvailable ? { opacity: 0.45 } : undefined}
                   onClick={() => {
                     const v = !webSearch; setWebSearch(v); localStorage.setItem('linverse.webSearch', v ? '1' : '0')
@@ -944,6 +957,11 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         {/* 深度思考也收进模型菜单的功能组了，顶栏只留汉堡和模型胶囊 */}
         {statusCap && <span className={'status-cap ' + statusCap.cls}>{statusCap.t}</span>}
       </div>
+      {onBuiltin && (
+        <div style={{ padding: '6px 16px 0', fontSize: 12, color: 'var(--ink2)' }}>
+          当前用内置{builtinLabel}回答，不用填 Key
+        </div>
+      )}
 
       {/* 左侧抽屉：新建会话 + 会话/收藏双标签，默认关闭不闪现 */}
       <div className={'drawer-mask' + (drawerOpen ? ' open' : '')} onClick={() => setDrawerOpen(false)} />
