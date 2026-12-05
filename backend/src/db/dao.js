@@ -131,7 +131,7 @@ async function claimProfile(id, tokenHash) {
   return r.rows[0] || null;
 }
 
-// 所有者帮找回：轮换账号凭证（旧设备随即退出 = 旧设备退出 + 更换恢复密钥一次完成）。
+// 轮换账号凭证（旧设备随即退出 = 旧设备退出 + 更换恢复密钥一次完成）。
 // 只改凭证哈希，不动账号其他数据；缓存同步刷新，否则 30 秒内旧凭证仍能通过。
 async function rotateProfileToken(id, tokenHash) {
   const r = await query(
@@ -140,34 +140,6 @@ async function rotateProfileToken(id, tokenHash) {
   );
   if (r.rows[0]) cacheSet(profileAuthCache, String(id), tokenHash);
   return r.rows[0] || null;
-}
-
-// 所有者帮找回预览：只返回展示字段 + 最近使用时间，不返回凭证与任何内容。
-// 最近使用时间取建号时间与各表最新动态时间的最大值；打卡日期是 'YYYY-MM-DD' 文本，
-// 先用正则筛掉异常格式再转时间，避免一行脏数据让整条查询报错。
-async function getProfileActivity(id) {
-  const r = await query(
-    `SELECT p.id, p.name, p.avatar_url, p.created_at,
-      GREATEST(
-        p.created_at,
-        COALESCE((SELECT MAX(created_at) FROM conversations WHERE "profileId" = p.id), p.created_at),
-        COALESCE((SELECT MAX(created_at) FROM messages WHERE "profileId" = p.id), p.created_at),
-        COALESCE((SELECT MAX(created_at) FROM mistakes WHERE "profileId" = p.id), p.created_at),
-        COALESCE((SELECT MAX(updated_at) FROM notes WHERE "profileId" = p.id), p.created_at),
-        COALESCE((SELECT MAX(date::timestamptz) FROM checkins WHERE "profileId" = p.id AND date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'), p.created_at)
-      ) AS last_used_at
-     FROM profiles p WHERE p.id = $1`,
-    [id]
-  );
-  return r.rows[0] || null;
-}
-
-// 所有者帮找回审计：只记账号 ID + 操作方 IP + 时间，绝不记密码或密钥。
-async function logOwnerRecovery(profileId, actorIp) {
-  await query(
-    'INSERT INTO owner_recovery_log (profile_id, actor_ip) VALUES ($1, $2)',
-    [profileId, actorIp || '']
-  );
 }
 
 // ---------- 内置联网搜索额度 ----------
@@ -781,7 +753,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfileActivity, logOwnerRecovery, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
+  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

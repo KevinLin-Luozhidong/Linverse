@@ -7,7 +7,7 @@ import {
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
   verifyOwnerPassword, clearOwnerToken,
-  ownerRecoveryPreview, ownerRecover, rotateRecoveryKey,
+  rotateRecoveryKey,
 } from '@api'
 
 // 设置页：八个多彩圆角入口，点进二级页用横向推入转场（苹果味）
@@ -364,39 +364,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [savingDangerPw, setSavingDangerPw] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false) // 改名提交中：防连点
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
-  // 所有者帮找回：先输 ID + 所有者密码预览确认，再确认恢复切换
-  const [recId, setRecId] = useState('')
-  const [recOwnerPw, setRecOwnerPw] = useState('')
-  const [recPreview, setRecPreview] = useState<{ id: number; name: string; lastUsedAt: string } | null>(null)
-  const [recBusy, setRecBusy] = useState(false)
   const [tokenVersion, setTokenVersion] = useState(0) // 更换恢复密钥后强制重读本地凭证显示
   const [rotatingKey, setRotatingKey] = useState(false)
-  const doRecPreview = async () => {
-    const id = recId.trim()
-    if (!id) { setToast('请输入要找回的账号 ID'); return }
-    if (!recOwnerPw.trim()) { setToast('请输入所有者密码'); return }
-    if (recBusy) return
-    setRecBusy(true)
-    try {
-      const p = await ownerRecoveryPreview(id, recOwnerPw.trim())
-      setRecPreview(p)
-    } catch (e) { setToast(e instanceof Error ? e.message : '预览失败') }
-    finally { setRecBusy(false) }
-  }
-  const doRecRecover = async () => {
-    if (!recPreview) return
-    if (recBusy) return
-    setRecBusy(true)
-    try {
-      const r = await ownerRecover(String(recPreview.id), recOwnerPw.trim())
-      setPid(String(r.id))
-      setProfileToken(r.authToken, String(r.id))
-      setRecId(''); setRecOwnerPw(''); setRecPreview(null)
-      onProfileChange(String(r.id))
-      setToast(`已恢复并切换到账号 ${r.name}（ID ${r.id}），之前那个账号已退出`)
-    } catch (e) { setToast(e instanceof Error ? e.message : '恢复失败') }
-    finally { setRecBusy(false) }
-  }
   // 更换本账号恢复密钥：旧设备上的旧密钥随即失效
   const doRotateKey = async () => {
     if (!profileId || rotatingKey) return
@@ -580,33 +549,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       onChange={(e) => setFindToken(e.target.value)} autoComplete="off" />
   </div>
   <button className="btn" style={{ width: '100%' }} disabled={findBusy} onClick={doFind}>{findBusy ? '验证中…' : '验证并恢复'}</button>
-  <div className="field-label" style={{ marginTop: 18 }}>所有者帮找回</div>
-  <div className="safe-note" style={{ marginBottom: 8 }}>
-    账号 ID 和恢复密钥都丢了？所有者核实后可以帮找回：先预览确认是哪个账号，再发新凭证切换过去。切换后当前账号会退出，旧设备上的旧凭证同时失效；原来的账号会保留，不会删掉。
-  </div>
-  <div className="field">
-    <input className="input" value={recId} placeholder="要找回的账号 ID"
-      onChange={(e) => { setRecId(e.target.value); setRecPreview(null) }} />
-  </div>
-  <div className="field">
-    <input className="input" type="password" value={recOwnerPw} placeholder="所有者密码"
-      onChange={(e) => setRecOwnerPw(e.target.value)} autoComplete="off" />
-  </div>
-  <button className="btn btn-ghost" style={{ width: '100%' }} disabled={recBusy} onClick={doRecPreview}>
-    {recBusy ? '查询中…' : '预览要找回的账号'}
-  </button>
-  {recPreview && (
-    <div className="field" style={{ marginTop: 10 }}>
-      <div style={{ fontSize: 'calc(14px * var(--fss))', lineHeight: 1.6 }}>
-        将切换到账号 ID {recPreview.id}（{recPreview.name}），
-        最近使用 {new Date(recPreview.lastUsedAt).toLocaleString('zh-CN')}。
-        <span style={{ color: 'var(--red)' }}>切换后当前账号会退出。</span>
-      </div>
-      <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={recBusy} onClick={doRecRecover}>
-        {recBusy ? '恢复中…' : '确认恢复并切换'}
-      </button>
-    </div>
-  )}
   </>),
 
   ai: (<>
