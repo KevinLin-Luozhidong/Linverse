@@ -250,6 +250,8 @@ export default function App() {
   // 个人中心二级页切换：同样首次挂载、之后常驻
   // 点"设置"永远回到设置初级菜单：Settings 内部 view 状态会记住子菜单，用 key 强制重挂载清掉
   const [settingsKey, setSettingsKey] = useState(0)
+  // 点名字进设置时直接落在“个人资料”页；点“设置”行仍回初级菜单
+  const [settingsInitial, setSettingsInitial] = useState<'menu' | 'profile'>('menu')
   const goMeView = (v: MeView) => {
     setVisitedMe((s) => (s.includes(v) ? s : [...s, v]))
     if (v === 'settings') setSettingsKey((k) => k + 1)
@@ -374,13 +376,13 @@ export default function App() {
             {visitedMe.includes('profile') && (
               <div style={{ display: meView === 'profile' ? 'block' : 'none' }}>
                 <Profile profileId={profileId}
-                  onOpenSettings={() => goMeView('settings')}
+                  onOpenSettings={(v) => { setSettingsInitial(v ?? 'menu'); goMeView('settings') }}
                   onOpenReport={() => goMeView('report')} />
               </div>
             )}
             {visitedMe.includes('settings') && (
               <div style={{ display: meView === 'settings' ? 'block' : 'none' }}>
-                <Settings key={settingsKey} profileId={profileId} onBack={() => goMeView('profile')} onProfileChange={switchProfile} />
+                <Settings key={settingsKey} profileId={profileId} initialView={settingsInitial} onBack={() => goMeView('profile')} onProfileChange={switchProfile} />
               </div>
             )}
             {visitedMe.includes('report') && (

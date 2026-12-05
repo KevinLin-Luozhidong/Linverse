@@ -34,10 +34,10 @@ const MODEL_PLACEHOLDER: Record<string, string> = {
   custom: '比如 glm-4v-flash',
 }
 
-export default function Settings({ profileId, onBack, onProfileChange }: {
-  profileId: string | null; onBack: () => void; onProfileChange: (id: string) => void
+export default function Settings({ profileId, initialView, onBack, onProfileChange }: {
+  profileId: string | null; initialView?: View; onBack: () => void; onProfileChange: (id: string) => void
 }) {
-  const [view, setView] = useState<View>('menu')
+  const [view, setView] = useState<View>(initialView ?? 'menu')
   // 每次进入访问密码页面都刷新状态，避免内外显示不一致
   useEffect(() => {
     if (view === 'sitepw') {

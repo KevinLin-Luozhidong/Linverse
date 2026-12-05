@@ -51,7 +51,7 @@ const DOW = ['日', '一', '二', '三', '四', '五', '六']
 
 export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
   profileId: string | null
-  onOpenSettings: () => void
+  onOpenSettings: (view?: 'menu' | 'profile') => void
   onOpenReport: () => void
 }) {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -226,7 +226,12 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
           onChange={(e) => { changeAvatar(e.target.files?.[0]); e.target.value = '' }} />
         <div className="me-id">
           <div className="me-kicker">个人中心</div>
-          <div className="me-nick">{name || '我'}</div>
+          {/* 点名字直接进“个人资料”改名 */}
+          <button className="me-nick" onClick={() => onOpenSettings('profile')} aria-label="改名字"
+            style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, fontFamily: 'inherit' }}>
+            {name || '我'}
+            <span style={{ color: 'var(--ink3)', display: 'inline-flex' }}><I n="edit" size={16} /></span>
+          </button>
         </div>
       </div>
 
@@ -337,7 +342,7 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
       {/* 更多区：设置 / 学习报告（我的收藏已挪到 AI 助手左上角抽屉） */}
       <div className="me-sec-title">更多</div>
       <div className="more-card">
-        <button className="more-row" onClick={onOpenSettings}>
+        <button className="more-row" onClick={() => onOpenSettings()}>
           <span className="sq gray" style={{ width: 36, height: 36, borderRadius: 11 }}><I n="gear" size={20} /></span>
           设置
           <span className="chev"><I n="chev" size={16} /></span>
