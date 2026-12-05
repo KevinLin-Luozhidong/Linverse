@@ -255,6 +255,78 @@ router.post('/owner-verify', ah(async (req, res) => {
   res.json({ ok: true, token, expiresAt });
 }));
 
+// 所有者帮找回（两步：预览 → 确认恢复）。
+// 安全要点（GPT 评审条件）：
+//  1. 所有者密码每次都在服务端逐次校验，不认 30 分钟管理会话；
+//  2. 查不到账号与密码错误返回同一条通用报错，不透露某个 ID 是否存在；
+//  3. 恢复时服务端生成新的随机登录凭证并轮换入库（旧设备随即退出），
+//     不能只改浏览器里的 ID；
+//  4. 按 IP 限流：失败 5 次锁 15 分钟（复用改密码类接口的同款规则）；
+//  5. 只返回 ID、昵称、最近使用时间，不返回恢复密钥、笔记或会话内容；
+//  6. 每次恢复写审计日志（账号 ID + IP + 时间，不含密码或密钥）。
+const OWNER_RECOVERY_GENERIC = '所有者密码不正确，或该账号不存在';
+// 两步共用的前置校验：站点凭证 + 所有者密码 + 账号存在。
+// 返回 null 表示已直接回了报错；否则返回账号活动信息。
+async function checkOwnerRecovery(req, res) {
+  const siteHash = await dao.getSiteConfig(HASH_KEY);
+  if (!siteHash) {
+    res.status(403).json({ error: 'site_password_required', message: '请先设置访问密码' });
+    return null;
+  }
+  if (!safeEqual(readSiteToken(req), siteHash)) {
+    res.status(401).json({ error: 'need_site_password', message: '请先验证访问密码' });
+    return null;
+  }
+  if (await pwChangeLocked(req, res, 'owner-recover')) return null;
+  const stored = await dao.getSiteConfig(DANGER_KEY);
+  if (!stored) {
+    res.status(403).json({ error: 'owner_password_not_set', message: '请先设置所有者密码' });
+    return null;
+  }
+  const password = (req.body.ownerPassword || '').trim();
+  const targetId = String(req.body.targetId || '').trim();
+  if (!password || !targetId || !verifyPw(password, stored)) {
+    await pwChangeFail(req, 'owner-recover');
+    res.status(401).json({ error: 'owner_recovery_failed', message: OWNER_RECOVERY_GENERIC });
+    return null;
+  }
+  const activity = await dao.getProfileActivity(targetId);
+  if (!activity) {
+    await pwChangeFail(req, 'owner-recover');
+    res.status(401).json({ error: 'owner_recovery_failed', message: OWNER_RECOVERY_GENERIC });
+    return null;
+  }
+  return activity;
+}
+
+// 第一步：预览——所有者输目标 ID + 所有者密码，确认这是要找回的账号。
+router.post('/owner/preview', ah(async (req, res) => {
+  const activity = await checkOwnerRecovery(req, res);
+  if (!activity) return;
+  await pwChangeClear(req, 'owner-recover');
+  res.json({ id: activity.id, name: activity.name, lastUsedAt: activity.last_used_at });
+}));
+
+// 第二步：确认恢复——再次逐次验所有者密码，服务端发新凭证并轮换入库，
+// 旧设备随即退出；前端拿到新凭证后切换过去。切换前前端会显示目标账号
+// ID 与昵称，并明确提示当前账号会退出；ID 18 等账号一律保留不删。
+router.post('/owner/recover', ah(async (req, res) => {
+  if (need(res, req.body.confirm === true, '请确认要恢复该账号')) return;
+  const activity = await checkOwnerRecovery(req, res);
+  if (!activity) return;
+  const authToken = crypto.randomBytes(32).toString('hex');
+  const authTokenHash = crypto.createHash('sha256').update(authToken).digest('hex');
+  const rotated = await dao.rotateProfileToken(activity.id, authTokenHash);
+  if (!rotated) {
+    // 极小概率：预览与恢复之间账号被删；不透露细节，返回通用报错
+    await pwChangeFail(req, 'owner-recover');
+    return res.status(401).json({ error: 'owner_recovery_failed', message: OWNER_RECOVERY_GENERIC });
+  }
+  await pwChangeClear(req, 'owner-recover');
+  await dao.logOwnerRecovery(activity.id, clientIp(req));
+  res.json({ ok: true, id: rotated.id, name: rotated.name, authToken });
+}));
+
 // 清空所有数据（恢复出厂设置）：账号、错题、笔记、生词、会话全删，ID 从 1 重来。
 // 四重保护：必须已设访问密码 + 请求头带对 token + 所有者密码 + body 二次确认，缺一个都不执行。
 // 注意 need() 的语义：验证失败时返回 true（已回 400），所以用 if (need(...)) return

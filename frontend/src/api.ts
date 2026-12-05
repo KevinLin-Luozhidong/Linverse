@@ -700,6 +700,17 @@ export const verifyOwnerPassword = async (password: string) => {
   return result
 }
 
+// ---- 所有者帮找回 ----
+// 预览只返回 ID、昵称、最近使用时间；恢复返回新凭证（旧设备随即退出）。
+// 所有者密码每次都在服务端逐次校验；查不到账号与密码错误是同一条通用报错。
+export const ownerRecoveryPreview = (targetId: string, ownerPassword: string) =>
+  post<{ id: number; name: string; lastUsedAt: string }>('/site/owner/preview', { targetId, ownerPassword })
+export const ownerRecover = (targetId: string, ownerPassword: string) =>
+  post<{ ok: boolean; id: number; name: string; authToken: string }>('/site/owner/recover', { targetId, ownerPassword, confirm: true })
+// 更换本账号恢复密钥：旧设备随即退出
+export const rotateRecoveryKey = (profileId: string) =>
+  post<{ id: number; name: string; authToken: string }>(`/profiles/${profileId}/rotate-token`, {})
+
 // ---- 知识库管理 ----
 export interface KbBook {
   book: string; chunks: number; fig_chunks: number; text_chunks: number;

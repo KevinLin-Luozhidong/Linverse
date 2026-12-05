@@ -251,7 +251,7 @@ export default function App() {
   // 点"设置"永远回到设置初级菜单：Settings 内部 view 状态会记住子菜单，用 key 强制重挂载清掉
   const [settingsKey, setSettingsKey] = useState(0)
   // 点名字进设置时直接落在“个人资料”页；点“设置”行仍回初级菜单
-  const [settingsInitial, setSettingsInitial] = useState<'menu' | 'profile'>('menu')
+  const [settingsInitial, setSettingsInitial] = useState<'menu' | 'profile' | 'accounts'>('menu')
   const goMeView = (v: MeView) => {
     setVisitedMe((s) => (s.includes(v) ? s : [...s, v]))
     if (v === 'settings') setSettingsKey((k) => k + 1)

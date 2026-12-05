@@ -7,16 +7,17 @@ import {
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
   verifyOwnerPassword, clearOwnerToken,
+  ownerRecoveryPreview, ownerRecover, rotateRecoveryKey,
 } from '@api'
 
 // 设置页：八个多彩圆角入口，点进二级页用横向推入转场（苹果味）
 // AI 的 Key 只存前端 localStorage，不经过后端
 
-type View = 'menu' | 'profile' | 'accounts' | 'ai' | 'appearance' | 'font' | 'storage' | 'about' | 'sitepw'
+type View = 'menu' | 'profile' | 'accounts' | 'ai' | 'appearance' | 'font' | 'storage' | 'about' | 'sitepw' | 'ownerpw' | 'regswitch'
 const TITLES: Record<View, string> = {
   menu: '设置', profile: '个人资料', accounts: '多账号', ai: 'AI 接口',
   appearance: '外观', font: '字体大小', storage: '存储空间', about: '关于',
-  sitepw: '访问密码',
+  sitepw: '访问密码', ownerpw: '所有者密码', regswitch: '注册开关',
 }
 
 const PROVIDERS = [
@@ -363,6 +364,51 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [savingDangerPw, setSavingDangerPw] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false) // 改名提交中：防连点
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
+  // 所有者帮找回：先输 ID + 所有者密码预览确认，再确认恢复切换
+  const [recId, setRecId] = useState('')
+  const [recOwnerPw, setRecOwnerPw] = useState('')
+  const [recPreview, setRecPreview] = useState<{ id: number; name: string; lastUsedAt: string } | null>(null)
+  const [recBusy, setRecBusy] = useState(false)
+  const [tokenVersion, setTokenVersion] = useState(0) // 更换恢复密钥后强制重读本地凭证显示
+  const [rotatingKey, setRotatingKey] = useState(false)
+  const doRecPreview = async () => {
+    const id = recId.trim()
+    if (!id) { setToast('请输入要找回的账号 ID'); return }
+    if (!recOwnerPw.trim()) { setToast('请输入所有者密码'); return }
+    if (recBusy) return
+    setRecBusy(true)
+    try {
+      const p = await ownerRecoveryPreview(id, recOwnerPw.trim())
+      setRecPreview(p)
+    } catch (e) { setToast(e instanceof Error ? e.message : '预览失败') }
+    finally { setRecBusy(false) }
+  }
+  const doRecRecover = async () => {
+    if (!recPreview) return
+    if (recBusy) return
+    setRecBusy(true)
+    try {
+      const r = await ownerRecover(String(recPreview.id), recOwnerPw.trim())
+      setPid(String(r.id))
+      setProfileToken(r.authToken, String(r.id))
+      setRecId(''); setRecOwnerPw(''); setRecPreview(null)
+      onProfileChange(String(r.id))
+      setToast(`已恢复并切换到账号 ${r.name}（ID ${r.id}），之前那个账号已退出`)
+    } catch (e) { setToast(e instanceof Error ? e.message : '恢复失败') }
+    finally { setRecBusy(false) }
+  }
+  // 更换本账号恢复密钥：旧设备上的旧密钥随即失效
+  const doRotateKey = async () => {
+    if (!profileId || rotatingKey) return
+    setRotatingKey(true)
+    try {
+      const r = await rotateRecoveryKey(profileId)
+      setProfileToken(r.authToken, profileId)
+      setTokenVersion((v) => v + 1)
+      setToast('恢复密钥已更换，旧设备上的旧密钥已失效')
+    } catch (e) { setToast(e instanceof Error ? e.message : '更换失败') }
+    finally { setRotatingKey(false) }
+  }
   const [oldPw, setOldPw] = useState('')
   const [newPw, setNewPw] = useState('')
   useEffect(() => {
@@ -453,7 +499,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const themeLabel = theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色'
   const fontLabel = fontSize === 'small' ? '小' : fontSize === 'large' ? '大' : '标准'
 
-  const row = (v: View, icon: 'user' | 'key' | 'users' | 'moon' | 'textsize' | 'db' | 'info' | 'lock',
+  const row = (v: View, icon: 'user' | 'key' | 'users' | 'moon' | 'textsize' | 'db' | 'info' | 'lock' | 'gear',
     sq: 'blue' | 'green' | 'orange' | 'gray', label: string, val?: string) => (
     <button className="set-row" onClick={() => goSub(v as Exclude<View, 'menu'>)}>
       <span className={'sq ' + sq}><I n={icon} size={21} /></span>
@@ -504,7 +550,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   {profileId && (
   <div className="field" style={{ marginTop: 16 }}>
     <div className="field-label">本账号恢复密钥</div>
-    <input className="input" readOnly value={getProfileToken(profileId)} />
+    <input className="input" readOnly key={tokenVersion} value={getProfileToken(profileId)} />
     <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }}
       onClick={async () => {
         const token = getProfileToken(profileId)
@@ -517,7 +563,11 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
           setToast('复制失败，请手动长按复制')
         }
       }}>复制恢复密钥</button>
-    <div className="safe-note">请妥善保存。换设备时需要同时输入账号 ID 和恢复密钥；不要把密钥发给别人。</div>
+    <div className="safe-note">保存恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助。不要把密钥发给别人。</div>
+    <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }}
+      onClick={doRotateKey} disabled={rotatingKey}>
+      {rotatingKey ? '更换中…' : '更换恢复密钥（旧设备上的旧密钥随即失效）'}
+    </button>
   </div>
   )}
   <div className="field-label" style={{ marginTop: 18 }}>在新设备恢复账号</div>
@@ -530,6 +580,33 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       onChange={(e) => setFindToken(e.target.value)} autoComplete="off" />
   </div>
   <button className="btn" style={{ width: '100%' }} disabled={findBusy} onClick={doFind}>{findBusy ? '验证中…' : '验证并恢复'}</button>
+  <div className="field-label" style={{ marginTop: 18 }}>所有者帮找回</div>
+  <div className="safe-note" style={{ marginBottom: 8 }}>
+    账号 ID 和恢复密钥都丢了？所有者核实后可以帮找回：先预览确认是哪个账号，再发新凭证切换过去。切换后当前账号会退出，旧设备上的旧凭证同时失效；原来的账号会保留，不会删掉。
+  </div>
+  <div className="field">
+    <input className="input" value={recId} placeholder="要找回的账号 ID"
+      onChange={(e) => { setRecId(e.target.value); setRecPreview(null) }} />
+  </div>
+  <div className="field">
+    <input className="input" type="password" value={recOwnerPw} placeholder="所有者密码"
+      onChange={(e) => setRecOwnerPw(e.target.value)} autoComplete="off" />
+  </div>
+  <button className="btn btn-ghost" style={{ width: '100%' }} disabled={recBusy} onClick={doRecPreview}>
+    {recBusy ? '查询中…' : '预览要找回的账号'}
+  </button>
+  {recPreview && (
+    <div className="field" style={{ marginTop: 10 }}>
+      <div style={{ fontSize: 'calc(14px * var(--fss))', lineHeight: 1.6 }}>
+        将切换到账号 ID {recPreview.id}（{recPreview.name}），
+        最近使用 {new Date(recPreview.lastUsedAt).toLocaleString('zh-CN')}。
+        <span style={{ color: 'var(--red)' }}>切换后当前账号会退出。</span>
+      </div>
+      <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={recBusy} onClick={doRecRecover}>
+        {recBusy ? '恢复中…' : '确认恢复并切换'}
+      </button>
+    </div>
+  )}
   </>),
 
   ai: (<>
@@ -685,8 +762,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   sitepw: (<>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {pwSet
-  ? '已设置访问密码：别人打开网址要先输对密码才能用'
-  : '设一个访问密码：之后朋友打开网址要先输这个密码，把密码告诉他们就行'}
+  ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。'
+  : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。'}
   </div>
   {pwSet && (
   <div className="field">
@@ -703,11 +780,14 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
   {savingSitePw ? '保存中…' : (pwSet ? '修改密码' : '设置密码')}
   </button>
-  {/* 所有者密码：只有本人知道，清空数据时必须输对 */}
-  <div className="safe-note" style={{ marginTop: 24, marginBottom: 12 }}>
+  </>),
+
+  ownerpw: (<>
+  {/* 所有者密码：只有本人知道，专管清空数据、帮别人找回账号这些危险操作 */}
+  <div className="safe-note" style={{ marginBottom: 12 }}>
   {dangerSet
-  ? '已设置所有者密码：清空所有数据时必须输对它，朋友不知道这个密码就动不了数据'
-  : (pwSet ? '设一个所有者密码：只属于你一个人，清空所有数据时必须输对它' : '请先设置访问密码，再设置所有者密码')}
+  ? '所有者密码是只属于你一个人的保险柜钥匙：清空所有数据、帮别人找回账号时必须输对它，朋友不知道这个密码就动不了数据。'
+  : (pwSet ? '所有者密码是只属于你一个人的保险柜钥匙：清空所有数据、帮别人找回账号时必须输对它。' : '请先设置访问密码，再设置所有者密码')}
   </div>
   {dangerSet && (
   <div className="field">
@@ -724,7 +804,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveDangerPw} disabled={savingDangerPw}>
   {savingDangerPw ? '保存中…' : (dangerSet ? '修改所有者密码' : '设置所有者密码')}
   </button>
-  {/* 新账号注册总闸：只有所有者密码能改。关掉后，新设备打不开 App（显示"未开放注册"），已建好的账号不受影响 */}
+  {/* 验证所有者身份：知识库入库、删除等管理操作会获得 30 分钟授权 */}
   <div className="safe-note" style={{ marginTop: 24, marginBottom: 12 }}>
     验证所有者身份后，知识库入库、删除等管理操作会获得 30 分钟授权。
   </div>
@@ -736,11 +816,14 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={verifyOwner} disabled={verifyingOwner}>
     {verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）'}
   </button>
-  
-  <div className="safe-note" style={{ marginTop: 24, marginBottom: 12 }}>
+  </>),
+
+  regswitch: (<>
+  {/* 新账号注册总闸：只有所有者密码能改。关掉后，新设备打不开 App（显示"未开放注册"），已建好的账号不受影响 */}
+  <div className="safe-note" style={{ marginBottom: 12 }}>
   {signupAllow
-    ? '新账号注册：开着。新设备打开网址会自动建账号'
-    : '新账号注册：关着。新设备打不开，只有已建好的账号能用'}
+    ? '新账号注册：开着。新设备打开网址会自动建账号。'
+    : '新账号注册：关着。新设备打不开了，只有已建好的账号能用。'}
   </div>
   <div className="field">
   <div className="field-label">所有者密码（改这个开关要验证）</div>
@@ -788,6 +871,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
               {row('appearance', 'moon', 'blue', '外观', themeLabel)}
               {row('font', 'textsize', 'green', '字体大小', fontLabel)}
               {row('sitepw', 'lock', 'gray', '访问密码', pwLoaded ? (pwSet ? '已设置' : '未设置') : '加载中…')}
+              {row('ownerpw', 'key', 'gray', '所有者密码', dangerSet ? '已设置' : '未设置')}
+              {row('regswitch', 'gear', 'gray', '注册开关', signupAllow ? '开着' : '关着')}
               {row('storage', 'db', 'orange', '存储空间', `缓存 ${cacheMB} MB`)}
             </div>
             <div className="set-group">

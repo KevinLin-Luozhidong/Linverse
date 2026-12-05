@@ -200,3 +200,13 @@ CREATE INDEX IF NOT EXISTS idx_conversations_profile_id ON conversations ("profi
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON messages ("conversationId", id);
 CREATE INDEX IF NOT EXISTS idx_messages_profile_id ON messages ("profileId");
 CREATE INDEX IF NOT EXISTS idx_word_history_profile_looked ON word_history ("profileId", looked_at DESC);
+
+-- 所有者帮找回审计：只记谁在何时恢复了哪个账号，绝不含密码或密钥。
+CREATE TABLE IF NOT EXISTS owner_recovery_log (
+  id SERIAL PRIMARY KEY,
+  profile_id INTEGER NOT NULL,
+  actor_ip TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+GRANT SELECT, INSERT ON owner_recovery_log TO anon, authenticated;
+ALTER TABLE public.owner_recovery_log ENABLE ROW LEVEL SECURITY;

@@ -237,6 +237,16 @@ ALTER TABLE public.kb_chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kb_faq ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_briefings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shantou_boards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.owner_recovery_log ENABLE ROW LEVEL SECURITY;
+
+-- 所有者帮找回审计：只记谁在何时恢复了哪个账号，绝不含密码或密钥。
+CREATE TABLE IF NOT EXISTS owner_recovery_log (
+  id SERIAL PRIMARY KEY,
+  profile_id INTEGER NOT NULL,
+  actor_ip TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+GRANT SELECT, INSERT ON owner_recovery_log TO anon, authenticated;
 `;
 
 // ---------- 版本化迁移 ----------

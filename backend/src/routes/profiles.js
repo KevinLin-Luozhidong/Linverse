@@ -53,6 +53,20 @@ router.post('/:id/claim', ah(async (req, res) => {
   res.json({ ...profile, authToken });
 }));
 
+// 更换本账号恢复密钥：已认证的本账号可轮换自己的凭证（旧设备随即退出）。
+// 中间件已验过 x-profile-id / x-profile-token；这里再确认 URL 里的 id 就是本人，
+// 防止 A 账号拿着自己的凭证去轮换 B 账号的密钥。
+router.post('/:id/rotate-token', ah(async (req, res) => {
+  if (String(req.params.id) !== String(req.profileId)) {
+    return res.status(403).json({ error: '只能更换自己的恢复密钥' });
+  }
+  const authToken = crypto.randomBytes(32).toString('hex');
+  const authTokenHash = crypto.createHash('sha256').update(authToken).digest('hex');
+  const profile = await dao.rotateProfileToken(req.params.id, authTokenHash);
+  if (!profile) return res.status(404).json({ error: '账号不存在' });
+  res.json({ ...profile, authToken });
+}));
+
 // 改名
 router.put('/:id', ah(async (req, res) => {
   if (need(res, req.body.name && req.body.name.trim(), 'name 不能为空')) return;

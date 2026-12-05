@@ -51,7 +51,7 @@ const DOW = ['日', '一', '二', '三', '四', '五', '六']
 
 export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
   profileId: string | null
-  onOpenSettings: (view?: 'menu' | 'profile') => void
+  onOpenSettings: (view?: 'menu' | 'profile' | 'accounts') => void
   onOpenReport: () => void
 }) {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -241,6 +241,17 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
           <span className="me-idtext">账号 ID {profileId}</span>
           <span className="me-idcopy"><I n="copy" size={13} />复制</span>
         </button>
+      )}
+
+      {/* 恢复密钥提醒：保存好恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助 */}
+      {profileId && (
+        <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--blue-soft)', color: 'var(--ink2)', fontSize: 'calc(13px * var(--fss))', lineHeight: 1.6 }}>
+          保存好恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助。
+          <button onClick={() => onOpenSettings('accounts')}
+            style={{ background: 'none', border: 0, padding: 0, marginLeft: 4, color: 'var(--blue)', fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
+            去查看恢复密钥
+          </button>
+        </div>
       )}
 
       {!stats ? (statsError ? (
