@@ -25,6 +25,11 @@ export default function Tools({ profileId }: { profileId: string | null }) {
   const [active, setActive] = useState<Tool | null>(
     initTool === 'mistakes' || initTool === 'notes' || initTool === 'dict' || initTool === 'kb' ? initTool : null)
   const [dotIdx, setDotIdx] = useState(0) // 当前居中的卡片
+  // 懒挂载：只挂载点开过的工具，没点过的先不挂载、不发请求——
+  // 以前四个工具一进页就全挂载，点开一张卡要同时发 6 个请求才出内容，慢。
+  // 点开过就常驻（状态保留、切回来不用重拉）。
+  const [visited, setVisited] = useState<Tool[]>(initTool ? [initTool] : [])
+  const markVisited = (t: Tool) => setVisited((v) => (v.includes(t) ? v : [...v, t]))
   const [stats, setStats] = useState<Stats | null>(null)
   const [toastMsg, toastKey, setToast] = useToast()
   const streamRef = useRef<HTMLDivElement>(null)
@@ -38,7 +43,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
   // 工作区面板：切换工具时重播滑入动画，但不卸载（状态保留）。
   // 做法：active 变化后，把可见面板的动画类先摘掉、强制回流、再加回去，纯 CSS 重播
   const panelRefs = useRef<Partial<Record<Tool, HTMLDivElement | null>>>({})
-  const goTool = (t: Tool) => setActive(t)
+  const goTool = (t: Tool) => { markVisited(t); setActive(t) }
   useEffect(() => {
     if (!active) return
     const el = panelRefs.current[active]
@@ -53,6 +58,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
     const r = e.currentTarget.getBoundingClientRect()
     setFlyTo('')
     setFly({ tool: t, left: r.left, top: r.top, width: r.width, height: r.height })
+    markVisited(t)
     setActive(t)
   }
 
@@ -153,22 +159,30 @@ export default function Tools({ profileId }: { profileId: string | null }) {
         ))}
       </div>
       <div className="tools-body">
+        {visited.includes('mistakes') && (
         <div ref={(el) => { panelRefs.current['mistakes'] = el }}
           style={{ display: active === 'mistakes' ? 'block' : 'none', height: '100%', overflowY: 'auto' }}>
           <Mistakes profileId={profileId} />
         </div>
+        )}
+        {visited.includes('notes') && (
         <div ref={(el) => { panelRefs.current['notes'] = el }}
           style={{ display: active === 'notes' ? 'block' : 'none', height: '100%', overflowY: 'auto' }}>
           <Notes profileId={profileId} />
         </div>
+        )}
+        {visited.includes('dict') && (
         <div ref={(el) => { panelRefs.current['dict'] = el }}
           style={{ display: active === 'dict' ? 'block' : 'none', height: '100%', overflowY: 'auto' }}>
           <Dictionary profileId={profileId} />
         </div>
+        )}
+        {visited.includes('kb') && (
         <div ref={(el) => { panelRefs.current['kb'] = el }}
           style={{ display: active === 'kb' ? 'block' : 'none', height: '100%', overflowY: 'auto' }}>
           <Kb active={active === 'kb'} />
         </div>
+        )}
       </div>
       {/* 每日一句：钉在学习工具底部，不随三个板块切换而消失，点一下换一句 */}
       <div className="tools-quote-fixed">
