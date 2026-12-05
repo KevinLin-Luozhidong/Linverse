@@ -1,9 +1,31 @@
 // 账号管理：GET /api/profiles、POST /api/profiles、PUT/DELETE /api/profiles/:id
+// 账号密码：每个账号可自己设密码，换设备时用账号 ID + 密码登录（恢复密钥已废除）。
+// 密码只存 scrypt 哈希，登录成功发新随机凭证（旧凭证随即失效）。
 const express = require('express');
 const crypto = require('crypto');
 const dao = require('../db/dao');
 const { ah, need } = require('./helpers');
 const { readSiteToken } = require('../siteAuth');
+const { hashPw, verifyPw, clientIp } = require('./site');
+
+// 密码登录限流：同一 IP + 同一账号失败 5 次，锁 15 分钟（记在 site_config，无需新表）
+async function loginLocked(ip, id) {
+  const lockUntil = Number(await dao.getSiteConfig(`profile_login_lock_${ip}_${id}`) || 0);
+  return lockUntil > Date.now();
+}
+async function recordLoginFail(ip, id) {
+  const fails = Number(await dao.getSiteConfig(`profile_login_fail_${ip}_${id}`) || 0) + 1;
+  if (fails >= 5) {
+    await dao.setSiteConfig(`profile_login_fail_${ip}_${id}`, '0');
+    await dao.setSiteConfig(`profile_login_lock_${ip}_${id}`, String(Date.now() + 15 * 60 * 1000));
+  } else {
+    await dao.setSiteConfig(`profile_login_fail_${ip}_${id}`, String(fails));
+  }
+}
+async function clearLoginFails(ip, id) {
+  await dao.setSiteConfig(`profile_login_fail_${ip}_${id}`, '0');
+  await dao.setSiteConfig(`profile_login_lock_${ip}_${id}`, '0');
+}
 
 // 定长比较防时序攻击
 function safeEqualSiteToken(a, b) {
@@ -53,18 +75,70 @@ router.post('/:id/claim', ah(async (req, res) => {
   res.json({ ...profile, authToken });
 }));
 
-// 更换本账号恢复密钥：已认证的本账号可轮换自己的凭证（旧设备随即退出）。
-// 中间件已验过 x-profile-id / x-profile-token；这里再确认 URL 里的 id 就是本人，
-// 防止 A 账号拿着自己的凭证去轮换 B 账号的密钥。
-router.post('/:id/rotate-token', ah(async (req, res) => {
-  if (String(req.params.id) !== String(req.profileId)) {
-    return res.status(403).json({ error: '只能更换自己的恢复密钥' });
+// 密码登录：换设备时用账号 ID + 密码登录，成功发新随机凭证（旧凭证随即失效）。
+// 密码错、账号不存在、没设密码，三种情况返回同一条通用报错，不透露账号是否
+// 存在、是否设了密码。注意：这个接口不走账号凭证中间件（调用者还没 token），
+// 但必须先过进站密码门（app.js 里站点密码中间件在前，只放行账号凭证那一层）。
+const LOGIN_GENERIC = '账号 ID 或密码不正确';
+router.post('/login', ah(async (req, res) => {
+  const id = String(req.body.id || '').trim();
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const ip = clientIp(req);
+  if (await loginLocked(ip, id)) {
+    return res.status(429).json({ error: 'login_locked', message: '密码试错太多次，请 15 分钟后再试' });
   }
+  const row = id ? await dao.getProfilePassword(id) : null;
+  if (!row || !row.password_hash || !verifyPw(password.trim(), row.password_hash)) {
+    await recordLoginFail(ip, id);
+    return res.status(401).json({ error: 'login_failed', message: LOGIN_GENERIC });
+  }
+  await clearLoginFails(ip, id);
   const authToken = crypto.randomBytes(32).toString('hex');
   const authTokenHash = crypto.createHash('sha256').update(authToken).digest('hex');
-  const profile = await dao.rotateProfileToken(req.params.id, authTokenHash);
-  if (!profile) return res.status(404).json({ error: '账号不存在' });
+  const profile = await dao.rotateProfileToken(id, authTokenHash);
+  if (!profile) return res.status(401).json({ error: 'login_failed', message: LOGIN_GENERIC });
   res.json({ ...profile, authToken });
+}));
+
+// 本账号是否已设密码：只给本人看（中间件已验目标 id 就是本人）。
+router.get('/:id/password-status', ah(async (req, res) => {
+  if (String(req.params.id) !== String(req.profileId)) {
+    return res.status(403).json({ error: '只能查看自己的账号密码状态' });
+  }
+  const row = await dao.getProfilePassword(req.params.id);
+  if (!row) return res.status(404).json({ error: '账号不存在' });
+  res.json({ passwordSet: !!row.password_hash });
+}));
+
+// 设 / 改 / 清账号密码：只能改自己的。返回只说是否已设置，不回密码和哈希。
+// 新密码至少 8 位；已设过密码时，改密码或清除密码都必须先对上当前密码；
+// 传空字符串 = 清除密码（没设过时直接成功）。
+router.post('/:id/set-password', ah(async (req, res) => {
+  if (String(req.params.id) !== String(req.profileId)) {
+    return res.status(403).json({ error: '只能改自己的账号密码' });
+  }
+  const row = await dao.getProfilePassword(req.params.id);
+  if (!row) return res.status(404).json({ error: '账号不存在' });
+  const password = typeof req.body.password === 'string' ? req.body.password : null;
+  if (password === null) {
+    return res.status(400).json({ error: '密码不能为空' });
+  }
+  // 已设过密码：必须先对上当前密码（改和清都一样）
+  if (row.password_hash) {
+    const current = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (!verifyPw(current.trim(), row.password_hash)) {
+      return res.status(400).json({ error: '当前密码不对' });
+    }
+  }
+  if (password === '') {
+    await dao.setProfilePasswordHash(req.params.id, null);
+    return res.json({ passwordSet: false });
+  }
+  if (password.trim().length < 8) {
+    return res.status(400).json({ error: '密码至少 8 位' });
+  }
+  await dao.setProfilePasswordHash(req.params.id, hashPw(password.trim()));
+  res.json({ passwordSet: true });
 }));
 
 // 改名

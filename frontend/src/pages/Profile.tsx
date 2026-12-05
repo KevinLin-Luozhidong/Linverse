@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { I, Toast, Spin, useToast} from '../components'
 import Cropper from '../Cropper'
-import { getStats, getBadges, listProfiles, setAvatar, uploadImage, imgSrc, checkin, checkinDateKey, isCheckedInToday, type Stats, type Badge } from '@api'
+import { getStats, getBadges, listProfiles, setAvatar, uploadImage, imgSrc, checkin, checkinDateKey, isCheckedInToday, accountPasswordStatus, type Stats, type Badge } from '@api'
 
 // 个人中心：按正式版深色稿重做——头像区 + 双栏统计卡 + 7 天打卡 + 横向徽章 + 更多区
 // 徽章解锁以后端为准，阈值兜底保证演示/离线也能亮
@@ -51,7 +51,7 @@ const DOW = ['日', '一', '二', '三', '四', '五', '六']
 
 export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
   profileId: string | null
-  onOpenSettings: (view?: 'menu' | 'profile' | 'accounts') => void
+  onOpenSettings: (view?: 'menu' | 'profile' | 'accounts' | 'password') => void
   onOpenReport: () => void
 }) {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -74,6 +74,12 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
   const [checkinDone, setCheckinDone] = useState(() => isCheckedInToday(profileId))
   // 切换账号后重算打卡状态（页面常驻挂载，useState 只初始化一次不够）
   useEffect(() => { setCheckinDone(isCheckedInToday(profileId)) }, [profileId])
+  // 账号密码状态：没设密码时才显示提示横幅；已设密码时不显示（null = 还没查到）
+  const [acctPwSet, setAcctPwSet] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!profileId) { setAcctPwSet(null); return }
+    accountPasswordStatus(profileId).then((s) => setAcctPwSet(s.passwordSet)).catch(() => setAcctPwSet(null))
+  }, [profileId])
   const [checkinBusy, setCheckinBusy] = useState(false)
   const doCheckin = async () => {
     if (!profileId || checkinBusy) return
@@ -243,13 +249,13 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
         </button>
       )}
 
-      {/* 恢复密钥提醒：保存好恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了 */}
-      {profileId && (
+      {/* 没设账号密码才提示：换设备要靠账号 ID 加密码登录；已设密码不显示 */}
+      {profileId && acctPwSet === false && (
         <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--blue-soft)', color: 'var(--ink2)', fontSize: 'calc(13px * var(--fss))', lineHeight: 1.6 }}>
-          保存好恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了。
-          <button onClick={() => onOpenSettings('accounts')}
+          给账号设个密码，换设备时用账号 ID 加密码就能登录
+          <button onClick={() => onOpenSettings('password')}
             style={{ background: 'none', border: 0, padding: 0, marginLeft: 4, color: 'var(--blue)', fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
-            去查看恢复密钥
+            去设置账号密码
           </button>
         </div>
       )}

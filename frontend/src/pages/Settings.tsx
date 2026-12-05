@@ -7,7 +7,7 @@ import {
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
   verifyOwnerPassword, clearOwnerToken,
-  rotateRecoveryKey,
+  accountPasswordStatus, setAccountPassword, accountLogin,
 } from '@api'
 
 // 设置页：八个多彩圆角入口，点进二级页用横向推入转场（苹果味）
@@ -43,6 +43,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   useEffect(() => {
     if (view === 'password') {
       siteStatus().then((s) => setPwSet(s.passwordSet)).catch(() => {})
+      if (profileId) accountPasswordStatus(profileId).then((s) => setAcctPwSet(s.passwordSet)).catch(() => {})
     }
   }, [view])
   const [toastMsg, toastKey, setToast] = useToast()
@@ -91,7 +92,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     getCachedProfiles().map((p) => ({ ...p, id: String(p.id) })))
   const [newName, setNewName] = useState('')
   const [findId, setFindId] = useState('') // 输入账号 ID 找回
-  const [findToken, setFindToken] = useState('') // 账号恢复密钥
+  const [findPw, setFindPw] = useState('') // 账号密码
   const [editingId, setEditingId] = useState('')
   const [editingName, setEditingName] = useState('')
   const [delId, setDelId] = useState('')
@@ -231,23 +232,22 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } catch (e) { setToast(e instanceof Error ? e.message : '改名失败') }
     finally { setRenameBusy(false) }
   }
-  // 换设备恢复必须同时提供账号 ID 和随机恢复密钥，不能只凭可猜测的 ID 认领账号。
+  // 换设备恢复：账号 ID + 账号密码登录（密码登录接口验对后发新凭证），失败恢复本机原账号。
   const doFind = async () => {
     const id = findId.trim()
-    const token = findToken.trim()
-    if (!id || !token) { setToast('请输入账号 ID 和恢复密钥'); return }
+    const password = findPw.trim()
+    if (!id || !password) { setToast('请输入账号 ID 和账号密码'); return }
     if (findBusy) return
     setFindBusy(true)
     const previousId = profileId
     const previousToken = getProfileToken(previousId || undefined)
     try {
-      setPid(id)
-      setProfileToken(token, id)
-      const ps = await listProfiles()
-      if (!ps.some((p) => String(p.id) === String(id))) throw new Error('账号 ID 或恢复密钥不正确')
+      const r = await accountLogin(id, password)
+      setPid(String(r.id))
+      setProfileToken(r.authToken, String(r.id))
       setFindId('')
-      setFindToken('')
-      onProfileChange(id)
+      setFindPw('')
+      onProfileChange(String(r.id))
       setToast('账号恢复成功')
     } catch (e) {
       if (previousId) {
@@ -364,20 +364,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [savingDangerPw, setSavingDangerPw] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false) // 改名提交中：防连点
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
-  const [tokenVersion, setTokenVersion] = useState(0) // 更换恢复密钥后强制重读本地凭证显示
-  const [rotatingKey, setRotatingKey] = useState(false)
-  // 更换本账号恢复密钥：旧设备上的旧密钥随即失效
-  const doRotateKey = async () => {
-    if (!profileId || rotatingKey) return
-    setRotatingKey(true)
-    try {
-      const r = await rotateRecoveryKey(profileId)
-      setProfileToken(r.authToken, profileId)
-      setTokenVersion((v) => v + 1)
-      setToast('恢复密钥已更换，旧设备上的旧密钥已失效')
-    } catch (e) { setToast(e instanceof Error ? e.message : '更换失败') }
-    finally { setRotatingKey(false) }
-  }
   const [oldPw, setOldPw] = useState('')
   const [newPw, setNewPw] = useState('')
   useEffect(() => {
@@ -398,6 +384,44 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } catch (e) {
       setToast(e instanceof Error ? e.message : '设置失败')
     } finally { setSavingSitePw(false) }
+  }
+
+  // 账号密码：给自己的账号设密码，换设备时用账号 ID 加密码就能登录。
+  // 只存后端 scrypt 哈希，前端不存原文；返回只说是否已设置。
+  const [acctPwSet, setAcctPwSet] = useState(false)
+  const [newAcctPw, setNewAcctPw] = useState('')
+  const [curAcctPw, setCurAcctPw] = useState('')
+  const [savingAcctPw, setSavingAcctPw] = useState(false)
+  const [clearingAcctPw, setClearingAcctPw] = useState(false)
+  const saveAcctPw = async () => {
+    if (!profileId) return
+    const p = newAcctPw.trim()
+    if (p.length < 8) { setToast('密码至少 8 位'); return }
+    if (acctPwSet && !curAcctPw.trim()) { setToast('请输入当前密码'); return }
+    if (savingAcctPw) return
+    setSavingAcctPw(true)
+    try {
+      const r = await setAccountPassword(profileId, p, acctPwSet ? curAcctPw.trim() : undefined)
+      setAcctPwSet(r.passwordSet)
+      setNewAcctPw(''); setCurAcctPw('')
+      setToast(acctPwSet ? '账号密码已修改' : '账号密码已设置，换设备时用账号 ID 加密码就能登录')
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : '设置失败')
+    } finally { setSavingAcctPw(false) }
+  }
+  const clearAcctPw = async () => {
+    if (!profileId) return
+    if (acctPwSet && !curAcctPw.trim()) { setToast('请输入当前密码'); return }
+    if (clearingAcctPw) return
+    setClearingAcctPw(true)
+    try {
+      const r = await setAccountPassword(profileId, '', curAcctPw.trim())
+      setAcctPwSet(r.passwordSet)
+      setNewAcctPw(''); setCurAcctPw('')
+      setToast('账号密码已清除')
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : '清除失败')
+    } finally { setClearingAcctPw(false) }
   }
 
   const verifyOwner = async () => {
@@ -516,37 +540,14 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   onChange={(e) => setNewName(e.target.value)} />
   <button className="btn" onClick={addProfile} disabled={addingProfile}>{addingProfile ? '添加中…' : '添加'}</button>
   </div>
-  {profileId && (
-  <div className="field" style={{ marginTop: 16 }}>
-    <div className="field-label">本账号恢复密钥</div>
-    <input className="input" readOnly key={tokenVersion} value={getProfileToken(profileId)} />
-    <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }}
-      onClick={async () => {
-        const token = getProfileToken(profileId)
-        if (!token) { setToast('当前设备没有恢复密钥'); return }
-        try {
-          if (!navigator.clipboard) throw new Error('clipboard unavailable')
-          await navigator.clipboard.writeText(token)
-          setToast('恢复密钥已复制')
-        } catch {
-          setToast('复制失败，请手动长按复制')
-        }
-      }}>复制恢复密钥</button>
-    <div className="safe-note">保存恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了。不要把密钥发给别人。</div>
-    <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }}
-      onClick={doRotateKey} disabled={rotatingKey}>
-      {rotatingKey ? '更换中…' : '更换恢复密钥（旧设备上的旧密钥随即失效）'}
-    </button>
-  </div>
-  )}
   <div className="field-label" style={{ marginTop: 18 }}>在新设备恢复账号</div>
   <div className="field">
     <input className="input" value={findId} placeholder="账号 ID"
       onChange={(e) => setFindId(e.target.value)} />
   </div>
   <div className="field">
-    <input className="input" value={findToken} placeholder="恢复密钥"
-      onChange={(e) => setFindToken(e.target.value)} autoComplete="off" />
+    <input className="input" type="password" value={findPw} placeholder="账号密码"
+      onChange={(e) => setFindPw(e.target.value)} autoComplete="off" />
   </div>
   <button className="btn" style={{ width: '100%' }} disabled={findBusy} onClick={doFind}>{findBusy ? '验证中…' : '验证并恢复'}</button>
   </>),
@@ -723,6 +724,32 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
   {savingSitePw ? '保存中…' : (pwSet ? '修改密码' : '设置密码')}
   </button>
+  <div className="field-label" style={{ marginTop: 20 }}>我的账号密码</div>
+  <div className="safe-note" style={{ marginBottom: 12 }}>
+  {acctPwSet
+  ? '这个账号已设密码，换设备时用账号 ID 加这个密码就能登录。'
+  : '给这个账号设个密码，换设备时用账号 ID 加这个密码就能登录。'}
+  </div>
+  {acctPwSet && (
+  <div className="field">
+  <div className="field-label">当前密码</div>
+  <input className="input" type="password" value={curAcctPw}
+  onChange={(e) => setCurAcctPw(e.target.value)} placeholder="输入当前密码" />
+  </div>
+  )}
+  <div className="field">
+  <div className="field-label">{acctPwSet ? '新密码' : '账号密码'}（至少 8 位）</div>
+  <input className="input" type="password" value={newAcctPw}
+  onChange={(e) => setNewAcctPw(e.target.value)} placeholder={acctPwSet ? '输入新密码' : '定一个密码'} />
+  </div>
+  <button className="btn" style={{ width: '100%' }} onClick={saveAcctPw} disabled={savingAcctPw}>
+  {savingAcctPw ? '保存中…' : (acctPwSet ? '修改账号密码' : '设置账号密码')}
+  </button>
+  {acctPwSet && (
+  <button className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }} onClick={clearAcctPw} disabled={clearingAcctPw}>
+  {clearingAcctPw ? '清除中…' : '清除账号密码'}
+  </button>
+  )}
   </div>
   <div className="set-group" style={{ padding: 16 }}>
   <div className="field-label">所有者密码</div>

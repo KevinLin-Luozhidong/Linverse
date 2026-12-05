@@ -305,3 +305,7 @@ router.post('/signup-allow', ah(async (req, res) => {
 module.exports = router;
 // 导出纯函数供自动化测试（不经过 HTTP，直接测加密/校验逻辑）
 module.exports._test = { hashPw, verifyPw, isLegacyHash, safeEqualHex, safeEqual };
+// 账号密码（profiles.js）复用同一套 scrypt 哈希与客户端 IP，不另起一套
+module.exports.hashPw = hashPw;
+module.exports.verifyPw = verifyPw;
+module.exports.clientIp = clientIp;

@@ -165,7 +165,7 @@ export async function uploadImage(file: File): Promise<string> {
     if (body.error === 'need_site_password') {
       throw needSitePasswordError()
     }
-    throw new Error(body.message || '账号验证失败，请检查账号恢复密钥')
+    throw new Error(body.message || '账号验证失败，请用账号 ID 加密码重新登录')
   }
   if (!res.ok) throw new Error('图片上传失败')
   const data = await res.json()
@@ -704,9 +704,14 @@ export const verifyOwnerPassword = async (password: string) => {
   return result
 }
 
-// 更换本账号恢复密钥：旧设备随即退出
-export const rotateRecoveryKey = (profileId: string) =>
-  post<{ id: number; name: string; authToken: string }>(`/profiles/${profileId}/rotate-token`, {})
+// ---- 账号密码 ----
+// 换设备时用账号 ID + 密码登录；设密码/改密码/清密码都只传回是否已设置，不回密码和哈希
+export const accountPasswordStatus = (profileId: string) =>
+  get<{ passwordSet: boolean }>(`/profiles/${profileId}/password-status`)
+export const setAccountPassword = (profileId: string, password: string, currentPassword?: string) =>
+  post<{ passwordSet: boolean }>(`/profiles/${profileId}/set-password`, { password, currentPassword })
+export const accountLogin = (id: string, password: string) =>
+  post<{ id: number; name: string; authToken: string }>('/profiles/login', { id, password })
 
 // ---- 知识库管理 ----
 export interface KbBook {

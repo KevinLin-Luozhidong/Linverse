@@ -65,8 +65,8 @@ app.use('/api', async (req, res, next) => {
   if (req.path.startsWith('/site/') || req.path === '/health') return next();
   // 路径归一化：去掉末尾斜杠，避免 '/profiles/' 绕过下面的精确匹配
   const p = req.path.length > 1 && req.path.endsWith('/') ? req.path.slice(0, -1) : req.path;
-  // 注册和旧账号首次迁移由各自路由处理；其余业务 API 必须有账号凭证。
-  if (req.method === 'POST' && (p === '/profiles' || /^\/profiles\/[^/]+\/claim$/.test(p))) return next();
+  // 注册、密码登录和旧账号首次迁移由各自路由处理；其余业务 API 必须有账号凭证。
+  if (req.method === 'POST' && (p === '/profiles' || p === '/profiles/login' || /^\/profiles\/[^/]+\/claim$/.test(p))) return next();
   const profileId = String(req.headers['x-profile-id'] || '');
   const token = String(req.headers['x-profile-token'] || '');
   if (!profileId || !token) {

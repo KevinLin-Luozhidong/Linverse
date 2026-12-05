@@ -6,7 +6,7 @@ import Settings from './pages/Settings'
 import Report from './pages/Report'
 import SiteGate from './SiteGate'
 import { I, Toast, Spin } from './components'
-import { listProfiles, createProfile, claimProfile, getSettings, siteStatus, getPid, setPid, getProfileToken, setProfileToken, clearPid } from '@api'
+import { listProfiles, createProfile, claimProfile, getSettings, siteStatus, getPid, setPid, getProfileToken, setProfileToken, accountLogin } from '@api'
 
 // App：底部三栏导航（AI助手 / 学习工具 / 个人中心）
 // 个人中心内嵌设置 / 学习报告 / 我的收藏三个二级页；负责账号初始化与外观偏好应用
@@ -30,7 +30,7 @@ export default function App() {
   // 新账号被站长关掉时：新设备显示"未开放注册"，不进 App
   const [signupBlocked, setSignupBlocked] = useState(false)
   const [restoreId, setRestoreId] = useState('')
-  const [restoreToken, setRestoreToken] = useState('')
+  const [restorePw, setRestorePw] = useState('')
   const [restoring, setRestoring] = useState(false)
   const [restoreError, setRestoreError] = useState('')
   // 访问过的 tab：首次进入时挂载，之后常驻不卸载。
@@ -81,7 +81,7 @@ export default function App() {
   // 隐私原则：只认本浏览器 localStorage 里存的账号 ID。
   // 新浏览器（没存过）永远新建账号，绝不自动认领库里已有的账号——
   // 否则陌生人打开网址会直接看到第一个人的错题本和笔记。
-  // 换设备找回：个人中心顶部展示"账号 ID"，在设置-多账号里输入旧 ID 即可找回
+  // 换设备找回：给账号设个密码，在设置-多账号里用账号 ID 加密码登录
   useEffect(() => {
     if (gate !== 'pass') return // 没过密码门不初始化，避免陌生人触发建账号
     let alive = true
@@ -143,25 +143,22 @@ export default function App() {
       .catch(() => {})
   }, [profileId])
 
-  // 注册关闭时，仍允许持有账号恢复密钥的用户恢复已有账号。
+  // 注册关闭时，仍允许已设密码的用户用账号 ID + 密码登录恢复已有账号。
   const restoreExistingProfile = async () => {
     const id = restoreId.trim()
-    const token = restoreToken.trim()
-    if (!id || !token) { setRestoreError('请输入账号 ID 和恢复密钥'); return }
+    const password = restorePw.trim()
+    if (!id || !password) { setRestoreError('请输入账号 ID 和账号密码'); return }
     if (restoring) return
     setRestoring(true)
     setRestoreError('')
     try {
-      setPid(id)
-      setProfileToken(token, id)
-      const ps = await listProfiles()
-      if (!ps.some((p) => String(p.id) === String(id))) throw new Error('账号 ID 或恢复密钥不正确')
-      setProfileId(id)
+      const r = await accountLogin(id, password)
+      setPid(String(r.id))
+      setProfileToken(r.authToken, String(r.id))
+      setProfileId(String(r.id))
       setSignupBlocked(false)
-      setRestoreToken('')
+      setRestorePw('')
     } catch (e) {
-      clearPid()
-      setProfileToken('', id)
       setRestoreError(e instanceof Error ? e.message : '账号恢复失败')
     } finally {
       setRestoring(false)
@@ -182,7 +179,7 @@ export default function App() {
     } finally { setAccountBusy(false) }
   }
   // 账号卡住时的恢复：新建一个账号（POST /profiles 不需要账号凭证，卡住时也能建；
-  // 旧账号的数据不会丢，以后用恢复密钥还能找回来）
+  // 旧账号的数据不会丢）
   const createNewAccount = async () => {
     if (accountBusy) return
     setAccountBusy(true)
@@ -195,29 +192,24 @@ export default function App() {
       setAccountError(e instanceof Error ? e.message : '新建账号失败')
     } finally { setAccountBusy(false) }
   }
-  // 账号卡住时的恢复：用恢复密钥找回（与注册关闭屏的恢复不同：失败不清除已存的账号 ID，
-  // 否则连“重新认领”这条路也没了；只清刚填错的凭证，之前存的 ID 失败时原样恢复）
-  const restoreAccountFromKey = async () => {
+  // 账号卡住时的恢复：用账号 ID + 密码登录（失败不碰本机已存的账号 ID，
+  // 否则连“重新认领”这条路也没了）
+  const restoreAccountByPassword = async () => {
     const id = restoreId.trim()
-    const token = restoreToken.trim()
-    if (!id || !token) { setRestoreError('请输入账号 ID 和恢复密钥'); return }
+    const password = restorePw.trim()
+    if (!id || !password) { setRestoreError('请输入账号 ID 和账号密码'); return }
     if (restoring) return
-    const prevPid = getPid()
     setRestoring(true)
     setRestoreError('')
     try {
-      setPid(id)
-      setProfileToken(token, id)
-      const ps = await listProfiles()
-      if (!ps.some((p) => String(p.id) === String(id))) throw new Error('账号 ID 或恢复密钥不正确')
-      setProfileId(id)
+      const r = await accountLogin(id, password)
+      setPid(String(r.id))
+      setProfileToken(r.authToken, String(r.id))
+      setProfileId(String(r.id))
       setAccountError(null)
       setSignupBlocked(false)
-      setRestoreToken('')
+      setRestorePw('')
     } catch (e) {
-      if (prevPid) setPid(prevPid)
-      else clearPid()
-      setProfileToken('', id)
       setRestoreError(e instanceof Error ? e.message : '账号恢复失败')
     } finally { setRestoring(false) }
   }
@@ -251,7 +243,7 @@ export default function App() {
   // 点"设置"永远回到设置初级菜单：Settings 内部 view 状态会记住子菜单，用 key 强制重挂载清掉
   const [settingsKey, setSettingsKey] = useState(0)
   // 点名字进设置时直接落在“个人资料”页；点“设置”行仍回初级菜单
-  const [settingsInitial, setSettingsInitial] = useState<'menu' | 'profile' | 'accounts'>('menu')
+  const [settingsInitial, setSettingsInitial] = useState<'menu' | 'profile' | 'accounts' | 'password'>('menu')
   const goMeView = (v: MeView) => {
     setVisitedMe((s) => (s.includes(v) ? s : [...s, v]))
     if (v === 'settings') setSettingsKey((k) => k + 1)
@@ -264,7 +256,7 @@ export default function App() {
   if (gate === 'open') return <div className="app"><SiteGate onPass={() => setGate('pass')} /></div>
   // 账号卡住屏：凭证丢了时不让用户进一个处处 401 的残缺 App，给三条恢复路。
   // 注意：重新认领需要访问密码已设好（后端认领接口的硬性要求）；访问密码还没设时，
-  // 认领会明说“先设置访问密码”，等不及可直接新建账号或用恢复密钥找回。
+  // 认领会明说“先设置访问密码”，等不及可直接新建账号或用账号密码登录。
   if (accountError) return (
     <div className="app"><div className="gate">
       <div className="gate-title">账号验证出了问题</div>
@@ -287,20 +279,20 @@ export default function App() {
           新建一个账号
         </button>
         <div style={{ color: 'var(--ink3)', fontSize: 'calc(13px * var(--fss))', marginTop: 20, marginBottom: 8 }}>
-          或者用恢复密钥找回
+          或者用账号密码登录
         </div>
         <input className="input" value={restoreId} placeholder="已有账号 ID"
           onChange={(e) => setRestoreId(e.target.value)} />
-        <input className="input" style={{ marginTop: 8 }} value={restoreToken}
-          placeholder="账号恢复密钥" autoComplete="off"
-          onChange={(e) => setRestoreToken(e.target.value)} />
+        <input className="input" style={{ marginTop: 8 }} type="password" value={restorePw}
+          placeholder="账号密码" autoComplete="off"
+          onChange={(e) => setRestorePw(e.target.value)} />
         {restoreError && <div style={{ color: 'var(--red)', fontSize: 'calc(13px * var(--fss))', marginTop: 8 }}>{restoreError}</div>}
         <button className="btn" style={{ width: '100%', marginTop: 10 }}
-          onClick={restoreAccountFromKey} disabled={restoring}>
+          onClick={restoreAccountByPassword} disabled={restoring}>
           {restoring ? '验证中…' : '验证并恢复账号'}
         </button>
         <div style={{ color: 'var(--ink3)', fontSize: 'calc(12px * var(--fss))', marginTop: 12, lineHeight: 1.6 }}>
-          旧账号的数据不会丢：新建账号后，以后拿到恢复密钥还能找回来。
+          旧账号的数据不会丢：新建账号后，旧账号仍在。
         </div>
       </div>
     </div></div>
@@ -315,9 +307,9 @@ export default function App() {
       <div style={{ width: 'min(320px, 88vw)', marginTop: 20 }}>
         <input className="input" value={restoreId} placeholder="已有账号 ID"
           onChange={(e) => setRestoreId(e.target.value)} />
-        <input className="input" style={{ marginTop: 8 }} value={restoreToken}
-          placeholder="账号恢复密钥" autoComplete="off"
-          onChange={(e) => setRestoreToken(e.target.value)} />
+        <input className="input" style={{ marginTop: 8 }} type="password" value={restorePw}
+          placeholder="账号密码" autoComplete="off"
+          onChange={(e) => setRestorePw(e.target.value)} />
         {restoreError && <div style={{ color: 'var(--red)', fontSize: `calc(13px * var(--fss))`, marginTop: 8 }}>{restoreError}</div>}
         <button className="btn" style={{ width: '100%', marginTop: 10 }}
           onClick={restoreExistingProfile} disabled={restoring}>

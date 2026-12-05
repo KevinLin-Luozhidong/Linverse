@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- v0.1.5：头像（Supabase Storage 的图片地址）
   avatar_url TEXT,
   -- v0.2.0：每个账号独立的随机认证凭证（只存 SHA-256，不存明文）
-  auth_token_hash TEXT
+  auth_token_hash TEXT,
+  -- 账号密码：换设备时用账号 ID + 密码登录（只存 scrypt 哈希，不存明文）
+  password_hash TEXT
 );
 
 CREATE TABLE IF NOT EXISTS conversations (

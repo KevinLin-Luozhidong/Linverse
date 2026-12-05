@@ -131,7 +131,7 @@ async function claimProfile(id, tokenHash) {
   return r.rows[0] || null;
 }
 
-// 轮换账号凭证（旧设备随即退出 = 旧设备退出 + 更换恢复密钥一次完成）。
+// 轮换账号凭证（旧设备随即退出；密码登录成功时调用）。
 // 只改凭证哈希，不动账号其他数据；缓存同步刷新，否则 30 秒内旧凭证仍能通过。
 async function rotateProfileToken(id, tokenHash) {
   const r = await query(
@@ -139,6 +139,20 @@ async function rotateProfileToken(id, tokenHash) {
     [tokenHash, id]
   );
   if (r.rows[0]) cacheSet(profileAuthCache, String(id), tokenHash);
+  return r.rows[0] || null;
+}
+
+// 账号密码：只存 scrypt 哈希。getProfilePassword 返回 { id, name, password_hash }，
+// 没这账号返回 null；password_hash 为空表示没设密码。
+async function getProfilePassword(id) {
+  const r = await query('SELECT id, name, password_hash FROM profiles WHERE id = $1', [id]);
+  return r.rows[0] || null;
+}
+async function setProfilePasswordHash(id, hash) {
+  const r = await query(
+    'UPDATE profiles SET password_hash = $1 WHERE id = $2 RETURNING id, name, avatar_url',
+    [hash, id]
+  );
   return r.rows[0] || null;
 }
 
@@ -753,7 +767,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
+  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

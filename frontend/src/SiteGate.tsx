@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { siteVerify, setPid, setProfileToken, clearPid, getPid, getProfileToken, listProfiles } from '@api'
+import { siteVerify, setPid, setProfileToken, clearPid, getPid, getProfileToken, accountLogin } from '@api'
 
 // 访问密码门：全屏密码输入页。
 // 主人先在"设置 → 访问密码"里定好密码，再把密码告诉朋友；朋友打开网址先过这道门。
-// 找回账号：进门的时候就能凭访问密码 + 账号 ID + 恢复密钥恢复，不用邮箱、不用进应用里翻设置。
+// 找回账号：进门的时候就能凭账号 ID + 账号密码登录，不用邮箱、不用进应用里翻设置。
 // 恢复发生在自动建号之前，不会再造一个空号。
 // 门上不列出账号：公开入口列出账号等于告诉别人有哪些账号 ID 能试。
 export default function SiteGate({ onPass }: { onPass: () => void }) {
@@ -12,7 +12,7 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'enter' | 'recover'>('enter')
   const [recId, setRecId] = useState('')
-  const [recToken, setRecToken] = useState('')
+  const [recPw, setRecPw] = useState('')
 
   const submit = async () => {
     const p = pw.trim()
@@ -29,15 +29,15 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
     }
   }
 
-  // 找回账号（恢复密钥）：先过访问密码门拿 cookie，再凭 ID + 恢复密钥认账号；
-  // 认到了才进站，认不到就把本机原来的账号恢复回去、留在门上，不建新号。
+  // 找回账号（账号密码）：先过访问密码门拿 cookie，再凭 ID + 账号密码登录；
+  // 登录成功服务端发新凭证（旧凭证随即失效）；失败不清除本机已有账号，只显示通用报错。
   const submitRecover = async () => {
     const p = pw.trim()
     const id = recId.trim()
-    const token = recToken.trim()
-    if (!p || !id || !token) {
+    const password = recPw.trim()
+    if (!p || !id || !password) {
       if (!p) setErr('请输入访问密码')
-      else setErr('请输入账号 ID 和恢复密钥')
+      else setErr('请输入账号 ID 和账号密码')
       return
     }
     if (busy) return
@@ -49,10 +49,9 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
     setErr('')
     try {
       await siteVerify(p)
-      setPid(id)
-      setProfileToken(token, id)
-      const ps = await listProfiles()
-      if (!ps.some((x) => String(x.id) === String(id))) throw new Error('账号 ID 或恢复密钥不正确')
+      const r = await accountLogin(id, password)
+      setPid(String(r.id))
+      setProfileToken(r.authToken, String(r.id))
       onPass()
     } catch (e) {
       setProfileToken('', id)
@@ -62,7 +61,7 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
       } else {
         clearPid()
       }
-      setErr(e instanceof Error ? e.message : '找回失败')
+      setErr(e instanceof Error ? e.message : '登录失败')
     } finally {
       setBusy(false)
     }
@@ -89,7 +88,7 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
           找回账号
         </button>
       </>) : (<>
-        <div className="gate-sub">找回账号：输入账号 ID 恢复，不用邮箱</div>
+        <div className="gate-sub">找回账号：账号 ID 加账号密码登录</div>
         <input
           className="input gate-input" type="password" placeholder="访问密码"
           value={pw} onChange={(e) => setPw(e.target.value)}
@@ -102,13 +101,13 @@ export default function SiteGate({ onPass }: { onPass: () => void }) {
           onKeyDown={(e) => { if (e.key === 'Enter') submitRecover() }}
         />
         <input
-          className="input gate-input" style={{ marginTop: 8 }} type="password" placeholder="恢复密钥" autoComplete="off"
-          value={recToken} onChange={(e) => setRecToken(e.target.value)}
+          className="input gate-input" style={{ marginTop: 8 }} type="password" placeholder="账号密码" autoComplete="off"
+          value={recPw} onChange={(e) => setRecPw(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') submitRecover() }}
         />
         {err && <div className="gate-err">{err}</div>}
         <button className="btn gate-btn" onClick={submitRecover} disabled={busy}>
-          {busy ? '验证中…' : '验证并恢复账号'}
+          {busy ? '验证中…' : '用密码登录并切换'}
         </button>
         <button className="btn btn-ghost gate-btn" style={{ marginTop: 10 }}
           onClick={() => { setMode('enter'); setErr('') }}>
