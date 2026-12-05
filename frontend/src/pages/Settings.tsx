@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { I, Toast, useSwipeBack, useToast} from '../components'
 import {
-  listProfiles, createProfile, renameProfile, deleteProfile,
+  listProfiles, createProfile, renameProfile, removeProfileFromDevice,
   getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
   siteStatus, siteSetPassword, siteReset,
   dangerStatus, setDangerPassword,
@@ -271,17 +271,17 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } catch (e) { setToast(e instanceof Error ? e.message : '保存失败') }
     finally { setSavingName(false) }
   }
-  const doDelete = async (id: string) => {
+  // 只从本设备移除：不删服务端账号和数据，随时能用账号 ID + 密码加回来。
+  // 以前这里调服务端删除，点一下账号就彻底没了（验证时两个测试号就是这么丢的），已改掉。
+  const doDelete = (id: string) => {
     if (delId !== id) { setDelId(id); return }
     if (profiles.length <= 1) { setToast('至少保留一个账号'); setDelId(''); return }
-    try {
-      await deleteProfile(id)
-      setDelId('')
-      if (id === profileId) {
-        const rest = profiles.filter((p) => p.id !== id)
-        onProfileChange(rest[0].id) // 删的是当前账号就切到第一个
-      } else reloadProfiles()
-    } catch (e) { setToast(e instanceof Error ? e.message : '删除失败') }
+    removeProfileFromDevice(id)
+    setDelId('')
+    if (id === profileId) {
+      const rest = profiles.filter((p) => p.id !== id)
+      onProfileChange(rest[0].id) // 移除的是当前账号就切到第一个
+    } else reloadProfiles()
   }
 
   // 保存 AI 设置：Key 写 localStorage，其余写后端
@@ -364,23 +364,25 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [savingDangerPw, setSavingDangerPw] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false) // 改名提交中：防连点
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
-  const [oldPw, setOldPw] = useState('')
-  const [newPw, setNewPw] = useState('')
+  const [newSitePw, setNewSitePw] = useState('') // 要改成的新访问密码
+  const [sitePwDanger, setSitePwDanger] = useState('') // 改访问密码时验证用的所有者密码
   useEffect(() => {
     siteStatus().then((s) => { setPwSet(s.passwordSet); setPwLoaded(true) }).catch(() => { setPwLoaded(true) })
   }, [])
   const saveSitePw = async () => {
-    const p = newPw.trim()
+    const p = newSitePw.trim()
     if (p.length < 8) { setToast('密码至少 8 位'); return }
+    // 已设过访问密码时改密码只认所有者密码（访问密码朋友都知道，不能凭它改）；
+    // 还没设过时直接设（这时所有者密码也还没法设，先设访问密码再设所有者密码）。
+    if (pwSet && !sitePwDanger.trim()) { setToast('请输入所有者密码'); return }
     if (savingSitePw) return
     setSavingSitePw(true)
     try {
-      // 没设过：直接设；已设：必须带对旧密码才能改
-      await siteSetPassword(p, pwSet ? oldPw.trim() : undefined) // 成功后服务端按新密码种 cookie，不用本地存 token
+      await siteSetPassword(p, pwSet ? sitePwDanger.trim() : undefined) // 成功后服务端按新密码种 cookie，不用本地存 token
       setPwSet(true)
       try { localStorage.setItem('linverse.sitePwSet', '1') } catch {}
-      setOldPw(''); setNewPw('')
-      setToast(pwSet ? '密码已修改' : '访问密码已设置，朋友打开网址要先输这个密码')
+      setNewSitePw(''); setSitePwDanger('')
+      setToast(pwSet ? '访问密码已修改，记得告诉朋友新密码' : '访问密码已设置，朋友打开网址要先输这个密码')
     } catch (e) {
       setToast(e instanceof Error ? e.message : '设置失败')
     } finally { setSavingSitePw(false) }
@@ -531,10 +533,13 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="mini-btn" onClick={() => { setEditingId(p.id); setEditingName(p.name) }}>改名</button>
   )}
   {delId === p.id
-  ? <button className="mini-btn" style={{ color: 'var(--red)' }} onClick={() => doDelete(p.id)}>确认删除</button>
-  : <button className="mini-btn" style={{ color: 'var(--ink3)' }} onClick={() => doDelete(p.id)}>删除</button>}
+  ? <button className="mini-btn" style={{ color: 'var(--red)' }} onClick={() => doDelete(p.id)}>确认移除</button>
+  : <button className="mini-btn" style={{ color: 'var(--ink3)' }} onClick={() => doDelete(p.id)}>从本设备移除</button>}
   </div>
   ))}
+  <div className="safe-note" style={{ marginTop: 6 }}>
+  从本设备移除只清掉这台设备上的记录，账号和数据还留在服务器上，随时能用账号 ID 加密码加回来。
+  </div>
   <div className="btn-row" style={{ marginTop: 6 }}>
   <input className="input" value={newName} placeholder="新账号名字"
   onChange={(e) => setNewName(e.target.value)} />
@@ -706,25 +711,10 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field-label">访问密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {pwSet
-  ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。'
-  : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。'}
+  ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。改访问密码去下面「所有者密码」那一节，只有网站主人能改。'
+  : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。去下面「所有者密码」那一节设置。'}
   </div>
-  {pwSet && (
-  <div className="field">
-  <div className="field-label">旧密码</div>
-  <input className="input" type="password" value={oldPw}
-  onChange={(e) => setOldPw(e.target.value)} placeholder="输入旧密码" />
-  </div>
-  )}
-  <div className="field">
-  <div className="field-label">{pwSet ? '新密码' : '访问密码'}（至少 8 位）</div>
-  <input className="input" type="password" value={newPw}
-  onChange={(e) => setNewPw(e.target.value)} placeholder={pwSet ? '输入新密码' : '定一个密码'} />
-  </div>
-  <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
-  {savingSitePw ? '保存中…' : (pwSet ? '修改密码' : '设置密码')}
-  </button>
-  <div className="field-label" style={{ marginTop: 20 }}>我的账号密码</div>
+  <div className="field-label" style={{ marginTop: 8 }}>我的账号密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {acctPwSet
   ? '这个账号已设密码，换设备时用账号 ID 加这个密码就能登录。'
@@ -798,6 +788,26 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={toggleSignup} disabled={togglingSignup}>
   {togglingSignup ? '设置中…' : (signupAllow ? '关闭新账号注册' : '允许新账号注册')}
+  </button>
+  {/* 改访问密码：只认所有者密码（访问密码朋友都知道，不能凭它改） */}
+  <div className="field-label" style={{ marginTop: 16 }}>修改访问密码</div>
+  <div className="safe-note" style={{ marginBottom: 12 }}>
+  只有网站主人能改。访问密码是进站的大门钥匙，朋友都知道，改完记得告诉他们新密码。
+  </div>
+  <div className="field">
+  <div className="field-label">新访问密码（至少 8 位）</div>
+  <input className="input" type="password" value={newSitePw}
+  onChange={(e) => setNewSitePw(e.target.value)} placeholder="输入新访问密码" />
+  </div>
+  {pwSet && (
+  <div className="field">
+  <div className="field-label">所有者密码（改访问密码要验证）</div>
+  <input className="input" type="password" value={sitePwDanger}
+  onChange={(e) => setSitePwDanger(e.target.value)} placeholder="输入所有者密码" />
+  </div>
+  )}
+  <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
+  {savingSitePw ? '保存中…' : (pwSet ? '修改访问密码' : '设置访问密码')}
   </button>
   </div>
   </>),

@@ -160,21 +160,25 @@ router.post('/verify', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// 设置/修改：第一次直接设（库里没有）；之后必须带对旧密码
+// 设置/修改访问密码：第一次直接设（库里没有）；之后改密码只认所有者密码，
+// 不再认旧访问密码——访问密码是全站共用的大门钥匙，朋友都知道，任何人都能改；
+// 只有站主知道所有者密码，改完就算访问密码被人动过，站主也能凭所有者密码改回来。
+// 所有者密码还没设时先去设它（设所有者密码要先过访问密码门，站主本人不会被锁在外面）。
 router.post('/password', ah(async (req, res) => {
   const pw = (req.body.password || '').trim();
   if (need(res, pw && pw.length >= 8, '密码至少 8 位')) return;
   if (need(res, pw.length <= 64, '密码太长了')) return;
   const old = await dao.getSiteConfig(HASH_KEY);
   if (old) {
-    if (await pwChangeLocked(req, res, 'site')) return;
-    const oldPw = (req.body.oldPassword || '').trim();
-    if (need(res, oldPw, '请输入旧密码')) return;
-    if (!verifyPw(oldPw, old)) {
-      await pwChangeFail(req, 'site');
-      return res.status(401).json({ error: '旧密码不对' });
+    const dh = await dao.getSiteConfig(DANGER_KEY);
+    if (!dh) return res.status(403).json({ error: 'owner_password_not_set', message: '请先设置所有者密码' });
+    if (await pwChangeLocked(req, res, 'sitepw')) return;
+    const dangerPw = (req.body.dangerPassword || '').trim();
+    if (!dangerPw || !verifyPw(dangerPw, dh)) {
+      await pwChangeFail(req, 'sitepw');
+      return res.status(401).json({ error: '所有者密码不对：只有本人能改访问密码' });
     }
-    await pwChangeClear(req, 'site');
+    await pwChangeClear(req, 'sitepw');
   }
   const h = hashPw(pw);
   await dao.setSiteConfig(HASH_KEY, h);

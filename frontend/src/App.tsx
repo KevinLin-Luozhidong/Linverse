@@ -367,7 +367,7 @@ export default function App() {
             style={{ display: tab === 'me' ? 'block' : 'none' }}>
             {visitedMe.includes('profile') && (
               <div style={{ display: meView === 'profile' ? 'block' : 'none' }}>
-                <Profile profileId={profileId}
+                <Profile profileId={profileId} active={tab === 'me' && meView === 'profile'}
                   onOpenSettings={(v) => { setSettingsInitial(v ?? 'menu'); goMeView('settings') }}
                   onOpenReport={() => goMeView('report')} />
               </div>

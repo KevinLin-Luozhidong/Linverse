@@ -238,13 +238,6 @@ async function setAvatar(id, url) {
   return r.rows[0] || null;
 }
 
-async function deleteProfile(id) {
-  // 外键带 CASCADE，删除账号会连带删除该账号的所有数据
-  const r = await query('DELETE FROM profiles WHERE id = $1', [id]);
-  if (r.rowCount > 0) profileAuthCache.delete(String(id));
-  return r.rowCount;
-}
-
 // ---------- 对话（conversations / messages） ----------
 
 async function listConversations(profileId) {
@@ -767,7 +760,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
+  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

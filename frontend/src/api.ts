@@ -15,6 +15,14 @@ async function req<T>(path: string, init?: RequestInit, timeoutMs = 20000, authP
   const token = getSiteToken()
   const requestProfileId = authProfileId || getPid()
   const profileToken = getProfileToken(requestProfileId)
+  // 手动 AbortController + setTimeout 做超时：不用 AbortSignal.timeout，
+  // 个别环境下它不生效、请求会一直挂起，按钮就卡死在「保存中…」。
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  if (init?.signal) {
+    if (init.signal.aborted) controller.abort()
+    else init.signal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
   try {
     res = await fetch(`${BASE}/api${path}`, {
       ...init,
@@ -25,7 +33,7 @@ async function req<T>(path: string, init?: RequestInit, timeoutMs = 20000, authP
         ...(getOwnerToken() ? { 'x-owner-token': getOwnerToken() } : {}),
       },
       // 20 秒还没回来就放弃，别让界面一直转圈（国内连 Vercel 有时会 hang 住）
-      signal: init?.signal || AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     })
   } catch (e) {
     // 超时（AbortError）和断网分开提示，别让用户以为后端挂了
@@ -34,6 +42,8 @@ async function req<T>(path: string, init?: RequestInit, timeoutMs = 20000, authP
     }
     // 网络层失败（后端没跑）：抛可展示的错误
     throw new Error('连不上后端服务，确认后端已启动')
+  } finally {
+    clearTimeout(timer)
   }
   if (!res.ok) {
     let msg = '请求失败'
@@ -75,8 +85,6 @@ const patch = <T>(p: string, body: unknown) =>
   req<T>(p, { method: 'PATCH', body: JSON.stringify(body) })
 const putAsProfile = <T>(id: string, p: string, body: unknown) =>
   req<T>(p, { method: 'PUT', body: JSON.stringify(body) }, 20000, id)
-const delAsProfile = <T>(id: string, p: string) =>
-  req<T>(p, { method: 'DELETE' }, 20000, id)
 
 // ---- 类型定义（与契约字段一一对应） ----
 export interface ConversationMeta { id: string; title: string; createdAt: string; favorite?: boolean }
@@ -449,12 +457,12 @@ export const renameProfile = async (id: string, name: string) => {
   rememberProfiles([p])
   return p
 }
-export const deleteProfile = async (id: string) => {
-  const result = await delAsProfile(id, `/profiles/${id}`)
+// 只从本设备移除：只清本地缓存与本机凭证，不发任何服务端请求，
+// 账号和数据还留在服务器上，随时能用账号 ID + 密码加回来。
+export const removeProfileFromDevice = (id: string) => {
   const known = readProfileIndex().filter((p) => String(p.id) !== String(id))
   localStorage.setItem(PROFILE_INDEX, JSON.stringify(known))
   setProfileToken('', id)
-  return result
 }
 export const setAvatar = async (id: string, avatarUrl: string) => {
   const p = await putAsProfile<Profile>(id, `/profiles/${id}/avatar`, { avatarUrl })
@@ -676,8 +684,8 @@ export const clearSiteToken = () => localStorage.removeItem(SITE_TOKEN)
 export const siteStatus = () => get<{ passwordSet: boolean; authed: boolean }>('/site/status')
 export const siteVerify = (password: string) =>
   post<{ ok: boolean }>('/site/verify', { password })
-export const siteSetPassword = (password: string, oldPassword?: string) =>
-  post<{ ok: boolean }>('/site/password', { password, oldPassword })
+export const siteSetPassword = (password: string, dangerPassword?: string) =>
+  post<{ ok: boolean }>('/site/password', { password, dangerPassword })
 // 清空所有数据：后端要求 token + 二次确认，成功后账号 ID 从 1 重来
 export const siteReset = (danger: string) => post<{ ok: boolean }>('/site/reset', { confirm: 'RESET', danger })
 // 所有者密码：只属于本人的密码，清空数据时必须输对

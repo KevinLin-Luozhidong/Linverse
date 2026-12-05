@@ -1,4 +1,6 @@
-// 账号管理：GET /api/profiles、POST /api/profiles、PUT/DELETE /api/profiles/:id
+// 账号管理：GET /api/profiles、POST /api/profiles、PUT /api/profiles/:id
+// 注意：没有 DELETE /api/profiles/:id——多账号页「删除」只是从本设备移除，
+// 账号和数据还留在服务器上（随时能用账号 ID + 密码加回来），服务端不提供删号接口。
 // 账号密码：每个账号可自己设密码，换设备时用账号 ID + 密码登录（恢复密钥已废除）。
 // 密码只存 scrypt 哈希，登录成功发新随机凭证（旧凭证随即失效）。
 const express = require('express');
@@ -155,13 +157,6 @@ router.put('/:id/avatar', ah(async (req, res) => {
   const p = await dao.setAvatar(req.params.id, req.body.avatarUrl);
   if (!p) return res.status(404).json({ error: '账号不存在' });
   res.json(p);
-}));
-
-// 删除账号（连带删除该账号所有数据：外键 CASCADE）
-router.delete('/:id', ah(async (req, res) => {
-  const n = await dao.deleteProfile(req.params.id);
-  if (!n) return res.status(404).json({ error: '账号不存在' });
-  res.json({ ok: true });
 }));
 
 module.exports = router;

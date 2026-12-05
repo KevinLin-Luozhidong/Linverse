@@ -49,10 +49,11 @@ const BADGE_DEFS = [
 // 星期中文：0=周日
 const DOW = ['日', '一', '二', '三', '四', '五', '六']
 
-export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
+export default function Profile({ profileId, onOpenSettings, onOpenReport, active = true }: {
   profileId: string | null
   onOpenSettings: (view?: 'menu' | 'profile' | 'accounts' | 'password') => void
   onOpenReport: () => void
+  active?: boolean
 }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [badges, setBadges] = useState<Badge[]>([])
@@ -75,11 +76,14 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
   // 切换账号后重算打卡状态（页面常驻挂载，useState 只初始化一次不够）
   useEffect(() => { setCheckinDone(isCheckedInToday(profileId)) }, [profileId])
   // 账号密码状态：没设密码时才显示提示横幅；已设密码时不显示（null = 还没查到）
+  // 个人中心页常驻挂载（切页只显隐不卸载），只依赖 profileId 不够：
+  // 在设置页设完密码回来，横幅还停在旧状态。切回本页时（active 变 true）重拉一次。
   const [acctPwSet, setAcctPwSet] = useState<boolean | null>(null)
   useEffect(() => {
     if (!profileId) { setAcctPwSet(null); return }
+    if (!active) return
     accountPasswordStatus(profileId).then((s) => setAcctPwSet(s.passwordSet)).catch(() => setAcctPwSet(null))
-  }, [profileId])
+  }, [profileId, active])
   const [checkinBusy, setCheckinBusy] = useState(false)
   const doCheckin = async () => {
     if (!profileId || checkinBusy) return
