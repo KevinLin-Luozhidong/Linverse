@@ -237,8 +237,6 @@ ALTER TABLE public.kb_chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kb_faq ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_briefings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shantou_boards ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.owner_recovery_log ENABLE ROW LEVEL SECURITY;
-
 -- 所有者帮找回审计：只记谁在何时恢复了哪个账号，绝不含密码或密钥。
 CREATE TABLE IF NOT EXISTS owner_recovery_log (
   id SERIAL PRIMARY KEY,
@@ -247,6 +245,25 @@ CREATE TABLE IF NOT EXISTS owner_recovery_log (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 GRANT SELECT, INSERT ON owner_recovery_log TO anon, authenticated;
+ALTER TABLE public.owner_recovery_log ENABLE ROW LEVEL SECURITY;
+
+-- 内置联网搜索额度：按账号每天 20 次、全站每天 200 次（见迁移 013）
+CREATE TABLE IF NOT EXISTS web_search_usage (
+  profile_id INTEGER NOT NULL,
+  day DATE NOT NULL DEFAULT CURRENT_DATE,
+  used INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (profile_id, day)
+);
+CREATE TABLE IF NOT EXISTS web_search_events (
+  id SERIAL PRIMARY KEY,
+  profile_id INTEGER NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+GRANT SELECT, INSERT, UPDATE ON web_search_usage TO anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON web_search_events TO anon, authenticated;
+ALTER TABLE public.web_search_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_search_events ENABLE ROW LEVEL SECURITY;
 `;
 
 // ---------- 版本化迁移 ----------

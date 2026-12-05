@@ -12,6 +12,7 @@
 //   - 函数名、参数、返回值格式和原来完全一致，routes 不用改逻辑，只加 await
 // ============================================================================
 const { query, pool } = require('./index');
+const { getBuiltinLine } = require('../builtin');
 
 // ---------- 鉴权短缓存（2026-10-22 优化） ----------
 // 人话：几乎每个接口进来都要查一次库验密码/账号凭证，其实这些值很少变。
@@ -167,6 +168,73 @@ async function logOwnerRecovery(profileId, actorIp) {
     'INSERT INTO owner_recovery_log (profile_id, actor_ip) VALUES ($1, $2)',
     [profileId, actorIp || '']
   );
+}
+
+// ---------- 内置联网搜索额度 ----------
+// 每账号每天 20 次、全站每天 200 次、每账号每分钟 5 次、每 IP 每分钟 10 次。
+// 扣减必须原子：整个检查 + 扣减包在一个事务里，再加一把咨询锁串行化，
+// 并发下也不会超。额度按尝试次数扣（调了搜索接口就算一次），失败不退。
+// 返回 { allowed: true } 或 { allowed: false, reason }，
+// reason: 'account'（账号日限）| 'site'（全站日限）| 'rate_account' | 'rate_ip'。
+const SEARCH_QUOTA_PER_ACCOUNT_PER_DAY = 20;
+const SEARCH_QUOTA_SITE_PER_DAY = 200;
+const SEARCH_RATE_PER_ACCOUNT_PER_MIN = 5;
+const SEARCH_RATE_PER_IP_PER_MIN = 10;
+async function consumeSearchQuota(profileId, ip) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // 咨询锁：同一时间只让一个扣减事务跑检查 + 扣减，避免两个并发同时看到余量 1 各扣一次
+    await client.query('SELECT pg_advisory_xact_lock(727001)');
+    // 顺手清 10 分钟前的旧事件行，表不会无限长
+    await client.query(`DELETE FROM web_search_events WHERE created_at < now() - interval '10 minutes'`);
+    // 全站当天总量
+    const site = await client.query(`SELECT COALESCE(SUM(used), 0)::int AS total FROM web_search_usage WHERE day = CURRENT_DATE`);
+    if (site.rows[0].total >= SEARCH_QUOTA_SITE_PER_DAY) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'site' };
+    }
+    // 每分钟频率：账号 5 次、IP 10 次
+    const rateAcc = await client.query(
+      `SELECT COUNT(*)::int AS c FROM web_search_events WHERE profile_id = $1 AND created_at > now() - interval '1 minute'`,
+      [profileId]
+    );
+    if (rateAcc.rows[0].c >= SEARCH_RATE_PER_ACCOUNT_PER_MIN) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'rate_account' };
+    }
+    const rateIp = await client.query(
+      `SELECT COUNT(*)::int AS c FROM web_search_events WHERE ip = $1 AND created_at > now() - interval '1 minute'`,
+      [ip || '']
+    );
+    if (rateIp.rows[0].c >= SEARCH_RATE_PER_IP_PER_MIN) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'rate_ip' };
+    }
+    // 账号日限：条件 UPSERT——没超才 +1，超了返回 0 行（首日首用直接记 1 次）
+    const up = await client.query(
+      `INSERT INTO web_search_usage (profile_id, day, used) VALUES ($1, CURRENT_DATE, 1)
+       ON CONFLICT (profile_id, day) DO UPDATE SET used = web_search_usage.used + 1
+       WHERE web_search_usage.used < $2
+       RETURNING used`,
+      [profileId, SEARCH_QUOTA_PER_ACCOUNT_PER_DAY]
+    );
+    if (up.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'account' };
+    }
+    await client.query(
+      'INSERT INTO web_search_events (profile_id, ip) VALUES ($1, $2)',
+      [profileId, ip || '']
+    );
+    await client.query('COMMIT');
+    return { allowed: true };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch {}
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 async function updateProfile(id, name) {
@@ -634,9 +702,11 @@ async function getSettings(profileId) {
   if (hit.found) return { ...hit.value }; // 拷一份，避免调用方误改缓存里的对象
   let r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   if (r.rows.length === 0) {
-    // 第一次访问自动建一行默认设置：新账号默认走内置智谱（custom + 智谱地址 + glm-4v-flash），
-    // 后端 AI_API_KEY 已内置智谱 Key，不用填 Key 就能直接问；想换供应商在设置里一键切
-    await query('INSERT INTO settings ("profileId", "aiProvider", "aiEndpoint", "aiModel") VALUES ($1, \'custom\', \'https://open.bigmodel.cn/api/paas/v4\', \'glm-4v-flash\')', [profileId]);
+    // 第一次访问自动建一行默认设置：新账号默认走内置供应商的线路
+    // （跟着 AI_API_PROVIDER 走：默认智谱 custom；换内置供应商后新账号跟着换），
+    // 后端 AI_API_KEY 已内置该供应商的 Key，不用填 Key 就能直接问；想换供应商在设置里一键切
+    const builtin = getBuiltinLine();
+    await query('INSERT INTO settings ("profileId", "aiProvider", "aiEndpoint", "aiModel") VALUES ($1, $2, $3, $4)', [profileId, builtin.provider, builtin.endpoint, builtin.model]);
     r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   }
   cacheSet(settingsCache, key, r.rows[0]);
@@ -711,7 +781,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfileActivity, logOwnerRecovery, updateProfile, deleteProfile, setAvatar,
+  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfileActivity, logOwnerRecovery, consumeSearchQuota, updateProfile, deleteProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

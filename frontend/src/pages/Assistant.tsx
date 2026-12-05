@@ -12,7 +12,7 @@ import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
   toggleConversationFavorite, batchDeleteConversations,
   getSettings, getAiKey, effectiveModelName, getCustomName, seedCustomModel, uploadImage, imgSrc, createMistake, getStats, listMistakes,
-  getLatestBriefing, getLatestShantouBoard,
+  getLatestBriefing, getLatestShantouBoard, searchAvailability,
   type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard,
 } from '@api'
 import { toggleFav, isFav } from '../favs'
@@ -381,7 +381,25 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 所以跟当前聊的是哪个模型没关系（DeepSeek 上也能搜）——只要那栏是智谱且填了 Key 就能用
   const [webSearch, setWebSearch] = useState(() => localStorage.getItem('linverse.webSearch') === '1')
   const [isZhipu, setIsZhipu] = useState(false)
-  const webSearchAvailable = isZhipu && !!getAiKey('custom')
+  // 内置联网搜索：以后端返回的布尔值为准（只返回布尔值，不返回 Key）；
+  // 内置 Key 换供应商时搜索跟着换供应商走，不写死智谱一家。
+  const [builtinSearchAvailable, setBuiltinSearchAvailable] = useState(false)
+  useEffect(() => {
+    searchAvailability()
+      .then((s) => setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported))
+      .catch(() => setBuiltinSearchAvailable(false))
+  }, [profileId])
+  const webSearchAvailable = (isZhipu && !!getAiKey('custom')) || builtinSearchAvailable
+  // 搜索没用上时按原因说清楚：额度、Key 无效、没配 Key、搜太快、搜索正忙各有各的说法
+  const searchErrorToast = (r: { webSearched?: boolean; searchError?: string }) => {
+    if (r.webSearched) return
+    if (r.searchError === 'quota') setToast('今日内置搜索次数已用完（每账号每天 20 次），这次按普通问答回的')
+    else if (r.searchError === 'invalid_key') setToast('你填的智谱 Key 无效，联网搜索没用上')
+    else if (r.searchError === 'no_key') setToast('没配智谱 Key，联网搜索用不了')
+    else if (r.searchError === 'rate_limited') setToast('搜得太快了，稍等一下再试')
+    else if (r.searchError === 'busy') setToast('搜索正忙，稍后再试')
+    else setToast('联网搜索没搜到，这次按普通问答回的')
+  }
   // 查课本开关：RAG 检索知识库，默认开；后端知识库为空时自动降级，不影响问答
   const [useKb, setUseKb] = useState(() => localStorage.getItem('linverse.useKb') !== '0')
   const [drawerOpen, setDrawerOpen] = useState(false) // 抽屉默认关闭，不闪现
@@ -736,8 +754,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
             thinkSeconds: r.thinkSeconds || 0, deepThink,
           } : m)))
-          // 开了联网搜索却没搜到（搜索挂了或没结果）：说一声，别让他以为开关是摆设
-          if (params.webSearch && !r.webSearched) setToast('联网搜索没搜到，这次按普通问答回的')
+          // 开了联网搜索却没搜到：按原因说一声，别让他以为开关是摆设
+          if (params.webSearch) searchErrorToast(r)
         }
         reloadConvs()
       } catch (streamErr) {
@@ -758,7 +776,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
               setTypingFor(next.length - 1)
               return next
             })
-            if (params.webSearch && !r.webSearched) setToast('联网搜索没搜到，这次按普通问答回的')
+            if (params.webSearch) searchErrorToast(r)
           }
           reloadConvs()
         } else if (sendReqIdRef.current === reqId) {
@@ -904,7 +922,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 </button>
                 <button className={webSearch && webSearchAvailable ? 'on' : ''}
                   disabled={!webSearchAvailable}
-                  title={!webSearchAvailable ? '联网搜索要用智谱的 Key：去设置 → AI 接口，选自定义那栏填好 Key' : undefined}
+                  title={!webSearchAvailable ? '联网搜索要用智谱的 Key（设置 → AI 接口 → 自定义那栏填好），或由站主配置内置搜索' : undefined}
                   style={!webSearchAvailable ? { opacity: 0.45 } : undefined}
                   onClick={() => {
                     const v = !webSearch; setWebSearch(v); localStorage.setItem('linverse.webSearch', v ? '1' : '0')

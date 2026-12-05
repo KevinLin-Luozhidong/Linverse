@@ -4,7 +4,15 @@ const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
 const { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators } = require('../ai/providers');
+const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
+
+// 客户端 IP：Vercel 把真实 IP 放在 x-forwarded-for 第一位（额度频率限制按它分桶）
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (fwd) return String(fwd).split(',')[0].trim().slice(0, 45);
+  return String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').slice(0, 45);
+}
 
 const router = express.Router();
 
@@ -148,11 +156,60 @@ router.post('/ask', ah(async (req, res) => {
     if (!modelName) modelName = s.aiModel || 'glm-4v-flash';
   }
 
+  // 问答线路解析：用户填了当前线路的 Key → 走用户线路（模型名、地址都按用户设置）；
+  // 没填 → 兜底走内置供应商的线路（供应商 + 地址 + 模型 + Key 全套换过去），
+  // 不能拿内置 Key 去调用户线路的接口（比如拿智谱 Key 调 DeepSeek 会 401）。
+  // 内置供应商由环境变量 AI_API_PROVIDER 定（默认智谱），Key 是 AI_API_KEY。
+  let effModel = model || 'deepseek';
+  let effEndpoint = endpoint;
+  let effModelName = modelName;
+  let effAiKey = (aiKey || '').trim();
+  if (!effAiKey) {
+    const builtin = getBuiltinLine();
+    if (builtin.apiKey) {
+      effModel = builtin.provider;
+      effEndpoint = builtin.endpoint;
+      effModelName = builtin.model;
+      effAiKey = builtin.apiKey;
+    }
+  }
+
+  // 联网搜索有效 Key 解析（路由层做权限 + 额度，providers 只做搜索与错误分类）：
+  //  1. 用户自填了智谱 Key（searchKey）→ 走智谱搜，不占内置额度；
+  //  2. 没填 → 走内置：先扣内置额度（每账号每天 20 次、全站每天 200 次，
+  //     每账号每分钟 5 次、每 IP 每分钟 10 次），超限就 routeSearchError='quota' /
+  //     'rate_limited'，不搜、普通问答照常；额度通过后按内置供应商分发；
+  //  3. 两边都没 Key → 不搜，searchError 由 providers 报 'no_key'。
+  // 一次问答只搜一次，不重试；搜索失败不重生成整份答案（会重复收费）。
+  let routeSearchError = null;
+  let effSearchKey = '';
+  let effSearchProvider = 'zhipu';
+  let effSearchKeySource = 'builtin';
+  if (webSearch) {
+    if (searchKey) {
+      effSearchKey = searchKey;
+      effSearchProvider = 'zhipu';
+      effSearchKeySource = 'user';
+    } else {
+      const builtin = getBuiltinLine();
+      if (builtin.apiKey) {
+        const quota = await dao.consumeSearchQuota(profileId, clientIp(req));
+        if (!quota.allowed) {
+          routeSearchError = quota.reason === 'account' || quota.reason === 'site' ? 'quota' : 'rate_limited';
+        } else {
+          effSearchKey = builtin.apiKey;
+          effSearchProvider = builtin.search;
+          effSearchKeySource = 'builtin';
+        }
+      }
+    }
+  }
+
   // 时效问题（"今日新闻"这类）＋开了联网搜索：课本根本答不了，检索到的无关教材块
   // 还会把模型带跑偏（实测：模型跟着教材说"教材里没有新闻"，把搜到的新闻晾一边）。
   // 这种组合直接跳过课本检索，只走联网搜索；搜不到或没开搜索时照常查课本。
   // 注意：必须声明在流式分支外面，下面的 if (doKb) 在块外，块里声明读不到。
-  const doKb = useKb && !(webSearch && searchKey && isTimeSensitive(question.trim()));
+  const doKb = useKb && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
   // 流式先开 SSE 通道：状态事件立刻发出去，RAG 检索那 1-3 秒界面也不黑屏
   const isStream = !!req.body.stream;
   let sendEvent = null;
@@ -195,17 +252,19 @@ router.post('/ask', ah(async (req, res) => {
   if (isStream) {
     sendEvent('status', { text: kbUsed ? '已查课本，正在回答…' : '正在回答…' });
     try {
-      const { answer, thinkSeconds, webSearched } = await askStream({
-        model: model || 'deepseek',
+      const { answer, thinkSeconds, webSearched, searchError: providerSearchError } = await askStream({
+        model: effModel,
         question: finalQuestion,
         rawQuestion: question.trim(), // 搜索分类只看原问题：finalQuestion 拼了教材，里面常有"今年/现在"这类时效词（2026-11-28 跑题 bug）
         imageUrl: resolveImageForVision(imageUrl),
         deepThink: !!deepThink,
-        aiKey,
-        endpoint,
-        modelName,
+        aiKey: effAiKey,
+        endpoint: effEndpoint,
+        modelName: effModelName,
         webSearch: !!webSearch,
-        searchKey: searchKey || '', // 联网搜索用的智谱 Key（"自定义"那栏的），跟当前聊的模型没关系
+        searchKey: effSearchKey,
+        searchProvider: effSearchProvider,
+        searchKeySource: effSearchKeySource,
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
         onToken: (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
@@ -216,7 +275,9 @@ router.post('/ask', ah(async (req, res) => {
         sendEvent('error', { message: '对话不存在' });
         return res.end();
       }
-      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: model || 'deepseek', webSearched: !!webSearched, kbUsed, kbRefs });
+      // 额度超限（路由定的）优先于 providers 的搜索错误
+      const searchError = routeSearchError || providerSearchError || null;
+      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: effModel, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
       return res.end();
     } catch (e) {
       sendEvent('error', { message: e instanceof Error ? e.message : '流式回答失败' });
@@ -225,18 +286,20 @@ router.post('/ask', ah(async (req, res) => {
   }
 
   // 先调 AI，成功后再建会话存档（失败不留空会话）
-  // webSearch：前端"联网搜索"开关；用 searchKey（"自定义"那栏的智谱 Key）去搜，不限聊的模型
-  const { answer, thinkSeconds, webSearched } = await ask({
-    model: model || 'deepseek',
+  // webSearch：前端"联网搜索"开关；搜索 Key 已在上面解析好（用户智谱 Key 或内置 Key），不限聊的模型
+  const { answer, thinkSeconds, webSearched, searchError: providerSearchError } = await ask({
+    model: effModel,
     question: finalQuestion,
     rawQuestion: question.trim(), // 同上：搜索分类只看原问题
     imageUrl: resolveImageForVision(imageUrl),
     deepThink: !!deepThink,
-    aiKey,
-    endpoint,
-    modelName,
+    aiKey: effAiKey,
+    endpoint: effEndpoint,
+    modelName: effModelName,
     webSearch: !!webSearch,
-    searchKey: searchKey || '',
+    searchKey: effSearchKey,
+    searchProvider: effSearchProvider,
+    searchKeySource: effSearchKeySource,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });
@@ -245,7 +308,22 @@ router.post('/ask', ah(async (req, res) => {
   const cid = await saveTurn(profileId, conversationId, question, answer, kbRefs);
   if (!cid) return res.status(404).json({ error: '对话不存在' });
 
-  res.json({ answer, thinkSeconds, conversationId: cid, model: model || 'deepseek', webSearched: !!webSearched, kbUsed, kbRefs });
+  // 额度超限（路由定的）优先于 providers 的搜索错误
+  const searchError = routeSearchError || providerSearchError || null;
+  res.json({ answer, thinkSeconds, conversationId: cid, model: effModel, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
+}));
+
+// ---------- 联网搜索是否可用 ----------
+// GET /api/search/availability：只返回布尔值与内置供应商名，绝不返回 Key。
+// 前端靠它决定搜索开关能不能点；用户自填智谱 Key 的路不经过这里（前端自己看得到本地 Key）。
+// 四家内置供应商都有搜索：智谱 web_search、Gemini grounding、OpenAI web_search、DeepSeek Search API。
+router.get('/search/availability', ah(async (req, res) => {
+  const builtin = getBuiltinLine();
+  res.json({
+    builtinAvailable: !!builtin.apiKey,
+    builtinProvider: builtin.provider,
+    searchSupported: true,
+  });
 }));
 
 // ---------- 模型列表：设置页"选择模型" ----------

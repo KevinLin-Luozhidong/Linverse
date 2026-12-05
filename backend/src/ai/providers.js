@@ -4,9 +4,11 @@
 //
 // ask({ model, question, imageUrl, deepThink, aiKey, endpoint, modelName})
 // model: 'deepseek' | 'gemini' | 'openai' | 'custom'
-// aiKey: 优先用请求体里的 aiKey，其次用环境变量 AI_API_KEY，都没有就报错（演示的假答案已删）
+// aiKey: 调用方（ai.js 路由层）解析好的有效 Key——用户填了当前线路的 Key 就走
+//   用户线路，没填就兜底走内置供应商的线路；这里不再直接读环境变量 AI_API_KEY。
+//   搜索另有自己的 Key（searchKey + searchProvider），绝不用问答的 Key 去搜。
 // endpoint: 只有 model=custom 时用（从 settings 表的 aiEndpoint 取）
-// 返回：{ answer, thinkSeconds}
+// 返回：{ answer, thinkSeconds, webSearched, searchError }
 // ============================================================================
 
 // 超时：AI 问答 60 秒、联网搜索 15 秒。注意：431171c 删演示时误删过这两行，
@@ -355,7 +357,7 @@ search_recency_filter: recency || 'noLimit',
 }),
 signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
 });
-if (!res.ok) throw new Error(await providerErrorText(res, '联网搜索'));
+if (!res.ok) throw await searchProviderError(res, '联网搜索');
 const data = await res.json();
 const items = data.search_result || [];
 return items.slice(0, 5).map((it) => ({
@@ -364,6 +366,145 @@ content: String(it.content || '').slice(0, 500), // 单条截断，防 prompt �
 link: it.link || '',
 publish_date: normalizePublishDate(it.publish_date),
 })).filter((it) => it.title || it.content);
+}
+
+// ---------- 多供应商联网搜索 ----------
+// 人话：以前搜索只会走智谱一家；现在按"搜索 Key 是谁的"分发——用户自填的
+// 智谱 Key 走智谱；内置 Key 按内置供应商走（智谱 / Gemini / OpenAI / DeepSeek）。
+// 四家返回都统一成智谱的形状 { title, content, link, publish_date }，
+// 下游拼 prompt、新闻结构化的代码不用改。
+// 搜索词只发给对应的供应商；Key 只放请求头里，报错、日志里绝不带 Key。
+// 失败分类：401/403 = Key 无效（code 'invalid_key'），其他一律 'failed'；
+// 调用方按 Key 来源决定怎么提示：用户自填的无效才报 invalid_key，
+// 内置的无效只报 failed（不能让用户以为是自己填的 Key 坏了），
+// 而且绝不悄悄切到另一把 Key 重试（不能偷偷花站主的钱）。
+
+// 搜索失败分类：401/403 = Key 无效，其他 4xx/5xx/超时一律算失败，不猜原因。
+async function searchProviderError(res, name) {
+  const err = new Error(await providerErrorText(res, name));
+  if (res.status === 401 || res.status === 403) err.code = 'invalid_key';
+  else err.code = 'failed';
+  return err;
+}
+
+// Gemini：Google Search grounding。模型自己决定搜不搜：没搜（回包里没有
+// groundingMetadata）就当没搜到，不假装搜过。grounding 的正文是模型按搜索
+// 结果写的摘要，附在第一条来源上，其余来源只带标题和链接。
+async function searchWithGemini(question, apiKey, modelName) {
+  const model = modelName || 'gemini-2.0-flash';
+  const res = await fetchWithSafeRedirects(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `请用 Google 搜索查找最新信息来回答这个问题，并给出依据来源：${buildSearchQuery(question)}` }] }],
+        tools: [{ google_search: {} }],
+      }),
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+    }
+  );
+  if (!res.ok) throw await searchProviderError(res, 'Gemini 搜索');
+  const data = await res.json();
+  const cand = data.candidates?.[0] || {};
+  const text = (cand.content?.parts || []).map((p) => p.text || '').join('');
+  const grounding = cand.groundingMetadata;
+  if (!grounding) return { results: [], timeSensitive: isTimeSensitive(question) };
+  const chunks = (grounding.groundingChunks || []).map((c) => c.web || null).filter(Boolean);
+  const results = chunks.slice(0, 5).map((w) => ({
+    title: w.title || '',
+    content: '',
+    link: w.uri || '',
+    publish_date: '',
+  })).filter((it) => it.title || it.link);
+  if (results.length && text) results[0].content = String(text).slice(0, 500);
+  if (!results.length && text) {
+    results.push({ title: 'Gemini 联网搜索结果', content: String(text).slice(0, 500), link: '', publish_date: '' });
+  }
+  return { results, timeSensitive: isTimeSensitive(question) };
+}
+
+// OpenAI：Responses API 的 web_search 工具。回包里有 web_search_call 这一项
+// 才算真搜了；message 里是带引用标注的正文，url_citation 注释放来源。
+// 不强制 tool_choice：只靠提示词让模型去搜，避免字段不被接受时整个搜索 400。
+async function searchWithOpenAI(question, apiKey, modelName) {
+  const model = modelName || 'gpt-4o-mini';
+  const res = await fetchWithSafeRedirects('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model,
+      input: `请联网搜索最新信息来回答这个问题，并给出依据来源：${buildSearchQuery(question)}`,
+      tools: [{ type: 'web_search' }],
+    }),
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw await searchProviderError(res, 'OpenAI 搜索');
+  const data = await res.json();
+  const items = data.output || [];
+  const searched = items.some((it) => it.type === 'web_search_call');
+  const msg = items.find((it) => it.type === 'message');
+  const text = (msg?.content || []).map((c) => c.text || '').join('');
+  const annotations = (msg?.content || []).flatMap((c) => c.annotations || []).filter((a) => a.type === 'url_citation');
+  if (!searched || !text) return { results: [], timeSensitive: isTimeSensitive(question) };
+  const results = annotations.slice(0, 5).map((a) => ({
+    title: a.title || '',
+    content: '',
+    link: a.url || '',
+    publish_date: '',
+  })).filter((it) => it.title || it.link);
+  if (results.length) results[0].content = String(text).slice(0, 500);
+  else results.push({ title: 'OpenAI 联网搜索结果', content: String(text).slice(0, 500), link: '', publish_date: '' });
+  return { results, timeSensitive: isTimeSensitive(question) };
+}
+
+// DeepSeek：独立 Search API（POST /v1/tools/search，官方文档 2026-10-17 上线）。
+// 注意 query 最多 128 字，超了直接 400，所以先截断；ori_question 也同样截断。
+// 计费按成功次数（$0.75/千次），空结果不计费；401 = Key 无效，402 = 余额不足。
+async function searchWithDeepSeek(question, apiKey) {
+  const q = buildSearchQuery(question).slice(0, 128);
+  const res = await fetchWithSafeRedirects('https://api.deepseek.com/v1/tools/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ query: q, count: 5, ori_question: String(question || '').slice(0, 128) }),
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw await searchProviderError(res, 'DeepSeek 搜索');
+  const data = await res.json();
+  const items = data.results || [];
+  return {
+    results: items.slice(0, 5).map((it) => ({
+      title: it.title || '',
+      content: String(it.summary || it.snippet || '').slice(0, 500),
+      link: it.url || '',
+      publish_date: normalizePublishDate(it.date),
+    })).filter((it) => it.title || it.content),
+    timeSensitive: isTimeSensitive(question),
+  };
+}
+
+// 同时进行的搜索上限 3 个：再多就直接报忙（code 'busy'），不排队等——
+// 等会把问答拖慢，也避免重试把费用放大。一次问答只搜一次，不重试。
+let activeSearches = 0;
+const MAX_CONCURRENT_SEARCHES = 3;
+async function runSearch(question, { searchProvider, searchKey, modelName }) {
+  if (activeSearches >= MAX_CONCURRENT_SEARCHES) {
+    const err = new Error('搜索正忙');
+    err.code = 'busy';
+    throw err;
+  }
+  activeSearches++;
+  try {
+    switch (searchProvider) {
+      case 'gemini': return await searchWithGemini(question, searchKey, modelName);
+      case 'openai': return await searchWithOpenAI(question, searchKey, modelName);
+      case 'deepseek': return await searchWithDeepSeek(question, searchKey);
+      case 'zhipu':
+      default: return await searchForQuestion(question, searchKey);
+    }
+  } finally {
+    activeSearches--;
+  }
 }
 
 // 搜索结果的发布日期归一化（GPT 评审 2026-11-28）：智谱 publish_date 是 string，
@@ -724,9 +865,11 @@ function normalizeModelIds(kind, data) {
 
 // ---------- 统一入口 ----------
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, historyMsgs }) {
-// Key 优先级：请求体 aiKey > 环境变量 AI_API_KEY > 无（没 Key 就报错）
-const key = aiKey || process.env.AI_API_KEY || '';
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs }) {
+// Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
+// 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
+// 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
+const key = aiKey || '';
 const started = Date.now();
 
 // 没 Key 就直说：演示的假答案已删，没 Key 问不了，别给假回答糊弄人
@@ -735,10 +878,12 @@ if (!key) {
 }
 
 let finalQuestion = question; // 搜索前缀只加进 finalQuestion，不改写入参 question
-// 联网搜索（用户手动开关）：用"自定义"那栏的智谱 Key 去调智谱搜索，
-// 跟当前聊的是哪个模型没关系——在 DeepSeek 上也能联网搜，不再只限智谱线路。
-// searchKey 没传（自定义那栏不是智谱、或没填 Key）就不搜，直接普通问答
+// 联网搜索（用户手动开关）：按 searchProvider 分发——用户自填的智谱 Key 走智谱，
+// 内置 Key 按内置供应商走（智谱 / Gemini / OpenAI / DeepSeek），跟当前聊的是
+// 哪个模型没关系。searchKey 没传（两边都没 Key）就不搜，searchError='no_key'。
+// 搜索失败不重生成答案：只记 searchError、打日志，普通问答照常走。
 let webSearched = false;
+let searchError = null;
 let newsMode = false;
 let newsResults = [];
 // 搜索只看用户原问题，不看拼了教材的 question：教材正文常带"今年/现在"这类
@@ -746,18 +891,27 @@ let newsResults = [];
 // 问题误判成时效问题，搜回当天热点、还贴上新闻列表规则，答案就跑题了。
 // rawQuestion 由调用方（ai.js）传原始问题；老调用方不传就回落到 question。
 const qForSearch = (rawQuestion || question || '').trim();
-if (webSearch && searchKey) {
+if (webSearch) {
+if (!searchKey) {
+searchError = 'no_key';
+} else {
 try {
-const { results, timeSensitive } = await searchForQuestion(qForSearch, searchKey);
+const { results, timeSensitive } = await runSearch(qForSearch, { searchProvider, searchKey, modelName });
 if (results.length) {
 newsMode = timeSensitive && isNewsQuestion(qForSearch);
 newsResults = results;
 finalQuestion = buildSearchBlock(results) + question + (newsMode ? NEWS_JSON_RULES : (timeSensitive ? NEWS_OUTPUT_RULES : ''));
 webSearched = true;
 }
+// results 为空 = 没搜到相关内容：不算失败，前端按 webSearched=false 提示即可
 } catch (err) {
-// 中文注释：搜索挂了不应该导致整题答不出来，打日志然后当没开过开关继续走
-console.error('[web_search] 搜索失败，降级为普通问答：', err.message);
+// 用户自填 Key 无效 → 提示失败，绝不悄悄切到站主付费（内置 Key 不在这里重试）；
+// 内置 Key 失效 / 超时 / 其他失败 → 同样只提示失败，普通问答照常。
+if (err && err.code === 'busy') searchError = 'busy';
+else if (err && err.code === 'invalid_key' && searchKeySource === 'user') searchError = 'invalid_key';
+else searchError = 'failed';
+console.error('[web_search] 搜索失败，降级为普通问答：', err && err.message ? err.message : err);
+}
 }
 }
 
@@ -781,7 +935,7 @@ throw new Error(`不支持的模型类型：${model}`);
 }
 // 新闻结构化：模型只出 JSON，后端校验渲染成 Markdown（见 renderNewsAnswer）
 if (newsMode) answer = renderNewsAnswer(answer, newsResults);
-return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched};
+return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
 }
 
 // ---------- 流式输出（SSE） ----------
@@ -930,8 +1084,9 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, historyMsgs, onToken, onStatus, onPartial }) {
-  const key = aiKey || process.env.AI_API_KEY || '';
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial }) {
+  // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
+  const key = aiKey || '';
   const started = Date.now();
   let answer = '';
   // 新闻结构化时逐条推：模型出 JSON，写完一条就校验渲染一条推给前端，
@@ -959,22 +1114,30 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
 
   let finalQuestion = question;
   let webSearched = false;
-  // 联网搜索：用"自定义"那栏的智谱 Key 搜，跟当前聊的模型没关系（见 ask 里的注释）
-  // 搜索只看用户原问题（rawQuestion），不看拼了教材的 question：见 ask() 里的注释。
+  let searchError = null;
+  // 联网搜索：按 searchProvider 分发（见 ask 里的注释）；搜索只看用户原问题（rawQuestion）。
   const qForSearch = (rawQuestion || question || '').trim();
-  if (webSearch && searchKey) {
-    try {
-      if (onStatus) onStatus('正在联网搜索…');
-      const { results, timeSensitive } = await searchForQuestion(qForSearch, searchKey);
-      if (results.length) {
-        newsMode = timeSensitive && isNewsQuestion(qForSearch);
-        newsResults = results;
-        finalQuestion = buildSearchBlock(results) + question + (newsMode ? NEWS_JSON_RULES : (timeSensitive ? NEWS_OUTPUT_RULES : ''));
-        webSearched = true;
-        if (onStatus) onStatus(newsMode ? '正在整理新闻…' : '正在回答…');
+  if (webSearch) {
+    if (!searchKey) {
+      searchError = 'no_key';
+    } else {
+      try {
+        if (onStatus) onStatus('正在联网搜索…');
+        const { results, timeSensitive } = await runSearch(qForSearch, { searchProvider, searchKey, modelName });
+        if (results.length) {
+          newsMode = timeSensitive && isNewsQuestion(qForSearch);
+          newsResults = results;
+          finalQuestion = buildSearchBlock(results) + question + (newsMode ? NEWS_JSON_RULES : (timeSensitive ? NEWS_OUTPUT_RULES : ''));
+          webSearched = true;
+          if (onStatus) onStatus(newsMode ? '正在整理新闻…' : '正在回答…');
+        }
+      } catch (err) {
+        // 分类与 ask() 同款：用户 Key 无效才报 invalid_key，绝不悄悄切内置重试；其他失败只报 failed。
+        if (err && err.code === 'busy') searchError = 'busy';
+        else if (err && err.code === 'invalid_key' && searchKeySource === 'user') searchError = 'invalid_key';
+        else searchError = 'failed';
+        console.error('[web_search] 搜索失败，降级为普通问答：', err && err.message ? err.message : err);
       }
-    } catch (err) {
-      console.error('[web_search] 搜索失败，降级为普通问答：', err.message);
     }
   }
 
@@ -1001,9 +1164,9 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   if (newsMode) {
     answer = renderNewsAnswer(answer, newsResults);
   }
-  return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched };
+  return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
 }
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, MODELS_TIMEOUT_MS };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS };

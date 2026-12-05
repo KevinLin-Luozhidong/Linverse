@@ -83,7 +83,7 @@ export interface ConversationMeta { id: string; title: string; createdAt: string
 export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; kbRefs?: KbRef[]; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[] } }
 export interface Conversation extends ConversationMeta { messages: ChatMsg[] }
 
-export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; webSearched?: boolean; kbUsed?: boolean; kbRefs?: KbRef[] }
+export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[] }
 
 export interface Mistake {
   id: string; profileId: string; subject: string; questionText: string;
@@ -196,6 +196,10 @@ export async function ask(p: AskParams): Promise<AskResult> {
   // 演示模式已删：后端连不上就直接报连不上，不再给本地假答案
   return await post<AskResult>('/ask', p, 120000)
 }
+
+// 联网搜索是否可用：只返回布尔值与内置供应商名，绝不返回 Key
+export const searchAvailability = () =>
+  get<{ builtinAvailable: boolean; builtinProvider: string; searchSupported: boolean }>('/search/availability')
 
 // ---- AI 问答（流式） ----
 // 流式：POST /api/ask 带 stream:true，后端按 SSE 推词；
