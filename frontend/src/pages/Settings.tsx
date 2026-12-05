@@ -35,6 +35,18 @@ const MODEL_PLACEHOLDER: Record<string, string> = {
   custom: '比如 glm-4v-flash',
 }
 
+// 所有者密码类报错翻成固定文案：后端 401/429 的原话有的含英文 code、有的只在 error 字段，
+// 直接弹 toast 用户看不懂；这里统一翻成「所有者密码不对，请再试一次」，锁定则保留后端原话（已带 15 分钟）。
+// 报错改走表单下方的行内红字常驻显示：全局 toast 只闪 2 秒，用户低头看表单时根本看不到，
+// 云端验证连试 3 次错密码都没抓到任何提示就是这么漏的。
+function ownerPwErrorText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : '操作失败'
+  const code = (e as Error & { code?: string }).code || ''
+  if (msg.includes('15 分钟') || code === 'pwchange_locked' || code === 'owner_verify_locked') return msg
+  if (code === 'owner_password_invalid' || msg.includes('所有者密码不对') || msg.includes('所有者密码不正确') || msg.includes('旧的所有者密码不对')) return '所有者密码不对，请再试一次'
+  return msg
+}
+
 export default function Settings({ profileId, initialView, onBack, onProfileChange }: {
   profileId: string | null; initialView?: View; onBack: () => void; onProfileChange: (id: string) => void
 }) {
@@ -366,6 +378,11 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
   const [newSitePw, setNewSitePw] = useState('') // 要改成的新访问密码
   const [sitePwDanger, setSitePwDanger] = useState('') // 改访问密码时验证用的所有者密码
+  // 所有者密码输错的行内报错：常驻显示在表单下方（toast 只闪 2 秒看不清），重输即清
+  const [sitePwErr, setSitePwErr] = useState('')
+  const [dangerPwErr, setDangerPwErr] = useState('')
+  const [ownerVerifyErr, setOwnerVerifyErr] = useState('')
+  const [signupErr, setSignupErr] = useState('')
   useEffect(() => {
     siteStatus().then((s) => { setPwSet(s.passwordSet); setPwLoaded(true) }).catch(() => { setPwLoaded(true) })
   }, [])
@@ -376,6 +393,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     // 还没设过时直接设（这时所有者密码也还没法设，先设访问密码再设所有者密码）。
     if (pwSet && !sitePwDanger.trim()) { setToast('请输入所有者密码'); return }
     if (savingSitePw) return
+    setSitePwErr('')
     setSavingSitePw(true)
     try {
       await siteSetPassword(p, pwSet ? sitePwDanger.trim() : undefined) // 成功后服务端按新密码种 cookie，不用本地存 token
@@ -384,6 +402,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       setNewSitePw(''); setSitePwDanger('')
       setToast(pwSet ? '访问密码已修改，记得告诉朋友新密码' : '访问密码已设置，朋友打开网址要先输这个密码')
     } catch (e) {
+      setSitePwErr(ownerPwErrorText(e))
       setToast(e instanceof Error ? e.message : '设置失败')
     } finally { setSavingSitePw(false) }
   }
@@ -430,12 +449,14 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     const password = ownerVerifyPw.trim()
     if (!password) { setToast('请输入所有者密码'); return }
     if (verifyingOwner) return
+    setOwnerVerifyErr('')
     setVerifyingOwner(true)
     try {
       await verifyOwnerPassword(password)
       setOwnerVerifyPw('')
       setToast('所有者验证通过，管理权限 30 分钟有效')
     } catch (e) {
+      setOwnerVerifyErr(ownerPwErrorText(e))
       setToast(e instanceof Error ? e.message : '所有者验证失败')
     } finally {
       setVerifyingOwner(false)
@@ -453,6 +474,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     const p = signupPw.trim()
     if (!p) { setToast('请输入所有者密码'); return }
     if (togglingSignup) return
+    setSignupErr('')
     setTogglingSignup(true)
     try {
       const r = await setSignupAllow(!signupAllow, p)
@@ -460,6 +482,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       setSignupPw('')
       setToast(r.allow ? '已允许新账号注册' : '已关闭新账号注册，新设备打不开了')
     } catch (e) {
+      setSignupErr(ownerPwErrorText(e))
       setToast(e instanceof Error ? e.message : '设置失败')
     } finally { setTogglingSignup(false) }
   }
@@ -478,6 +501,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     const p = newDanger.trim()
     if (p.length < 8) { setToast('密码至少 8 位'); return }
     if (savingDangerPw) return
+    setDangerPwErr('')
     setSavingDangerPw(true)
     try {
       await setDangerPassword(p, dangerSet ? oldDanger.trim() : undefined)
@@ -486,6 +510,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       setOldDanger(''); setNewDanger('')
       setToast(dangerSet ? '所有者密码已修改' : '所有者密码已设置：清空数据时必须输对它')
     } catch (e) {
+      setDangerPwErr(ownerPwErrorText(e))
       setToast(e instanceof Error ? e.message : '设置失败')
     } finally { setSavingDangerPw(false) }
   }
@@ -752,7 +777,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
   <div className="field-label">旧的所有者密码</div>
   <input className="input" type="password" value={oldDanger}
-  onChange={(e) => setOldDanger(e.target.value)} placeholder="输入旧密码" />
+  onChange={(e) => { setOldDanger(e.target.value); setDangerPwErr('') }} placeholder="输入旧密码" />
   </div>
   )}
   <div className="field">
@@ -763,6 +788,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <button className="btn" style={{ width: '100%' }} onClick={saveDangerPw} disabled={savingDangerPw}>
   {savingDangerPw ? '保存中…' : (dangerSet ? '修改所有者密码' : '设置所有者密码')}
   </button>
+  {dangerPwErr && <div className="gate-err" style={{ marginTop: 8 }}>{dangerPwErr}</div>}
   {/* 验证所有者身份：知识库入库、删除等管理操作会获得 30 分钟授权 */}
   <div className="safe-note" style={{ marginTop: 24, marginBottom: 12 }}>
     验证所有者身份后，知识库入库、删除等管理操作会获得 30 分钟授权。
@@ -770,11 +796,12 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
     <div className="field-label">验证所有者密码</div>
     <input className="input" type="password" value={ownerVerifyPw}
-      onChange={(e) => setOwnerVerifyPw(e.target.value)} placeholder="输入所有者密码" />
+      onChange={(e) => { setOwnerVerifyPw(e.target.value); setOwnerVerifyErr('') }} placeholder="输入所有者密码" />
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={verifyOwner} disabled={verifyingOwner}>
     {verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）'}
   </button>
+  {ownerVerifyErr && <div className="gate-err" style={{ marginTop: 8 }}>{ownerVerifyErr}</div>}
   <div className="field-label" style={{ marginTop: 16 }}>注册开关</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {signupAllow
@@ -784,11 +811,12 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
   <div className="field-label">所有者密码（改这个开关要验证）</div>
   <input className="input" type="password" value={signupPw}
-  onChange={(e) => setSignupPw(e.target.value)} placeholder="输入所有者密码" />
+  onChange={(e) => { setSignupPw(e.target.value); setSignupErr('') }} placeholder="输入所有者密码" />
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={toggleSignup} disabled={togglingSignup}>
   {togglingSignup ? '设置中…' : (signupAllow ? '关闭新账号注册' : '允许新账号注册')}
   </button>
+  {signupErr && <div className="gate-err" style={{ marginTop: 8 }}>{signupErr}</div>}
   {/* 改访问密码：只认所有者密码（访问密码朋友都知道，不能凭它改） */}
   <div className="field-label" style={{ marginTop: 16 }}>修改访问密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
@@ -803,12 +831,13 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="field">
   <div className="field-label">所有者密码（改访问密码要验证）</div>
   <input className="input" type="password" value={sitePwDanger}
-  onChange={(e) => setSitePwDanger(e.target.value)} placeholder="输入所有者密码" />
+  onChange={(e) => { setSitePwDanger(e.target.value); setSitePwErr('') }} placeholder="输入所有者密码" />
   </div>
   )}
   <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
   {savingSitePw ? '保存中…' : (pwSet ? '修改访问密码' : '设置访问密码')}
   </button>
+  {sitePwErr && <div className="gate-err" style={{ marginTop: 8 }}>{sitePwErr}</div>}
   </div>
   </>),
 
