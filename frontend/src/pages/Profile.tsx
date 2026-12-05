@@ -243,10 +243,10 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport }: {
         </button>
       )}
 
-      {/* 恢复密钥提醒：保存好恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助 */}
+      {/* 恢复密钥提醒：保存好恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了 */}
       {profileId && (
         <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--blue-soft)', color: 'var(--ink2)', fontSize: 'calc(13px * var(--fss))', lineHeight: 1.6 }}>
-          保存好恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助。
+          保存好恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了。
           <button onClick={() => onOpenSettings('accounts')}
             style={{ background: 'none', border: 0, padding: 0, marginLeft: 4, color: 'var(--blue)', fontSize: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>
             去查看恢复密钥

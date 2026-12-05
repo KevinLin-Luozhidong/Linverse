@@ -532,7 +532,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
           setToast('复制失败，请手动长按复制')
         }
       }}>复制恢复密钥</button>
-    <div className="safe-note">保存恢复密钥，换设备可自行找回；遗失后可联系所有者核实协助。不要把密钥发给别人。</div>
+    <div className="safe-note">保存恢复密钥，换设备可自行找回；密钥丢了账号就找不回来了。不要把密钥发给别人。</div>
     <button className="btn btn-ghost" style={{ width: '100%', marginTop: 6 }}
       onClick={doRotateKey} disabled={rotatingKey}>
       {rotatingKey ? '更换中…' : '更换恢复密钥（旧设备上的旧密钥随即失效）'}
