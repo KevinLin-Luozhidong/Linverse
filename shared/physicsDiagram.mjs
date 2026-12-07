@@ -168,9 +168,59 @@ function splitBareDiagrams(segment, baseOffset, fenceSpans, state, { streaming =
   return out;
 }
 
+// 围栏开标记（缩进不限）：模型在列表项里写围栏时会缩进
+// （2026-12-07 用户手机实测：消息 272 里四张图的开围栏都是 5 空格缩进，
+// 旧解析只认 0—3 空格，开围栏没认出来，后面的 ``` 反而配成普通代码块，
+// 把下一张图的 JSON 吞进代码块区间里不画——波形和光路画了，受力和电路没画）。
+function fenceOpenLine(bare) {
+  const m = /^ *(`{3,}|~{3,})(.*)$/.exec(bare);
+  return m ? { marker: m[1], lang: m[2] } : null;
+}
+function isDiagramOpener(bare) {
+  const f = fenceOpenLine(bare);
+  return !!f && /^physics-diagram(?:\s|$)/.test(f.lang);
+}
+function isJsonOpener(bare) {
+  const f = fenceOpenLine(bare);
+  return !!f && /^json$/i.test(f.lang.trim());
+}
+// 围栏里干净的开标记行：模型把开围栏重复写了两遍（消息 272 每张图都是
+// ```physics-diagram 连写两次），解析 JSON 前去掉。只去语言名干净的
+// （```physics-diagram / ```json），带参数的错误开头（```physics-diagram
+// extra）不去，仍按坏块隐藏。
+function isCleanDiagramOpener(bare) {
+  return /^ *(`{3,}|~{3,})physics-diagram *$/.test(bare);
+}
+function isCleanJsonOpener(bare) {
+  return /^ *(`{3,}|~{3,})json *$/i.test(bare);
+}
+function stripRedundantOpeners(content) {
+  return content.split('\n').filter((line) => !isCleanDiagramOpener(line) && !isCleanJsonOpener(line)).join('\n');
+}
+// 独占一行的缩进裸围栏：模型重复写的闭围栏（消息 272 每张图后面都多一个
+// 五空格缩进的 ```）。只认带缩进的，顶格的 ``` 是正常围栏，走正常流程。
+function isStrayFenceLine(bare) {
+  return /^ +(`{3,}|~{3,}) *$/.test(bare);
+}
+// 围栏闭合后，吃掉紧跟的空白行 + 缩进裸围栏行；只有吃到至少一个围栏行才
+// 返回新的 textStart，否则原样返回（空白行保留）。
+function swallowTrailingStrayFences(lines, startIndex, startPos) {
+  let pos = startPos;
+  let end = startPos;
+  let sawFence = false;
+  for (let i = startIndex; i < lines.length; i++) {
+    const b = lines[i].replace(/\r?\n$/, '');
+    if (b.trim() === '') { pos += lines[i].length; continue; }
+    if (isStrayFenceLine(b)) { sawFence = true; pos += lines[i].length; end = pos; continue; }
+    break;
+  }
+  return sawFence ? end : startPos;
+}
+
 // 只认独占一行的围栏；普通代码块里的示例保持原样。未闭合图示永不进入富文本渲染。
 // ```json 围栏里装着合法图示 JSON（单个对象或数组）时也渲染成图，存档时归一化
 // 成 physics-diagram 围栏。正文里裸写的图示 JSON 同样渲染，多个并列对象/数组都拆。
+// 开围栏缩进不限、重复写的开围栏和闭围栏都容错（消息 272 的双开围栏 + 缩进）。
 export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
   const parts = [];
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
@@ -193,17 +243,29 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
       diagramCount++;
     }
   }
-  for (const line of lines) {
+  // 闭围栏：独占一行的裸围栏（缩进不限），标记字符相同、长度不短于开标记。
+  function isCloseFor(bare, marker) {
+    const f = fenceOpenLine(bare);
+    return !!f && !f.lang.trim() && f.marker[0] === marker[0] && f.marker.length >= marker.length;
+  }
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
     const bare = line.replace(/\r?\n$/, '');
     const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(bare);
+    const fenceAny = fenceOpenLine(bare);
     if (diagramFence) {
-      if (fence && fence[1][0] === diagramFence[0] && fence[1].length >= diagramFence.length && !fence[2].trim()) {
-        const { diagrams: found, isArray } = parsePhysicsDiagrams(text.slice(jsonStart, position));
+      if (isCloseFor(bare, diagramFence)) {
+        const rawContent = text.slice(jsonStart, position);
+        const content = stripRedundantOpeners(rawContent);
+        const { diagrams: found, isArray } = parsePhysicsDiagrams(content);
         if (found.length > 0) {
           if (!isArray && found.length === 1) {
-            // 单个对象：原样保留（历史行为不变）。
+            // 单个对象：原样保留（历史行为不变）；去掉了重复开围栏的才归一化。
             if (diagramCount < MAX_DIAGRAMS) {
-              parts.push({ kind: 'diagram', diagram: found[0], raw: text.slice(diagramStart, position + line.length) });
+              const raw = content === rawContent
+                ? text.slice(diagramStart, position + line.length)
+                : '```physics-diagram\n' + JSON.stringify(found[0]) + '\n```' + (line.endsWith('\n') ? '\n' : '');
+              parts.push({ kind: 'diagram', diagram: found[0], raw });
               diagramCount++;
             }
           } else {
@@ -211,35 +273,35 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
           }
         }
         diagramFence = null;
-        textStart = position + line.length;
+        textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
       }
     } else if (codeFence) {
-      if (fence && fence[1][0] === codeFence.marker[0] && fence[1].length >= codeFence.marker.length && !fence[2].trim()) {
+      if (isCloseFor(bare, codeFence.marker)) {
         fenceSpans.push({ start: codeFence.start, end: position + line.length });
-        const content = text.slice(codeFence.contentStart, position);
+        const content = stripRedundantOpeners(text.slice(codeFence.contentStart, position));
         if (/^json$/i.test(codeFence.lang)) {
           const { diagrams: found, attempted } = parsePhysicsDiagrams(content);
           const closingNewline = line.endsWith('\n') ? '\n' : '';
           if (found.length > 0) {
             pushText(codeFence.start);
             pushDiagrams(found, closingNewline);
-            textStart = position + line.length;
+            textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
           } else if (attempted) {
             // 合法图示但超 8 幅、或像图示却校验不过：隐藏，不显示 JSON 原文。
             pushText(codeFence.start);
-            textStart = position + line.length;
+            textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
           }
           // 其他 JSON：保持原样当正文。
         }
         codeFence = null;
       }
-    } else if (fence && /^physics-diagram(?:\s|$)/.test(fence[2])) {
+    } else if (isDiagramOpener(bare)) {
       pushText(position);
       diagramStart = position;
       jsonStart = position + line.length;
-      diagramFence = fence[1];
+      diagramFence = fenceAny.marker;
       // 错误的开头（例如语言名后附带参数）同样隐藏，不能被当成有效 JSON 图示。
-      if (fence[2].trim() !== 'physics-diagram') jsonStart = position;
+      if (fenceAny.lang.trim() !== 'physics-diagram') jsonStart = position;
     } else if (streaming && position + line.length === text.length && !line.endsWith('\n')
       && /^ {0,3}`{1,3}(?:physics-diagram)?$/.test(bare)
       && '```physics-diagram'.startsWith(bare.trimStart())) {
@@ -251,6 +313,8 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
       pushText(position);
       earlyReturn = true;
       break;
+    } else if (isJsonOpener(bare)) {
+      codeFence = { marker: fenceAny.marker, lang: 'json', start: position, contentStart: position + line.length };
     } else if (fence) {
       codeFence = { marker: fence[1], lang: fence[2].trim(), start: position, contentStart: position + line.length };
     }

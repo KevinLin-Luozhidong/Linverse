@@ -249,6 +249,70 @@ describe('数组与裸写 JSON（2026-12-07 22:57 用户手机实测：四张图
   });
 });
 
+describe('双开围栏与缩进围栏（2026-12-07 23:16 用户手机实测：消息 272，四张图都写了两遍开围栏还缩进，只画出两张）', () => {
+  // 用户原样结构：每张图都是 5 空格缩进的 ```physics-diagram 连写两次，JSON 后
+  // 是顶格 ``` 闭围栏、空行、再一个 5 空格缩进的 ```。旧解析只认 0—3 空格，
+  // 开围栏没认出来，顶格 ``` 反而配成普通代码块，把下一张图的 JSON 吞掉。
+  const userFour = [
+    { version: 1, type: 'wave', title: '简谐波波形', amplitude: 2, wavelength: 80, displacementUnit: 'cm', positionUnit: 'cm', direction: 'right', phase: 0 },
+    { version: 1, type: 'force', title: '斜面物体受力', inclineAngle: 30, friction: 'none', gravity: 20, normal: null, frictionMagnitude: null },
+    { version: 1, type: 'ray', title: '平面镜反射光路', scenario: 'plane-mirror', incidenceAngle: 30 },
+    { version: 1, type: 'circuit', title: '串联电路', layout: 'series', resistors: [{ label: '电阻一', resistance: 2 }, { label: '电阻二', resistance: 4 }], voltage: 6, switchClosed: true, ammeter: false },
+  ];
+  function indentedDoubleBlock(value) {
+    return '     ```physics-diagram\n     ```physics-diagram\n' + JSON.stringify(value) + '\n```\n\n     ```\n';
+  }
+  it('用户实测原样结构：四张图全画出，正文不漏围栏标记、不漏 JSON', () => {
+    const text = '1. **波形图**\n   - 图像如下：\n' + indentedDoubleBlock(userFour[0])
+      + '2. **受力图**\n   - 图像如下：\n' + indentedDoubleBlock(userFour[1])
+      + '3. **光路图**\n   - 光路图如下：\n' + indentedDoubleBlock(userFour[2])
+      + '4. **电路图**\n   - 电路图如下：\n' + indentedDoubleBlock(userFour[3])
+      + '\n请根据以上图像进行验证和调整。';
+    const parts = splitPhysicsDiagrams(text);
+    assert.equal(diagrams(parts).length, 4);
+    assert.deepEqual(diagrams(parts).map((part) => part.diagram.type), ['wave', 'force', 'ray', 'circuit']);
+    assert.deepEqual(diagrams(parts).map((part) => part.diagram), userFour);
+    const only = textOnly(parts);
+    assert.equal(only.includes('```'), false);
+    assert.equal(only.includes('"version"'), false);
+    assert.equal(only, '1. **波形图**\n   - 图像如下：\n2. **受力图**\n   - 图像如下：\n3. **光路图**\n   - 光路图如下：\n4. **电路图**\n   - 电路图如下：\n\n请根据以上图像进行验证和调整。');
+    const expected = '1. **波形图**\n   - 图像如下：\n' + block(userFour[0])
+      + '2. **受力图**\n   - 图像如下：\n' + block(userFour[1])
+      + '3. **光路图**\n   - 光路图如下：\n' + block(userFour[2])
+      + '4. **电路图**\n   - 电路图如下：\n' + block(userFour[3])
+      + '\n请根据以上图像进行验证和调整。';
+    assert.equal(sanitizePhysicsDiagrams(text), expected);
+    assert.equal(diagrams(splitPhysicsDiagrams(sanitizePhysicsDiagrams(text))).length, 4);
+  });
+  it('顶格双开围栏也画；存档归一化成单个围栏', () => {
+    const text = '电路图如下：\n```physics-diagram\n```physics-diagram\n' + JSON.stringify(userFour[3]) + '\n```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 1);
+    assert.equal(textOnly(splitPhysicsDiagrams(text)), '电路图如下：\n');
+    assert.equal(sanitizePhysicsDiagrams(text), '电路图如下：\n' + block(userFour[3]));
+  });
+  it('缩进开围栏、缩进闭围栏都认；json 围栏双开和缩进开围栏也一样', () => {
+    const indented = '  ```physics-diagram\n' + JSON.stringify(userFour[0]) + '\n  ```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(indented)).length, 1);
+    assert.equal(textOnly(splitPhysicsDiagrams(indented)), '');
+    const jsonDouble = '```json\n```json\n' + JSON.stringify(userFour[3]) + '\n```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(jsonDouble)).length, 1);
+    assert.equal(textOnly(splitPhysicsDiagrams(jsonDouble)), '');
+    const jsonIndented = '     ```json\n' + JSON.stringify(userFour[3]) + '\n```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(jsonIndented)).length, 1);
+    assert.equal(textOnly(splitPhysicsDiagrams(jsonIndented)), '');
+  });
+  it('带参数的错误开头仍隐藏，不被去重逻辑洗成有效图示', () => {
+    const text = '之前\n```physics-diagram extra\n' + JSON.stringify(userFour[0]) + '\n```\n之后';
+    assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 0);
+    assert.equal(textOnly(splitPhysicsDiagrams(text)), '之前\n之后');
+    assert.equal(sanitizePhysicsDiagrams(text), '之前\n之后');
+  });
+  it('提示词要求开围栏只写一次', () => {
+    assert.match(PHYSICS_DIAGRAM_PROMPT, /开围栏只写一次/);
+    assert.equal(PHYSICS_DIAGRAM_PROMPT.match(/^\{.*\}$/gm).length, 4);
+  });
+});
+
 describe('所有问答线路的图示提示词与最终答案校验', () => {
   const routes = [
     { name: 'DeepSeek', model: 'deepseek' },
