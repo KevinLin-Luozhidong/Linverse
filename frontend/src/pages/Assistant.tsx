@@ -930,7 +930,11 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                       setMenuOpen(false)
                     }}>
                     {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
-                    <span style={{ marginLeft: 'auto', opacity: 0.55, fontSize: 12 }}>{m.label}</span>
+                    <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {/* 内置 Key 的选项打角标：没填 Key 也能直接用，一眼认出来 */}
+                      {builtinLoaded && builtinAvailable && m.v === builtinProvider && <span className="builtin-tag">内置</span>}
+                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.label}</span>
+                    </span>
                   </button>
                 ))}
                 <div style={{ height: 1, background: 'var(--bd)', margin: '6px 8px' }} />

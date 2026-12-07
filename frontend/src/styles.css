@@ -359,6 +359,13 @@ body {
 }
 .status-cap.demo { background: rgba(245, 158, 11, 0.16); color: var(--orange); }
 .status-cap.live { background: var(--blue-soft); color: var(--blue-deep); }
+/* 内置 Key 角标（模型菜单 / 设置供应商）：标出走站主内置 Key 的选项，不用自己填 Key */
+.builtin-tag {
+  font-size: calc(11px * var(--fss)); font-weight: 700;
+  padding: 2px 7px; border-radius: 10px;
+  background: var(--blue-soft); color: var(--blue-deep);
+  white-space: nowrap; flex-shrink: 0;
+}
 
 /* 左侧抽屉：默认完全收起不可见，进页不闪 */
 .drawer-mask {
