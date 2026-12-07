@@ -3,7 +3,7 @@
 // 全部纯函数，不出网、不连数据库。
 const { test, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildRetrievalQuery, needsRetrievalContext, filterByDistance, isOffTopic, CHUNK_DISTANCE_THRESHOLD } = require('../src/routes/kb');
+const { buildRetrievalQuery, needsRetrievalContext, filterByDistance, isOffTopic, isSmallTalk, CHUNK_DISTANCE_THRESHOLD } = require('../src/routes/kb');
 const { _test: aiTest } = require('../src/routes/ai');
 const { buildFinalQuestion } = aiTest;
 const { _test: provTest } = require('../src/ai/providers');
@@ -140,5 +140,30 @@ describe('isOffTopic：P1 门槛第二道关', () => {
   });
   it('向量成功但原始结果为空 → 不是题外', () => {
     assert.equal(isOffTopic(vec, [], [], null), false);
+  });
+});
+
+// isSmallTalk：纯寒暄跳过检索（2026-12-07 实测）
+// “你好” top1 距离 0.564、“谢谢”0.543、“再见”0.560，全在 0.65 门槛内，
+// isOffTopic 拦不住，打招呼也附了 4 条无关来源。整句寒暄直接跳过检索。
+describe('isSmallTalk：纯寒暄跳过课本检索', () => {
+  it('打招呼/感谢/告别/应答整句 → 是寒暄', () => {
+    for (const q of ['你好', '您好', '你好呀', '嗨', 'hello', 'hi', '早上好', '晚安',
+      '谢谢', '谢谢你', '多谢', '再见', '拜拜', '好的', '嗯', '哦', '收到', '知道了',
+      '没问题', '在吗', '你是谁', '你真厉害', '哈哈', '你好！', '谢谢。', '再见~', '你好😊']) {
+      assert.equal(isSmallTalk(q), true, q);
+    }
+  });
+  it('带了实质内容 → 不是寒暄，照常检索', () => {
+    for (const q of ['你好，我想问集合的定义', '谢谢，请讲讲函数的单调性', '集合是什么',
+      '什么是函数的单调性', '那它的表示方法有哪些', '请讲讲这张图里的题目',
+      '你好吗，最近学的怎么样', '在吗，我有个物理题不会']) {
+      assert.equal(isSmallTalk(q), false, q);
+    }
+  });
+  it('空/空白 → 不是寒暄（走正常空问题校验）', () => {
+    assert.equal(isSmallTalk(''), false);
+    assert.equal(isSmallTalk('   '), false);
+    assert.equal(isSmallTalk(null), false);
   });
 });

@@ -6,6 +6,7 @@ const dao = require('../db/dao');
 const { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators } = require('../ai/providers');
 const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
+const { isSmallTalk } = require('./kb');
 
 // 客户端 IP：Vercel 把真实 IP 放在 x-forwarded-for 第一位（额度频率限制按它分桶）
 function clientIp(req) {
@@ -209,7 +210,11 @@ router.post('/ask', ah(async (req, res) => {
   // 还会把模型带跑偏（实测：模型跟着教材说"教材里没有新闻"，把搜到的新闻晾一边）。
   // 这种组合直接跳过课本检索，只走联网搜索；搜不到或没开搜索时照常查课本。
   // 注意：必须声明在流式分支外面，下面的 if (doKb) 在块外，块里声明读不到。
-  const doKb = useKb && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
+  // 纯寒暄不查课本（2026-12-07 实测）：“你好”这种短文本的向量离教材块
+  // 只有 0.54–0.65，全在 0.65 门槛内，isOffTopic 拦不住，打招呼也附了
+  // 4 条无关来源。整句寒暄直接跳过检索，普通问答照常；带图的不跳过
+  // （图片本身是题目，检索 query 靠 OCR 文字）。
+  const doKb = useKb && !(isSmallTalk(question.trim()) && !imageUrl) && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
   // 流式先开 SSE 通道：状态事件立刻发出去，RAG 检索那 1-3 秒界面也不黑屏
   const isStream = !!req.body.stream;
   let sendEvent = null;

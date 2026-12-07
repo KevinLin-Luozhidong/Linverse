@@ -80,6 +80,24 @@ function buildRetrievalQuery(question, historyMsgs) {
   if (!users.length) return q;
   return [...users.slice(-2), q].join(' ');
 }
+// 纯寒暄/闲聊判定（纯函数，可离线测）：整条消息只有打招呼、感谢、告别、
+// 应答、问候身份这类话时，ai.js 直接跳过课本检索。
+// 根因（2026-12-07 实测）：“你好”这种 2–4 字短文本的向量落在向量空间
+// 中央，离最近的教材块只有 0.54–0.65，全在 0.65 门槛内，isOffTopic
+// 拦不住（它只在全部向量行都被滤掉时才生效），于是打招呼也附了 4 条
+// 无关来源。真题 top1 在 0.40–0.52，但和寒暄的 0.54 只差一点，收紧
+// 门槛会弄坏真题（生物图片题的相关块在 0.607–0.632），所以用确定性
+// 的整句匹配，不动距离逻辑。
+// 只认整句：带了实质内容的不算（“你好，我想问集合的定义”照常检索）；
+// 带图的不算（图片本身是题目，见 ai.js 的 imageUrl 守卫）。
+const SMALL_TALK_TRIM_RE = /^[\s!！?？.。,.，、~～；;：:·…—\-\u{1F300}-\u{1F5FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]+|[\s!！?？.。,.，、~～；;：:·…—\-\u{1F300}-\u{1F5FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]+$/gu;
+const SMALL_TALK_CORE_RE = /^(你好呀|您好呀|你好|您好|嗨呀|嗨|hello|hey|hi|早上好|中午好|下午好|晚上好|早安|晚安|午安|早|谢谢你|谢谢|多谢|感谢你|感谢|再见|拜拜|拜|回见|明天见|好的|好|嗯|哦|收到|知道了|明白了|没事|没问题|可以|行|okay|ok|在吗|在么|在不在|你是谁|你叫什么名字|你叫什么|你是ai吗|你是机器人吗|你是真人吗|你真厉害|你好厉害|你真棒|太棒了|厉害|哈哈哈|哈哈|呵呵|嘿嘿|我饿了|我累了|我困了|我渴了|我冷了|我热了|辛苦了|加油)$/i;
+function isSmallTalk(text) {
+  const t = (text || '').trim();
+  if (!t) return false;
+  const core = t.replace(SMALL_TALK_TRIM_RE, '');
+  return SMALL_TALK_CORE_RE.test(core);
+}
 const FAQ_DISTANCE_THRESHOLD = parseFloat(process.env.FAQ_THRESHOLD) || 0.3;
 // P1 相关性门槛（2026-11-28 标定，2026-12-05 由 0.6 放宽到 0.65）：向量检索的块按余弦距离过滤，距离超过此值视为不相关、不进 RRF。
 // 标定数据（21 个问题 × top9，见 /tmp/kb_calib_results.json）：课内问题 top1 距离 0.32–0.52、
@@ -273,4 +291,5 @@ module.exports.buildRetrievalQuery = buildRetrievalQuery;
 module.exports.needsRetrievalContext = needsRetrievalContext;
 module.exports.filterByDistance = filterByDistance;
 module.exports.isOffTopic = isOffTopic;
+module.exports.isSmallTalk = isSmallTalk;
 module.exports.CHUNK_DISTANCE_THRESHOLD = CHUNK_DISTANCE_THRESHOLD;

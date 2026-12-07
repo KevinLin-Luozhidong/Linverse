@@ -10,6 +10,8 @@ const assert = require('node:assert/strict');
 const realProviders = require('../src/ai/providers.js');
 
 // 桩掉 dao / providers / kb：路由 require 时拿到的是这些桩
+// isSmallTalk 用真实函数（纯函数）：doKb 的寒暄判断必须走真实现
+const realKb = require('../src/routes/kb.js');
 function stubModule(resolvedPath, exportsObj) {
   require.cache[resolvedPath] = {
     id: resolvedPath, filename: resolvedPath, loaded: true, exports: exportsObj,
@@ -31,6 +33,7 @@ stubModule(require.resolve('../src/ai/providers.js'), {
 stubModule(require.resolve('../src/routes/kb.js'), {
   searchKbContext: async () => ({ context: '教材块', refs: [], faq: null }),
   buildRetrievalQuery: (q) => q,
+  isSmallTalk: realKb.isSmallTalk,
 });
 
 const router = require('../src/routes/ai.js');
@@ -67,6 +70,38 @@ describe('/ask 路由 doKb 作用域回归', () => {
   it('普通问题＋查课本（doKb=true）不抛错、正常返回答案', async () => {
     const handle = findAskHandler();
     const req = { body: { profileId: '3', question: '集合的定义是什么', useKb: true, historyMsgs: [] } };
+    const res = mockRes();
+    let err = null;
+    await handle(req, res, (e) => { err = e; });
+    assert.equal(err, null, err && err.message);
+    assert.ok(res.jsonBody && typeof res.jsonBody.answer === 'string');
+    assert.equal(res.jsonBody.kbUsed, true);
+  });
+
+  it('纯寒暄“你好”不查课本（kbUsed=false）、正常返回答案', async () => {
+    // 2026-12-07 实测：“你好”附了 4 条无关教材来源。整句寒暄应跳过检索。
+    const handle = findAskHandler();
+    const kbStub = require.cache[require.resolve('../src/routes/kb.js')].exports;
+    let searched = false;
+    const origSearch = kbStub.searchKbContext;
+    kbStub.searchKbContext = async (...a) => { searched = true; return origSearch(...a); };
+    try {
+      const req = { body: { profileId: '3', question: '你好', useKb: true, historyMsgs: [] } };
+      const res = mockRes();
+      let err = null;
+      await handle(req, res, (e) => { err = e; });
+      assert.equal(err, null, err && err.message);
+      assert.ok(res.jsonBody && typeof res.jsonBody.answer === 'string');
+      assert.equal(res.jsonBody.kbUsed, false);
+      assert.equal(searched, false, '寒暄不应调检索');
+    } finally {
+      kbStub.searchKbContext = origSearch;
+    }
+  });
+
+  it('带图时“你好”不跳过检索（图片本身是题目）', async () => {
+    const handle = findAskHandler();
+    const req = { body: { profileId: '3', question: '你好', imageUrl: 'https://example.com/pic.jpg', useKb: true, historyMsgs: [] } };
     const res = mockRes();
     let err = null;
     await handle(req, res, (e) => { err = e; });
