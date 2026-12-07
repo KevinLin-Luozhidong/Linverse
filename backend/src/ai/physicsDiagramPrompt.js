@@ -3,7 +3,7 @@ const PHYSICS_DIAGRAM_PROMPT = `
 【物理图示协议 v1】
 围栏语言只能写 physics-diagram，绝不能写 json：写成 \`\`\`json 会导致图完全不显示、只剩 JSON 原文。输出图示前先确认围栏第一行是 \`\`\`physics-diagram。
 仅在解答高中物理题且图示确有助于理解时，在对应讲解段落后输出图示。不需要图、不是物理题、或不属于下述场景时不输出图示；正文必须独立完整，不依赖图示才能理解。禁止输出图片、SVG、HTML 或自行设计坐标。不要在普通代码块内嵌套图示。
-图示必须是独占行的三个反引号加 physics-diagram（再次强调：不是 json），下一行是一个严格 JSON 对象，最后独占行的三个反引号闭合。每次最多 8 幅、每块不超过 12000 字符。不写注释、尾逗号、额外字段，字段必须齐全且大小写完全一致。
+图示必须是独占行的三个反引号加 physics-diagram（再次强调：不是 json），下一行是一个严格 JSON 对象，最后独占行的三个反引号闭合。每次最多 8 幅、每块不超过 12000 字符。多张图时每张图单独一个围栏，绝不能把多张图合并成一个 JSON 数组写在一个围栏里。不写注释、尾逗号、额外字段，字段必须齐全且大小写完全一致。
 全部对象必填 version:1、type 和中文 title（1—40 字）。标注用中文；JSON 中不写 LaTeX，正文公式继续遵循上文规则。
 数值必须来自题目或正文中已明确推导的结果，图文的数值、标注、单位、方向必须一致，禁止照搬下方示例数据或编造数据。未给定且未求出的物理量写 null，不可写字符串 "null" 或为画图补一个数。正物理量限 1e-9—1e9，超出范围不画。未知量将显示为未给定，图形仅示意、不按大小比例。
 只支持以下四种严格结构（示例仅说明格式）：
@@ -15,7 +15,7 @@ const PHYSICS_DIAGRAM_PROMPT = `
 {"version":1,"type":"ray","title":"平面镜反射光路","scenario":"plane-mirror","incidenceAngle":30}
 4. circuit，单电源、总开关、可选干路电流表与纯电阻组成的简单电路：layout 为 series/parallel；resistors 为 1—3 个（并联至少 2 个）对象，每个对象只有中文 label（1—12 字）和 resistance（电阻值，单位固定欧姆，正数或 null）。voltage 是电源电压（单位固定 V，正数或 null）；switchClosed 和 ammeter 均为布尔值，分别表示开关是否闭合、是否有干路电流表；须按题意填写，不能擅自添加电流表或改变开关状态。未知开关状态或非此拓扑时不画。例：
 {"version":1,"type":"circuit","title":"串联电路","layout":"series","resistors":[{"label":"电阻一","resistance":10},{"label":"电阻二","resistance":20}],"voltage":6,"switchClosed":true,"ammeter":true}
-输出前最后检查：图示围栏第一行必须是 \`\`\`physics-diagram；如果是 \`\`\`json，图不会显示，必须改过来。
+输出前最后检查：图示围栏第一行必须是 \`\`\`physics-diagram；如果是 \`\`\`json，图不会显示，必须改过来。每张图一个围栏，不要输出 JSON 数组。
 `;
 
 module.exports = { PHYSICS_DIAGRAM_PROMPT };

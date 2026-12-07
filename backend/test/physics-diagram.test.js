@@ -173,6 +173,82 @@ describe('json 围栏兜底（2026-12-07 用户手机实测：glm-4v-flash 写 `
   });
 });
 
+describe('数组与裸写 JSON（2026-12-07 22:57 用户手机实测：四张图写成一个 ```json 数组，只显示原文）', () => {
+  // 用户原样回答（消息 264）：一个 ```json 围栏里是 4 张图的 JSON 数组。
+  const userFour = [
+    { version: 1, type: 'wave', title: '简谐横波波形', amplitude: 2, wavelength: 80, displacementUnit: 'cm', positionUnit: 'cm', direction: 'right', phase: null },
+    { version: 1, type: 'force', title: '斜面物体受力', inclineAngle: 30, friction: 'none', gravity: 20, normal: null, frictionMagnitude: null },
+    { version: 1, type: 'ray', title: '平面镜反射光路', scenario: 'plane-mirror', incidenceAngle: 30 },
+    { version: 1, type: 'circuit', title: '串联电路', layout: 'series', resistors: [{ label: '电阻一', resistance: 2 }, { label: '电阻二', resistance: 4 }], voltage: 6, switchClosed: true, ammeter: false },
+  ];
+  const userAnswer264 = '```json\n' + JSON.stringify(userFour, null, 4) + '\n```\n';
+  it('用户实测原样：json 数组围栏拆成四张图，不显示 JSON 原文', () => {
+    const parts = splitPhysicsDiagrams(userAnswer264);
+    assert.equal(diagrams(parts).length, 4);
+    assert.deepEqual(diagrams(parts).map((part) => part.diagram.type), ['wave', 'force', 'ray', 'circuit']);
+    assert.deepEqual(diagrams(parts).map((part) => part.diagram), userFour);
+    assert.equal(textOnly(parts), '');
+    assert.equal(sanitizePhysicsDiagrams(userAnswer264), userFour.map((value) => '```physics-diagram\n' + JSON.stringify(value) + '\n```\n').join(''));
+    // 存档归一化后重放仍是四张图。
+    assert.equal(diagrams(splitPhysicsDiagrams(sanitizePhysicsDiagrams(userAnswer264))).length, 4);
+  });
+  it('数组里坏元素隐藏、好元素照常画；没有图示对象的数组保持原样', () => {
+    const mixed = '之前\n```json\n' + JSON.stringify([userFour[0], { ...userFour[1], inclineAngle: 61 }, userFour[3]]) + '\n```\n之后';
+    assert.equal(diagrams(splitPhysicsDiagrams(mixed)).length, 2);
+    assert.equal(textOnly(splitPhysicsDiagrams(mixed)), '之前\n之后');
+    const plain = '```json\n' + JSON.stringify([{ value: 1 }, { value: 2 }]) + '\n```\n';
+    assert.equal(textOnly(splitPhysicsDiagrams(plain)), plain);
+    assert.equal(sanitizePhysicsDiagrams(plain), plain);
+  });
+  it('physics-diagram 围栏里写数组同样拆；紧凑数组也一样', () => {
+    const text = '```physics-diagram\n' + JSON.stringify([userFour[1], userFour[2]]) + '\n```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 2);
+    assert.equal(diagrams(splitPhysicsDiagrams('```json\n' + JSON.stringify(userFour) + '\n```\n')).length, 4);
+  });
+  it('正文里裸写单个图示 JSON 也画；裸写数组也拆', () => {
+    const single = '受力分析如下：\n' + JSON.stringify(userFour[1]) + '\n如图所示。';
+    const parts = splitPhysicsDiagrams(single);
+    assert.equal(diagrams(parts).length, 1);
+    assert.deepEqual(diagrams(parts)[0].diagram, userFour[1]);
+    assert.equal(textOnly(parts), '受力分析如下：\n如图所示。');
+    assert.equal(sanitizePhysicsDiagrams(single), '受力分析如下：\n```physics-diagram\n' + JSON.stringify(userFour[1]) + '\n```\n如图所示。');
+    const array = '四张图：\n' + JSON.stringify([userFour[0], userFour[2]]) + '\n完。';
+    assert.equal(diagrams(splitPhysicsDiagrams(array)).length, 2);
+    assert.equal(textOnly(splitPhysicsDiagrams(array)), '四张图：\n完。');
+  });
+  it('裸写但校验不过的图示隐藏；裸写的非图示 JSON 保持原样', () => {
+    const bad = '之前\n' + JSON.stringify({ ...userFour[1], inclineAngle: 61 }) + '\n之后';
+    assert.equal(textOnly(splitPhysicsDiagrams(bad)), '之前\n之后');
+    assert.equal(sanitizePhysicsDiagrams(bad), '之前\n之后');
+    const plain = '数据：{"value":1} 结束';
+    assert.equal(textOnly(splitPhysicsDiagrams(plain)), plain);
+    assert.equal(sanitizePhysicsDiagrams(plain), plain);
+  });
+  it('裸 JSON 在普通代码块里不画；多图也要遵守 8 幅上限', () => {
+    const inCode = '```js\nconst d = ' + JSON.stringify(userFour[1]) + ';\n```\n';
+    assert.equal(diagrams(splitPhysicsDiagrams(inCode)).length, 0);
+    assert.equal(textOnly(splitPhysicsDiagrams(inCode)), inCode);
+    const many = '```json\n' + JSON.stringify(Array(10).fill(userFour[0])) + '\n```\n结束';
+    assert.equal(diagrams(splitPhysicsDiagrams(many)).length, 8);
+    assert.equal(textOnly(splitPhysicsDiagrams(many)), '结束');
+    const manyBare = Array(10).fill(JSON.stringify(userFour[0])).join('\n') + '\n结束';
+    assert.equal(diagrams(splitPhysicsDiagrams(manyBare)).length, 8);
+  });
+  it('流式：末尾未写完的裸 JSON 先隐藏，写完才画', () => {
+    const partial = '讲解：\n' + JSON.stringify(userFour[1]).slice(0, 60);
+    assert.equal(diagrams(splitPhysicsDiagrams(partial, { streaming: true })).length, 0);
+    assert.equal(textOnly(splitPhysicsDiagrams(partial, { streaming: true })), '讲解：\n');
+    const complete = '讲解：\n' + JSON.stringify(userFour[1]) + '\n完。';
+    assert.equal(diagrams(splitPhysicsDiagrams(complete, { streaming: true })).length, 1);
+    assert.equal(textOnly(splitPhysicsDiagrams(complete, { streaming: true })), '讲解：\n完。');
+  });
+  it('提示词禁止 JSON 数组，多张图各用一个围栏', () => {
+    assert.match(PHYSICS_DIAGRAM_PROMPT, /不要输出 JSON 数组/);
+    assert.match(PHYSICS_DIAGRAM_PROMPT, /单独一个围栏/);
+    assert.equal(PHYSICS_DIAGRAM_PROMPT.match(/^\{.*\}$/gm).length, 4);
+  });
+});
+
 describe('所有问答线路的图示提示词与最终答案校验', () => {
   const routes = [
     { name: 'DeepSeek', model: 'deepseek' },
