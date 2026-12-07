@@ -856,13 +856,19 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // "自定义"那栏的名字：用户在设置里定的，没定过就按接口地址推断（现在是智谱）
   // 每次渲染都重读本地存的名字，设置页改完回来立刻生效
   const models = MODELS.map((m) => (m.v === 'custom' ? { ...m, label: getCustomName(customEndpoint) } : m))
-  // 顶栏模型胶囊：显示真正要用的模型名（用户在设置里选的；深度思考开时 OpenAI 显示 o3、Gemini 显示 gemini-2.5-flash）
-  // 没填过模型名时回落到供应商名字
-  const modelLabel = effectiveModelName(model, deepThink)
-    || (models.find((m) => m.v === model)?.label || 'DeepSeek')
   // 内置提醒：当前模型没填 Key 且站主配了内置时，聊天走内置，不用填 Key
   const builtinLabel = models.find((m) => m.v === builtinProvider)?.label || ''
   const onBuiltin = builtinLoaded && builtinAvailable && !!builtinLabel && !getAiKey(model)
+  // 模型菜单：内置是独立的一行（站主的 Key，不用自己填），和"自定义那栏填自己 Key 的智谱"是两回事，
+  // 只是刚好用了同一个模型（glm-4v-flash）——不能把「内置」角标贴在智谱行上（2026-12-07 用户纠正）。
+  // 内置没配好时不出现这行。
+  const menuModels = (builtinLoaded && builtinAvailable && builtinLabel)
+    ? [...models, { v: 'builtin', label: `内置${builtinLabel}` }]
+    : models
+  // 顶栏模型胶囊：显示真正要用的模型名（用户在设置里选的；深度思考开时 OpenAI 显示 o3、Gemini 显示 gemini-2.5-flash）
+  // 没填过模型名时回落到供应商名字
+  const modelLabel = effectiveModelName(model, deepThink)
+    || (menuModels.find((m) => m.v === model)?.label || 'DeepSeek')
   // 右上状态胶囊只在有事要提醒时出现：未填 Key（要去设置里填 Key）。
   // 按当前模型查：DeepSeek 没填 Key 就提醒，智谱填了就不提醒，各算各的。
   // 内置配好时没填 Key 也不提醒——聊天走内置，提醒在顶栏下面那行。
@@ -922,7 +928,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
               <div className="model-menu" style={{ zIndex: 50 }}>
                 {/* 菜单分两组：上面"模型"是"用谁回答"，下面"功能"是"回答时加什么"，各带小标题，不再混成一长串 */}
                 <div className="model-menu-label">模型</div>
-                {models.map((m) => (
+                {menuModels.map((m) => (
                   <button key={m.v} className={m.v === model ? 'on' : ''}
                     onClick={() => {
                       setModel(m.v)
@@ -931,9 +937,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                     }}>
                     {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
                     <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {/* 内置 Key 的选项打角标：没填 Key 也能直接用，一眼认出来 */}
-                      {builtinLoaded && builtinAvailable && m.v === builtinProvider && <span className="builtin-tag">内置</span>}
-                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.label}</span>
+                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.v === 'builtin' ? '不用填 Key' : m.label}</span>
                     </span>
                   </button>
                 ))}

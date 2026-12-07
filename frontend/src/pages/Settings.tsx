@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { I, Toast, useSwipeBack, useToast} from '../components'
 import {
   listProfiles, createProfile, renameProfile, removeProfileFromDevice,
-  getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, searchAvailability, type Profile as P,
+  getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
   siteStatus, siteSetPassword, siteReset,
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
@@ -121,14 +121,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   // AI 接口（演示已删，默认 DeepSeek）
   const [provider, setProvider] = useState('deepseek')
   const [providerLoaded, setProviderLoaded] = useState(false) // 设置读回来之前，菜单行先显示「加载中…」，别拿默认值 DeepSeek 闪一下
-  // 内置 Key 的供应商（站主配的，不用自己填 Key）：供应商分段上打「内置」角标
-  const [builtinProvider, setBuiltinProvider] = useState('')
-  const [builtinAvailable, setBuiltinAvailable] = useState(false)
-  useEffect(() => {
-    searchAvailability()
-      .then((s) => { setBuiltinAvailable(!!s.builtinAvailable); setBuiltinProvider(s.builtinProvider || '') })
-      .catch(() => {})
-  }, [])
   // 拉模型列表是异步的：回包时要核对供应商/账号还是不是点按钮那会儿的，变了就丢弃旧回包（GPT 审查 M3）
   const providerRef = useRef(provider)
   providerRef.current = provider
@@ -609,7 +601,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     setAiModel(getAiModel(p.v)) // 再换成新供应商的模型名（没存过就显示建议值）
     setModelList(null) // 换供应商：旧的模型列表作废
     if (p.v === 'custom') setCustomName(getCustomName(endpoint)) // 切进"自定义"：名字按接口地址推断（没改过名时）
-  }}>{p.label}{builtinAvailable && p.v === builtinProvider && <span className="builtin-tag" style={{ marginLeft: 4 }}>内置</span>}</button>
+  }}>{p.label}</button>
   ))}
   </div>
   </div>
