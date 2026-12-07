@@ -396,15 +396,37 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const [builtinAvailable, setBuiltinAvailable] = useState(false)
   const [builtinProvider, setBuiltinProvider] = useState('')
   const [builtinLoaded, setBuiltinLoaded] = useState(false)
+  // 内置是否可用：只问后端 /search/availability（只回布尔值，不回 Key）。
+  // 失败要重试，不能一次失败就认命：助手页挂载时账号凭证可能还没就绪——
+  // 本地记得账号 ID 但 token 丢了，App 要先走 claimProfile 重新认领，token 到位时
+  // profileId 不变、effect 不重跑；挂载那次 401 了，整场会话就再也看不到内置行
+  // （2026-12-07 云端浏览器实测：直接进聊天页、菜单只有 4 行、无内置行）。
+  // 所以失败后 3 秒、8 秒各补一次；成功（哪怕站主没配内置）不重试。
+  const refreshBuiltin = async (): Promise<boolean> => {
+    try {
+      const s = await searchAvailability()
+      setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported)
+      setBuiltinAvailable(!!s.builtinAvailable)
+      setBuiltinProvider(s.builtinProvider || '')
+      setBuiltinLoaded(true)
+      return true
+    } catch {
+      setBuiltinSearchAvailable(false)
+      setBuiltinAvailable(false)
+      setBuiltinLoaded(true)
+      return false
+    }
+  }
   useEffect(() => {
-    searchAvailability()
-      .then((s) => {
-        setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported)
-        setBuiltinAvailable(!!s.builtinAvailable)
-        setBuiltinProvider(s.builtinProvider || '')
+    let alive = true
+    const timers: number[] = []
+    const attempt = (n: number) => {
+      refreshBuiltin().then((ok) => {
+        if (!ok && alive && n < 2) timers.push(window.setTimeout(() => attempt(n + 1), n === 0 ? 3000 : 5000))
       })
-      .catch(() => { setBuiltinSearchAvailable(false); setBuiltinAvailable(false) })
-      .finally(() => setBuiltinLoaded(true))
+    }
+    attempt(0)
+    return () => { alive = false; timers.forEach((t) => window.clearTimeout(t)) }
   }, [profileId])
   const webSearchAvailable = (isZhipu && !!getAiKey('custom')) || builtinSearchAvailable
   // 搜索没用上时按原因说清楚：额度、Key 无效、没配 Key、搜太快、搜索正忙各有各的说法
@@ -865,6 +887,13 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const menuModels = (builtinLoaded && builtinAvailable && builtinLabel)
     ? [...models, { v: 'builtin', label: `内置${builtinLabel}` }]
     : models
+  // 点开模型菜单时内置行还没出来，当场再问一次后端——挂载那次可能赶在凭证就绪前
+  // 401 了，重试窗口也可能没覆盖到；菜单是用户实际看的地方，这里兜底最稳。
+  // 内置行已在就不重复问。
+  const toggleMenu = () => {
+    if (!menuOpen && !(builtinLoaded && builtinAvailable && builtinLabel)) refreshBuiltin()
+    setMenuOpen((v) => !v)
+  }
   // 顶栏模型胶囊：显示真正要用的模型名（用户在设置里选的；深度思考开时 OpenAI 显示 o3、Gemini 显示 gemini-2.5-flash）
   // 没填过模型名时回落到供应商名字
   const modelLabel = effectiveModelName(model, deepThink)
@@ -919,7 +948,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           <I n="menu" />
         </button>
         <div className="model-wrap" ref={menuWrapRef}>
-          <button className="model-pill" onClick={() => setMenuOpen((v) => !v)} aria-label="选择模型">
+          <button className="model-pill" onClick={toggleMenu} aria-label="选择模型">
             {modelLabel}<I n="chev" size={14} />
           </button>
           {menuOpen && (
