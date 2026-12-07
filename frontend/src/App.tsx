@@ -257,18 +257,23 @@ export default function App() {
   // 账号卡住屏：凭证丢了时不让用户进一个处处 401 的残缺 App，给三条恢复路。
   // 注意：重新认领需要访问密码已设好（后端认领接口的硬性要求）；访问密码还没设时，
   // 认领会明说“先设置访问密码”，等不及可直接新建账号或用账号密码登录。
+  // 本机记的账号在服务器上不存在（比如以前的测试号已被清理）时，认领永远成功不了：
+  // 后端报 404，前端藏起认领按钮，别让用户在一条死路上反复点“刷新后重试”。
+  const rememberedGone = /不存在|找不到当前账号/.test(accountError || '')
   if (accountError) return (
     <div className="app"><div className="gate">
       <div className="gate-title">账号验证出了问题</div>
       <div style={{ color: 'var(--ink2)', fontSize: 'calc(14px * var(--fss))', marginTop: 12, maxWidth: 320, lineHeight: 1.6 }}>
-        这台设备记得账号 ID {getPid() || '（未知）'}，但登录凭证丢了（比如浏览器数据被清理），
-        现在对话、词典、设置这些需要账号的功能都用不了。选一条路恢复：
+        {rememberedGone
+          ? <>这台设备记得账号 ID {getPid() || '（未知）'}，但这个账号在服务器上不存在（可能是以前的测试账号，已被清理）。重新认领没用，请新建一个账号，或用账号 ID + 密码登录你的已有账号。</>
+          : <>这台设备记得账号 ID {getPid() || '（未知）'}，但登录凭证丢了（比如浏览器数据被清理），
+        现在对话、词典、设置这些需要账号的功能都用不了。选一条路恢复：</>}
       </div>
       <div style={{ color: 'var(--red)', fontSize: 'calc(13px * var(--fss))', marginTop: 10, maxWidth: 320 }}>
         {accountError}
       </div>
       <div style={{ width: 'min(320px, 88vw)', marginTop: 20 }}>
-        {getPid() && (
+        {getPid() && !rememberedGone && (
           <button className="btn" style={{ width: '100%' }}
             onClick={retryClaim} disabled={accountBusy}>
             {accountBusy ? '认领中…' : '重新认领本账号'}

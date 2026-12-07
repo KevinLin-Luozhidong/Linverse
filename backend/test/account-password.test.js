@@ -16,7 +16,23 @@ const profiles = {};
 const config = new Map();
 const setPasswordCalls = [];
 const rotateCalls = [];
+const SITE_HASH = 'site-token-hash';
 stubModule(require.resolve('../src/db/dao.js'), {
+  getProfile: async (id) => {
+    const p = profiles[String(id)];
+    return p ? { id: Number(id), name: p.name, avatar_url: null } : null;
+  },
+  getProfileAuthHash: async (id) => {
+    const p = profiles[String(id)];
+    return p ? (p.auth_token_hash || null) : null;
+  },
+  // 按真实 SQL 语义：只有行存在且凭证未绑定时才成功，否则返回 null
+  claimProfile: async (id, tokenHash) => {
+    const p = profiles[String(id)];
+    if (!p || p.auth_token_hash) return null;
+    p.auth_token_hash = tokenHash;
+    return { id: Number(id), name: p.name, avatar_url: null };
+  },
   getProfilePassword: async (id) => profiles[String(id)] || null,
   setProfilePasswordHash: async (id, hash) => {
     setPasswordCalls.push({ id: String(id), hash });
@@ -53,6 +69,7 @@ function findHandler(router, path) {
 const loginHandler = findHandler(profilesRouter, '/login');
 const statusHandler = findHandler(profilesRouter, '/:id/password-status');
 const setPwHandler = findHandler(profilesRouter, '/:id/set-password');
+const claimHandler = findHandler(profilesRouter, '/:id/claim');
 const nextThrow = (err) => { throw err; };
 
 const CORRECT = 'correct-password';
@@ -61,8 +78,10 @@ function resetFixtures() {
   config.clear();
   setPasswordCalls.length = 0;
   rotateCalls.length = 0;
-  profiles['7'] = { id: 7, name: '测试号', password_hash: hashPw(CORRECT) };
-  profiles['8'] = { id: 8, name: '没设密码的号', password_hash: null };
+  profiles['7'] = { id: 7, name: '测试号', password_hash: hashPw(CORRECT), auth_token_hash: 'bound-hash' };
+  profiles['8'] = { id: 8, name: '没设密码的号', password_hash: null, auth_token_hash: null };
+  profiles['9'] = { id: 9, name: '没绑凭证的旧号', password_hash: null, auth_token_hash: null };
+  config.set('site_password_hash', SITE_HASH);
 }
 
 describe('账号密码', () => {
@@ -198,5 +217,96 @@ describe('账号密码', () => {
     assert.equal(ok.statusCode, 200);
     const failKey = [...config.keys()].find((k) => k.startsWith('profile_login_fail_'));
     assert.equal(config.get(failKey), '0');
+  });
+});
+
+describe('账号认领', () => {
+  const claimReq = (id, cookie = `linverse_site_token=${SITE_HASH}`) => ({
+    params: { id }, headers: { cookie }, body: {},
+  });
+
+  it('不存在的号报 404，不再是“迁移冲突”', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('3'), res, nextThrow);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.jsonBody.error, 'profile_not_found');
+    assert.match(res.jsonBody.message, /不存在/);
+  });
+
+  it('已绑定凭证的号报 409 已绑定', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('7'), res, nextThrow);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.jsonBody.error, 'profile_already_bound');
+    assert.match(res.jsonBody.message, /已绑定认证凭证/);
+  });
+
+  it('未绑定凭证的旧号认领成功，发新凭证；再认领就报已绑定', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('9'), res, nextThrow);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.jsonBody.id, 9);
+    assert.equal(res.jsonBody.authToken.length, 64);
+    const again = mockRes();
+    await claimHandler(claimReq('9'), again, nextThrow);
+    assert.equal(again.statusCode, 409);
+    assert.equal(again.jsonBody.error, 'profile_already_bound');
+  });
+
+  it('带前导 0 的号归一化后认领成功', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('09'), res, nextThrow);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.jsonBody.id, 9);
+  });
+
+  it('非数字号报 400', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('abc'), res, nextThrow);
+    assert.equal(res.statusCode, 400);
+  });
+
+  it('没过站点密码门报 401', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await claimHandler(claimReq('9', 'linverse_site_token=wrong'), res, nextThrow);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.jsonBody.error, 'need_site_password');
+  });
+
+  it('站点没设访问密码时报 403', async () => {
+    resetFixtures();
+    config.delete('site_password_hash');
+    const res = mockRes();
+    await claimHandler(claimReq('9'), res, nextThrow);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.jsonBody.error, 'legacy_claim_requires_site_password');
+  });
+
+  it('登录 ID 带前导 0 也能对上（归一化）', async () => {
+    resetFixtures();
+    const res = mockRes();
+    await loginHandler({ params: {}, headers: {}, body: { id: '07', password: CORRECT } }, res, nextThrow);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.jsonBody.id, 7);
+    assert.equal(rotateCalls[0].id, '7');
+  });
+
+  it('限流按归一化 ID 共享：07 错 5 次后 7 也锁', async () => {
+    resetFixtures();
+    for (let i = 0; i < 5; i++) {
+      const res = mockRes();
+      await loginHandler({ params: {}, headers: {}, body: { id: '07', password: 'wrong-password' } }, res, nextThrow);
+      assert.equal(res.statusCode, 401);
+    }
+    const res = mockRes();
+    await loginHandler({ params: {}, headers: {}, body: { id: '7', password: CORRECT } }, res, nextThrow);
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.jsonBody.error, 'login_locked');
   });
 });

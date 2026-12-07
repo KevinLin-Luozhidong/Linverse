@@ -103,6 +103,15 @@ async function listProfiles(profileId) {
   return r.rows;
 }
 
+// 按 ID 取账号（只返回公开字段）；没有返回 null。
+async function getProfile(id) {
+  const r = await query(
+    'SELECT id, name, avatar_url FROM profiles WHERE id = $1',
+    [id]
+  );
+  return r.rows[0] || null;
+}
+
 async function getProfileAuthHash(id) {
   const hit = cacheGet(profileAuthCache, String(id));
   if (hit.found) return hit.value;
@@ -760,7 +769,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, setAvatar,
+  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

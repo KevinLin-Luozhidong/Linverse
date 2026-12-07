@@ -29,6 +29,14 @@ async function clearLoginFails(ip, id) {
   await dao.setSiteConfig(`profile_login_lock_${ip}_${id}`, '0');
 }
 
+// 账号 ID 统一归一化：去掉首尾空格和前导 0（"01" 就是 1 号）；非纯数字返回 null。
+// 归一化后 "01" 和 "1" 走同一个限流桶、同一份缓存，不会各算各的。
+function normalizeProfileId(raw) {
+  const s = String(raw || '').trim();
+  if (!/^\d+$/.test(s)) return null;
+  return String(parseInt(s, 10));
+}
+
 // 定长比较防时序攻击
 function safeEqualSiteToken(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -67,14 +75,24 @@ router.post('/:id/claim', ah(async (req, res) => {
   if (!safeEqualSiteToken(readSiteToken(req), siteHash)) {
     return res.status(401).json({ error: 'need_site_password', message: '请先验证访问密码' });
   }
-  const id = req.params.id;
+  const id = normalizeProfileId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid_profile_id', message: '账号 ID 只能是数字' });
+  // 先确认账号存在：不存在的号（比如本机记的旧测试号已被清理）直接报 404，
+  // 不要走到 claimProfile 那步——那步对不存在的号也返回 null，会被误报成
+  // “迁移冲突，请刷新后重试”，用户刷新多少次都过不去。
+  const profile = await dao.getProfile(id);
+  if (!profile) {
+    return res.status(404).json({ error: 'profile_not_found', message: '该账号不存在，可能是已删除的旧账号；请用账号 ID + 密码登录已有账号，或新建一个账号' });
+  }
   const existingHash = await dao.getProfileAuthHash(id);
-  if (existingHash) return res.status(409).json({ error: '该账号已绑定认证凭证，不能重新认领' });
+  if (existingHash) return res.status(409).json({ error: 'profile_already_bound', message: '该账号已绑定认证凭证，不能重新认领' });
   const authToken = crypto.randomBytes(32).toString('hex');
   const authTokenHash = crypto.createHash('sha256').update(authToken).digest('hex');
-  const profile = await dao.claimProfile(id, authTokenHash);
-  if (!profile) return res.status(409).json({ error: '账号迁移冲突，请刷新后重试' });
-  res.json({ ...profile, authToken });
+  const claimed = await dao.claimProfile(id, authTokenHash);
+  // 走到这里账号一定存在、凭证一定未绑定；claimProfile 返回 null 只可能是
+  // 并发抢绑，报已绑定而不是“迁移冲突”。
+  if (!claimed) return res.status(409).json({ error: 'profile_already_bound', message: '该账号已绑定认证凭证，不能重新认领' });
+  res.json({ ...claimed, authToken });
 }));
 
 // 密码登录：换设备时用账号 ID + 密码登录，成功发新随机凭证（旧凭证随即失效）。
@@ -83,13 +101,17 @@ router.post('/:id/claim', ah(async (req, res) => {
 // 但必须先过进站密码门（app.js 里站点密码中间件在前，只放行账号凭证那一层）。
 const LOGIN_GENERIC = '账号 ID 或密码不正确';
 router.post('/login', ah(async (req, res) => {
-  const id = String(req.body.id || '').trim();
+  const id = normalizeProfileId(req.body.id);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   const ip = clientIp(req);
+  // 非数字 ID：和“账号不存在”一样报通用错，不透露信息；也不计入限流（没有可锁的账号）。
+  if (!id) {
+    return res.status(401).json({ error: 'login_failed', message: LOGIN_GENERIC });
+  }
   if (await loginLocked(ip, id)) {
     return res.status(429).json({ error: 'login_locked', message: '密码试错太多次，请 15 分钟后再试' });
   }
-  const row = id ? await dao.getProfilePassword(id) : null;
+  const row = await dao.getProfilePassword(id);
   if (!row || !row.password_hash || !verifyPw(password.trim(), row.password_hash)) {
     await recordLoginFail(ip, id);
     return res.status(401).json({ error: 'login_failed', message: LOGIN_GENERIC });
