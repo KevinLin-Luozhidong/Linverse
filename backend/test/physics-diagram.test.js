@@ -1,0 +1,177 @@
+// 物理图示协议回归：前后端共用校验器，供应商只用本地响应桩，不访问网络。
+const { before, describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { ask, askStream } = require('../src/ai/providers');
+const { PHYSICS_DIAGRAM_PROMPT } = require('../src/ai/physicsDiagramPrompt');
+
+let validatePhysicsDiagram, parsePhysicsDiagram, splitPhysicsDiagrams, sanitizePhysicsDiagrams;
+before(async () => {
+  ({ validatePhysicsDiagram, parsePhysicsDiagram, splitPhysicsDiagrams, sanitizePhysicsDiagrams } = await import('../../shared/physicsDiagram.mjs'));
+});
+
+const examples = [
+  { version: 1, type: 'wave', title: '简谐波', amplitude: 2, wavelength: 4, displacementUnit: 'cm', positionUnit: 'm', direction: 'right', phase: 0 },
+  { version: 1, type: 'force', title: '斜面受力', inclineAngle: 30, friction: 'up', gravity: 20, normal: null, frictionMagnitude: null },
+  { version: 1, type: 'ray', title: '平面镜反射', scenario: 'plane-mirror', incidenceAngle: 30 },
+  { version: 1, type: 'circuit', title: '串联电路', layout: 'series', resistors: [{ label: '电阻一', resistance: 10 }, { label: '电阻二', resistance: 20 }], voltage: 6, switchClosed: true, ammeter: true },
+];
+function block(value) { return '```physics-diagram\n' + JSON.stringify(value) + '\n```\n'; }
+function textOnly(parts) { return parts.filter((part) => part.kind === 'text').map((part) => part.text).join(''); }
+function diagrams(parts) { return parts.filter((part) => part.kind === 'diagram'); }
+
+describe('物理图示严格 schema', () => {
+  for (const example of examples) {
+    it(`${example.type}：典型场景可解析，原始数据不变`, () => {
+      assert.equal(validatePhysicsDiagram(example), true);
+      assert.deepEqual(parsePhysicsDiagram(JSON.stringify(example)), example);
+    });
+    it(`${example.type}：缺字段、多字段、错误版本均拒绝`, () => {
+      for (const key of Object.keys(example)) {
+        const missing = { ...example };
+        delete missing[key];
+        assert.equal(validatePhysicsDiagram(missing), false, key);
+      }
+      assert.equal(validatePhysicsDiagram({ ...example, svg: '<svg />' }), false);
+      assert.equal(validatePhysicsDiagram({ ...example, version: 2 }), false);
+    });
+  }
+  it('提示词中的四份示例都满足真正的校验器', () => {
+    const jsons = PHYSICS_DIAGRAM_PROMPT.match(/^\{.*\}$/gm);
+    assert.equal(jsons.length, 4);
+    for (const json of jsons) assert.ok(parsePhysicsDiagram(json), json);
+  });
+  it('未知数值可为 null，不强行补出题目没有的数据', () => {
+    assert.ok(validatePhysicsDiagram({ ...examples[0], amplitude: null, wavelength: null, phase: null }));
+    assert.ok(validatePhysicsDiagram({ ...examples[2], incidenceAngle: null }));
+    assert.ok(validatePhysicsDiagram({ ...examples[3], voltage: null, resistors: [{ label: '电阻', resistance: null }] }));
+  });
+  it('拒绝非对象、未知类型、非 JSON、过大载荷和脚本标记', () => {
+    for (const value of [null, [], true, 4, 'wave', {}, { ...examples[0], type: 'svg' }, { ...examples[0], title: '<script>坏</script>' }, { ...examples[0], title: '标题\n注入' }, { ...examples[0], title: '无'.repeat(41) }]) {
+      assert.equal(validatePhysicsDiagram(value), false);
+    }
+    for (const json of ['{', 'null', '[1]', '{"type":"wave",}', ' '.repeat(12001), '{"__proto__":{"bad":true}}']) assert.equal(parsePhysicsDiagram(json), null);
+    assert.equal(parsePhysicsDiagram(null), null);
+    assert.equal({}.bad, undefined);
+  });
+  it('拒绝字符串数值、非有限数值、负物理量和错误单位', () => {
+    for (const value of [NaN, Infinity, -Infinity, 0, -2, 1e10, 1e-10, '2', 'null']) {
+      assert.equal(validatePhysicsDiagram({ ...examples[0], amplitude: value }), false);
+      assert.equal(validatePhysicsDiagram({ ...examples[3], voltage: value }), false);
+    }
+    assert.equal(validatePhysicsDiagram({ ...examples[0], positionUnit: 's' }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[0], direction: 'up' }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[0], phase: 361 }), false);
+  });
+  it('受力方向、范围和无摩擦场景严格校验', () => {
+    assert.ok(validatePhysicsDiagram({ ...examples[1], friction: 'none' }));
+    assert.ok(validatePhysicsDiagram({ ...examples[1], inclineAngle: 0, friction: 'down', frictionMagnitude: 2 }));
+    assert.ok(validatePhysicsDiagram({ ...examples[1], inclineAngle: 60 }));
+    assert.equal(validatePhysicsDiagram({ ...examples[1], friction: 'none', frictionMagnitude: 2 }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[1], inclineAngle: 61 }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[1], inclineAngle: null }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[1], friction: 'left' }), false);
+  });
+  it('光路覆盖垂直入射和大角度边界，不接受透镜冒充反射图', () => {
+    for (const incidenceAngle of [0, 80]) assert.ok(validatePhysicsDiagram({ ...examples[2], incidenceAngle }));
+    for (const incidenceAngle of [-1, 81, '30']) assert.equal(validatePhysicsDiagram({ ...examples[2], incidenceAngle }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[2], scenario: 'lens' }), false);
+  });
+  it('串并联电阻数量、布尔值和嵌套字段严格校验', () => {
+    assert.ok(validatePhysicsDiagram({ ...examples[3], layout: 'parallel', switchClosed: false, ammeter: false }));
+    assert.ok(validatePhysicsDiagram({ ...examples[3], resistors: [...examples[3].resistors, { label: '电阻三', resistance: 30 }] }));
+    for (const resistors of [[], [null], [{ label: '电阻一', resistance: -1 }], [{ label: '电阻一', resistance: 10, x: 5 }], Array(4).fill(examples[3].resistors[0])]) {
+      assert.equal(validatePhysicsDiagram({ ...examples[3], resistors }), false);
+    }
+    assert.equal(validatePhysicsDiagram({ ...examples[3], layout: 'parallel', resistors: [examples[3].resistors[0]] }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[3], switchClosed: 'true' }), false);
+    assert.equal(validatePhysicsDiagram({ ...examples[3], ammeter: 1 }), false);
+  });
+});
+
+describe('图示围栏解析与流式输出', () => {
+  it('前后正文、LaTeX 和多个图示均完整保留顺序', () => {
+    const text = '先分析 \\vec{F}\n' + block(examples[1]) + '再画光路\n' + block(examples[2]) + '最后求解。';
+    const parts = splitPhysicsDiagrams(text);
+    assert.deepEqual(parts.map((part) => part.kind), ['text', 'diagram', 'text', 'diagram', 'text']);
+    assert.equal(textOnly(parts), '先分析 \\vec{F}\n再画光路\n最后求解。');
+    assert.equal(sanitizePhysicsDiagrams(text), text);
+  });
+  it('逐字符流式输入：闭合前不显示 JSON，闭合后只画一次', () => {
+    const before = '讲解已经显示。\n';
+    const diagram = block(examples[0]);
+    for (let end = 0; end <= diagram.length; end++) {
+      const parts = splitPhysicsDiagrams(before + diagram.slice(0, end), { streaming: true });
+      assert.equal(textOnly(parts), before, `字符 ${end}`);
+      assert.equal(diagrams(parts).length, end >= diagram.length - 1 ? 1 : 0, `字符 ${end}`);
+    }
+  });
+  it('错误 JSON、错误 schema 和未闭合块隐藏，闭合块后的文字照常显示', () => {
+    for (const invalid of ['```physics-diagram\n{坏 JSON}\n```\n', block({ ...examples[0], amplitude: '2' }), '```physics-diagram extra\n{}\n```\n']) {
+      const text = '之前\n' + invalid + '之后';
+      assert.equal(textOnly(splitPhysicsDiagrams(text)), '之前\n之后');
+      assert.equal(sanitizePhysicsDiagrams(text), '之前\n之后');
+    }
+    assert.equal(sanitizePhysicsDiagrams('之前\n```physics-diagram\n{"version":1'), '之前\n');
+  });
+  it('支持 CRLF、缩进和较长围栏；JSON 字符串里的反引号不会闭合', () => {
+    const text = block({ ...examples[0], title: '波形里的 ``` 标记' }).replaceAll('\n', '\r\n');
+    assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 1);
+    assert.equal(diagrams(splitPhysicsDiagrams('  ````physics-diagram\n' + JSON.stringify(examples[0]) + '\n  ````')).length, 1);
+    assert.equal(diagrams(splitPhysicsDiagrams(block(examples[0]).replaceAll('```', '~~~'))).length, 1);
+  });
+  it('普通文字、公式和普通代码块里的图示示例不被吞掉', () => {
+    for (const text of ['没有图示，只有公式 \\frac{1}{2}。', '```json\n{"value":1}\n```\n', '````markdown\n' + block(examples[0]) + '````\n', '未闭合代码块\n```js\nconst value = 1;']) {
+      assert.equal(textOnly(splitPhysicsDiagrams(text)), text);
+      assert.equal(sanitizePhysicsDiagrams(text), text);
+    }
+  });
+  it('单个坏块不影响后续好块，数量和载荷限制不影响正文', () => {
+    const text = block({ type: 'bad' }) + examples.map(block).join('') + '后续正文';
+    assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 4);
+    const many = Array(10).fill(block(examples[0])).join('') + '结束';
+    assert.equal(diagrams(splitPhysicsDiagrams(many)).length, 8);
+    assert.equal(textOnly(splitPhysicsDiagrams(many)), '结束');
+    assert.equal(sanitizePhysicsDiagrams('```physics-diagram\n' + ' '.repeat(12001) + '\n```\n正文'), '正文');
+  });
+});
+
+describe('所有问答线路的图示提示词与最终答案校验', () => {
+  const routes = [
+    { name: 'DeepSeek', model: 'deepseek' },
+    { name: 'OpenAI', model: 'openai' },
+    { name: 'Gemini', model: 'gemini' },
+    { name: '内置智谱兼容线路', model: 'custom', endpoint: 'https://8.8.8.8/v4' },
+    { name: 'Ollama', model: 'custom', endpoint: 'http://localhost:11434' },
+  ];
+  for (const route of routes) for (const streaming of [false, true]) {
+    it(`${route.name} ${streaming ? '流式' : '普通'}：协议进入 system，坏块不会进入最终存档答案`, async () => {
+      const originalFetch = global.fetch;
+      const valid = block(examples[2]);
+      const source = '前文\n' + valid + block({ ...examples[0], amplitude: -1 }) + '后文';
+      let request;
+      global.fetch = async (_url, options) => {
+        request = JSON.parse(options.body);
+        const result = { choices: [{ message: { content: source }, delta: { content: source } }], candidates: [{ content: { parts: [{ text: source }] } }], message: { content: source }, done: false };
+        const body = streaming ? (request.stream && route.name === 'Ollama' ? JSON.stringify(result) + '\n' : `data: ${JSON.stringify(result)}\n\ndata: [DONE]\n\n`) : JSON.stringify(result);
+        return new Response(body, { status: 200 });
+      };
+      try {
+        const tokens = [];
+        const options = { ...route, question: '请分析平面镜反射', aiKey: 'test-only-key', historyMsgs: [{ role: 'user', content: '上一问' }], onToken: (token) => tokens.push(token) };
+        const result = await (streaming ? askStream(options) : ask(options));
+        const system = request.messages ? request.messages[0].content : request.systemInstruction.parts[0].text;
+        assert.ok(system.includes(PHYSICS_DIAGRAM_PROMPT));
+        assert.equal(system.split('【物理图示协议 v1】').length, 2);
+        if (route.name === 'Gemini') assert.match(system, /数学公式不要用 LaTeX/);
+        else assert.match(system, /公式一律用 LaTeX/);
+        assert.equal(result.answer, '前文\n' + valid + '后文');
+        if (streaming) {
+          assert.equal(tokens.join(''), source);
+          assert.equal(diagrams(splitPhysicsDiagrams(tokens.join(''), { streaming: true })).length, 1);
+        }
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+  }
+});

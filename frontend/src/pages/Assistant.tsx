@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { I, Toast, Spin, Empty, useToast} from '../components'
 import Cropper from '../Cropper'
 import Briefing from './Briefing'
@@ -7,6 +7,7 @@ import PdfViewer from './PdfViewer'
 import { cleanLatex } from '../latex'
 import { renderInlineMath as renderUserText, mathNode, SUPERSCRIPT_SPLIT, collapseSeparators, splitWebSources, SEPARATOR_LINE } from '../richText'
 import { mathInline } from '../inlineMath'
+import PhysicsDiagram, { splitPhysicsDiagrams } from '../PhysicsDiagram'
 import { listFavs, removeFav, type Fav } from '../favs'
 import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
@@ -40,7 +41,14 @@ function briefDay(d: string) {
 }
 
 // ---- 轻量富文本渲染：标题 / 列表 / **重点**（重点变蓝色）+ 分数叠排 ----
-function renderRich(text: string): ReactNode[] {
+function renderRich(text: string, streaming = false): ReactNode[] {
+  // 先隔离协议块，再走原有公式排版；未闭合或不合法的图示不泄漏 JSON，也不打断正文。
+  return splitPhysicsDiagrams(text, { streaming }).map((part, index) => part.kind === 'diagram'
+    ? <PhysicsDiagram key={index} diagram={part.diagram} />
+    : <Fragment key={index}>{renderRichText(part.text)}</Fragment>)
+}
+
+function renderRichText(text: string): ReactNode[] {
   const out: ReactNode[] = []
   // 模型偶发连写几百行 ---（2026-11-28 实测 569 行），先压成一行再分行渲染
   const lines = collapseSeparators(text).split('\n')
@@ -241,7 +249,7 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
 
   return (
     <div className="answer">
-      <div className="rich">{renderRich(bodyShown)}{typing && <span className="caret" />}</div>
+      <div className="rich">{renderRich(bodyShown, typing)}{typing && <span className="caret" />}</div>
       {know.length > 0 && (
         <div className="ans-know">
           <b>相关知识点：</b>

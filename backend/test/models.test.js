@@ -214,20 +214,22 @@ describe('Ollama 图片走 images 字段（GPT 审查 M3）', () => {
   const { ollamaMessages } = _test;
   test('data: 链接直接拆 base64 进 images', async () => {
     const msgs = await ollamaMessages({ question: '这图是什么', imageUrl: 'data:image/png;base64,aGVsbG8=', historyMsgs: [] });
-    assert.deepEqual(msgs[0].images, ['aGVsbG8=']);
-    assert.equal(msgs[0].content, '这图是什么');
+    assert.equal(msgs[0].role, 'system');
+    assert.match(msgs[0].content, /物理图示协议/);
+    assert.deepEqual(msgs.at(-1).images, ['aGVsbG8=']);
+    assert.equal(msgs.at(-1).content, '这图是什么');
   });
   test('http 链接下载转码进 images；下载失败退回文字备注', async () => {
     global.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from('imgbytes') });
     try {
       const msgs = await ollamaMessages({ question: '这图是什么', imageUrl: 'https://8.8.8.8/pic.jpg', historyMsgs: [] });
-      assert.equal(msgs[0].images[0], Buffer.from('imgbytes').toString('base64'));
+      assert.equal(msgs.at(-1).images[0], Buffer.from('imgbytes').toString('base64'));
     } finally { delete global.fetch; }
     global.fetch = async () => { throw new Error('boom'); };
     try {
       const msgs = await ollamaMessages({ question: '这图是什么', imageUrl: 'https://8.8.8.8/pic.jpg', historyMsgs: [] });
-      assert.equal(msgs[0].images, undefined);
-      assert.match(msgs[0].content, /附带图片/);
+      assert.equal(msgs.at(-1).images, undefined);
+      assert.match(msgs.at(-1).content, /附带图片/);
     } finally { delete global.fetch; }
   });
 });

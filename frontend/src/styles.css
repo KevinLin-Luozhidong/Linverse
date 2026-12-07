@@ -1,6 +1,30 @@
 /* Linverse 全局样式：浅蓝简约高级风，移动端优先，跟随系统深浅色 */
 /* 动画铁律：只用 transform / opacity，不触发重排 */
 
+/* 物理图示：配色沿用主题变量，窄屏保留可读字号并允许在图内横向滑动。 */
+.physics-diagram { margin: 16px 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.physics-diagram figcaption { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.physics-diagram-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.physics-diagram-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.physics-diagram svg { display: block; width: 100%; min-width: 400px; height: auto; }
+.physics-diagram svg text { fill: var(--ink); stroke: none; font-family: inherit; font-size: 16px; }
+.physics-diagram svg line, .physics-diagram svg path, .physics-diagram svg polyline, .physics-diagram svg rect, .physics-diagram svg circle { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.physics-diagram .pd-primary { stroke: var(--blue-deep); fill: none; }
+.physics-diagram .pd-secondary { stroke: var(--ink2); fill: none; }
+.physics-diagram .pd-warm { stroke: var(--red); fill: none; }
+.physics-diagram .pd-muted { stroke: var(--ink3); fill: none; }
+.physics-diagram .pd-ink { stroke: var(--ink); fill: none; }
+.physics-diagram .pd-guide { stroke: var(--ink3); stroke-dasharray: 5 5; fill: none; }
+.physics-diagram .pd-surface { fill: var(--blue-soft); stroke: none; }
+.physics-diagram .pd-object { fill: var(--bg); stroke: var(--ink2); }
+.physics-diagram .pd-component, .physics-diagram .pd-contact { fill: var(--bg); stroke: var(--ink); }
+.physics-diagram .pd-origin { fill: var(--ink); stroke: none; }
+.physics-diagram svg .pd-meter { font-size: 23px; }
+.physics-diagram svg .pd-resistor-label { font-size: 14px; }
+.physics-diagram-details { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; line-height: 1.7; color: var(--ink); }
+.physics-diagram-details > span { overflow-wrap: anywhere; }
+.physics-diagram-note { margin-top: 8px; color: var(--ink2); font-size: 12px; line-height: 1.5; }
+
 /* 专业符号字体：STIX Two Math（OFL 开源，自托管 WOFF2）。
    键盘按键、输入框、消息气泡三处统一用它打头，中文由苹方承接：
    font-family: LinverseSymbols, "PingFang SC", sans-serif。

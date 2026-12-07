@@ -16,6 +16,19 @@
 const FETCH_TIMEOUT_MS = 60000;
 const MODELS_TIMEOUT_MS = 15000; // 模型列表单独短超时：见 listModels 注释
 const SEARCH_TIMEOUT_MS = 15000;
+const { PHYSICS_DIAGRAM_PROMPT } = require('./physicsDiagramPrompt');
+
+// 只追加图示协议，不改变各线路原有的正文公式要求。
+function withPhysicsDiagrams(body) {
+  if (body.messages) body.messages[0].content += PHYSICS_DIAGRAM_PROMPT;
+  else body.systemInstruction.parts[0].text += PHYSICS_DIAGRAM_PROMPT;
+  return body;
+}
+
+async function sanitizeDiagramAnswer(answer) {
+  const { sanitizePhysicsDiagrams } = await import('../../../shared/physicsDiagram.mjs');
+  return sanitizePhysicsDiagrams(answer);
+}
 
 // ---------- 真实供应商 ----------
 
@@ -44,7 +57,7 @@ userContent = [
 } else {
 userContent = question;
 }
-return {
+return withPhysicsDiagrams({
 model: modelName,
 messages: [
 { role: 'system', content: '你是一位耐心的中国高中学习助手，用中文回答，分步骤讲解，语言通俗易懂。数学、物理、化学公式一律用 LaTeX 写（不用 \\(...\\) 或 \\[...\\] 包起来，直接写命令，如 \\frac、\\sqrt），前端会用 KaTeX 专业排版：分数写 \\frac{分子}{分母}，根号写 \\sqrt{被开方数}，上下标写 x_1、x^2、v_0、t^2。物理矢量写 \\vec{v}、\\vec{F}（画箭头）；物理单位用正体并在数值后留细空格，如 5\\,\\mathrm{m\\,s^{-1}}、2\\,\\mathrm{kg\\cdot m\\,s^{-2}}；化学式与反应方程式写 \\ce{H2O}、\\ce{2H2 + O2 -> 2H2O}。先结合对话历史确定本轮问题说的是什么（比如“它”指上文提到的东西），不要因为检索到的教材换了话题；教材内容与本轮问题或对话主题不相关时，忽略它；如果历史不足以确定所指，先问清楚再回答。'},
@@ -53,7 +66,7 @@ messages: [
 ],
 // thinking：DeepSeek/智谱的思考开关（enabled/disabled）；不传就不加这个字段
 ...(thinking ? { thinking: { type: thinking } } : {}),
-};
+});
 }
 
 // DeepSeek：OpenAI 兼容接口
@@ -145,10 +158,10 @@ const res = await fetchWithSafeRedirects(
 {
 method: 'POST',
 headers: { 'Content-Type': 'application/json'},
-body: JSON.stringify({
+body: JSON.stringify(withPhysicsDiagrams({
 systemInstruction: { parts: [{ text: '你是一位耐心的中国高中学习助手，用中文回答，分步骤讲解。数学公式不要用 LaTeX 符号（如 \(x\)、\[...\]），直接用普通文本书写，例如 ax + by = c，变量直接写 x、y。先结合对话历史确定本轮问题说的是什么（比如“它”指上文提到的东西），不要因为检索到的教材换了话题；教材内容与本轮问题或对话主题不相关时，忽略它；如果历史不足以确定所指，先问清楚再回答。'}]},
 contents: geminiContents(historyMsgs, parts),
-}),
+})),
 signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 }
 );
@@ -307,7 +320,7 @@ async function ollamaMessages({ question, imageUrl, historyMsgs }) {
     if (b64) message.images = [b64];
     else message.content = `${question}\n（附带图片：${imageUrl}，请结合图片回答）`;
   }
-  return [...sanitizeHistory(historyMsgs), message];
+  return [openAICompatibleBody({ question: '' }).messages[0], ...sanitizeHistory(historyMsgs), message];
 }
 
 // Custom：用户自己填的接口（兼容 Ollama 本地模型）
@@ -935,6 +948,7 @@ throw new Error(`不支持的模型类型：${model}`);
 }
 // 新闻结构化：模型只出 JSON，后端校验渲染成 Markdown（见 renderNewsAnswer）
 if (newsMode) answer = renderNewsAnswer(answer, newsResults);
+answer = await sanitizeDiagramAnswer(answer);
 return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
 }
 
@@ -1043,10 +1057,10 @@ async function streamGemini({ question, imageUrl, aiKey, modelName, historyMsgs,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: JSON.stringify(withPhysicsDiagrams({
         systemInstruction: { parts: [{ text: '你是一位耐心的中国高中学习助手，用中文回答，分步骤讲解。数学公式不要用 LaTeX 符号（如 \(x\)、\[...\]），直接用普通文本书写，例如 ax + by = c，变量直接写 x、y。先结合对话历史确定本轮问题说的是什么（比如“它”指上文提到的东西），不要因为检索到的教材换了话题；教材内容与本轮问题或对话主题不相关时，忽略它；如果历史不足以确定所指，先问清楚再回答。' }] },
         contents: geminiContents(historyMsgs, parts),
-      }),
+      })),
       signal: AbortSignal.timeout(120000),
     }
   );
@@ -1164,6 +1178,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   if (newsMode) {
     answer = renderNewsAnswer(answer, newsResults);
   }
+  answer = await sanitizeDiagramAnswer(answer);
   return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
 }
 
