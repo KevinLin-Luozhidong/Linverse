@@ -16,6 +16,7 @@
  *   串联 1—3 个电阻，并联 2—3 个；电阻 label 为中文（1—12 字），电阻单位欧姆、电压单位 V。
  * 所有正物理量范围 1e-9—1e9，null 表示未给定，不补造数据。精确校验与围栏解析在
  * shared/physicsDiagram.mjs，前后端共用；图示块为独占行的 ```physics-diagram + JSON + ```。
+ * 兜底：模型误写成 ```json 围栏时，里面是合法图示 JSON 也渲染成图（2026-12-07 实测）。
  */
 import { useId, type ReactNode } from 'react'
 import { renderMathHtml } from './math'

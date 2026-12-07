@@ -135,6 +135,44 @@ describe('图示围栏解析与流式输出', () => {
   });
 });
 
+describe('json 围栏兜底（2026-12-07 用户手机实测：glm-4v-flash 写 ```json 导致图不显示）', () => {
+  // 截图里的原样：6V 电源、2Ω＋4Ω 串联，模型写了“图示：”后接 ```json 围栏。
+  const userCircuit = { version: 1, type: 'circuit', title: '串联电路', layout: 'series', resistors: [{ label: '电阻一', resistance: 2 }, { label: '电阻二', resistance: 4 }], voltage: 6, switchClosed: true, ammeter: false };
+  const userAnswer = '串联电路中，电流相同，总电阻为各个电阻之和。电路图可以这样绘制：\n图示：\n```json\n' + JSON.stringify(userCircuit) + '\n```\n';
+  it('用户实测原样：json 围栏里的合法电路图渲染成图，不显示 JSON 原文', () => {
+    const parts = splitPhysicsDiagrams(userAnswer);
+    assert.equal(diagrams(parts).length, 1);
+    assert.deepEqual(diagrams(parts)[0].diagram, userCircuit);
+    assert.equal(textOnly(parts), '串联电路中，电流相同，总电阻为各个电阻之和。电路图可以这样绘制：\n图示：\n');
+    // 后端存档时归一化成 physics-diagram 围栏，历史回放走主路径。
+    assert.equal(sanitizePhysicsDiagrams(userAnswer), '串联电路中，电流相同，总电阻为各个电阻之和。电路图可以这样绘制：\n图示：\n```physics-diagram\n' + JSON.stringify(userCircuit) + '\n```\n');
+  });
+  it('四种图都可走 json 围栏；流式闭合后同样成图', () => {
+    for (const example of examples) {
+      const text = '```json\n' + JSON.stringify(example) + '\n```\n';
+      assert.equal(diagrams(splitPhysicsDiagrams(text)).length, 1, example.type);
+      assert.equal(diagrams(splitPhysicsDiagrams(text, { streaming: true })).length, 1, example.type);
+    }
+  });
+  it('流式未闭合的 json 图示不提前画；普通 json 代码块保持原样', () => {
+    const partial = '之前\n```json\n' + JSON.stringify(userCircuit);
+    assert.equal(diagrams(splitPhysicsDiagrams(partial, { streaming: true })).length, 0);
+    const plain = '```json\n{"value":1}\n```\n';
+    assert.equal(textOnly(splitPhysicsDiagrams(plain)), plain);
+    assert.equal(sanitizePhysicsDiagrams(plain), plain);
+  });
+  it('json 围栏里图示形状但校验不过的隐藏，不显示 JSON 原文', () => {
+    const text = '之前\n```json\n' + JSON.stringify({ ...examples[0], amplitude: '2' }) + '\n```\n之后';
+    assert.equal(textOnly(splitPhysicsDiagrams(text)), '之前\n之后');
+    assert.equal(sanitizePhysicsDiagrams(text), '之前\n之后');
+  });
+  it('提示词明确禁止 json 围栏并给出后果，四份示例仍为 4 个', () => {
+    assert.match(PHYSICS_DIAGRAM_PROMPT, /绝不能写 json/);
+    assert.match(PHYSICS_DIAGRAM_PROMPT, /```json.*不显示/);
+    assert.equal(PHYSICS_DIAGRAM_PROMPT.match(/^\{.*\}$/gm).length, 4);
+  });
+});
+
 describe('所有问答线路的图示提示词与最终答案校验', () => {
   const routes = [
     { name: 'DeepSeek', model: 'deepseek' },

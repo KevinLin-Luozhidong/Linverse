@@ -66,7 +66,23 @@ export function parsePhysicsDiagram(json) {
   }
 }
 
+const DIAGRAM_TYPES = ['wave', 'force', 'ray', 'circuit'];
+
+// json 围栏兜底（2026-12-07 用户手机实测：glm-4v-flash 把图示写进 ```json
+// 围栏，前端不认所以只显示 JSON 原文）。只有解析后是合法图示才画；看起来
+// 像图示但校验不过的隐藏；其他 JSON 保持原样当正文。
+function looksLikeDiagramAttempt(content) {
+  try {
+    const value = JSON.parse(content);
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      && DIAGRAM_TYPES.includes(value.type);
+  } catch {
+    return false;
+  }
+}
+
 // 只认独占一行的围栏；普通代码块里的示例保持原样。未闭合图示永不进入富文本渲染。
+// ```json 围栏里装着合法图示 JSON 时也渲染成图，存档时归一化成 physics-diagram 围栏。
 export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
   const parts = [];
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
@@ -94,7 +110,25 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
         textStart = position + line.length;
       }
     } else if (codeFence) {
-      if (fence && fence[1][0] === codeFence[0] && fence[1].length >= codeFence.length && !fence[2].trim()) codeFence = null;
+      if (fence && fence[1][0] === codeFence.marker[0] && fence[1].length >= codeFence.marker.length && !fence[2].trim()) {
+        const content = text.slice(codeFence.contentStart, position);
+        if (/^json$/i.test(codeFence.lang)) {
+          const diagram = parsePhysicsDiagram(content);
+          const closingNewline = line.endsWith('\n') ? '\n' : '';
+          if (diagram && diagramCount < MAX_DIAGRAMS) {
+            pushText(codeFence.start);
+            parts.push({ kind: 'diagram', diagram, raw: '```physics-diagram\n' + content.trim() + '\n```' + closingNewline });
+            diagramCount++;
+            textStart = position + line.length;
+          } else if (diagram || looksLikeDiagramAttempt(content)) {
+            // 合法图示但超 8 幅、或像图示却校验不过：隐藏，不显示 JSON 原文。
+            pushText(codeFence.start);
+            textStart = position + line.length;
+          }
+          // 其他 JSON：保持原样当正文。
+        }
+        codeFence = null;
+      }
     } else if (fence && /^physics-diagram(?:\s|$)/.test(fence[2])) {
       pushText(position);
       diagramStart = position;
@@ -112,7 +146,7 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
       pushText(position);
       return parts;
     } else if (fence) {
-      codeFence = fence[1];
+      codeFence = { marker: fence[1], lang: fence[2].trim(), start: position, contentStart: position + line.length };
     }
     position += line.length;
   }
