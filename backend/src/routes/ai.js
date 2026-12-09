@@ -161,17 +161,24 @@ router.post('/ask', ah(async (req, res) => {
   // 没填 → 兜底走内置供应商的线路（供应商 + 地址 + 模型 + Key 全套换过去），
   // 不能拿内置 Key 去调用户线路的接口（比如拿智谱 Key 调 DeepSeek 会 401）。
   // 内置供应商由环境变量 AI_API_PROVIDER 定（默认智谱），Key 是 AI_API_KEY。
+  // 例外：model='workers' 是用户直接选的 Cloudflare Workers AI，不用 Key、
+  // 也不走内置兜底（否则选它还是会被内置智谱盖掉）。
+  // usedBuiltin：本次实际走的是内置线路——只有这时主线路失败才自动切 Workers AI
+  // 备用（见 providers.ask/askStream 的 fallbackToWorkers）；用户自填 Key 的
+  // 线路挂了不自动切，决定权在用户。
   let effModel = model || 'deepseek';
   let effEndpoint = endpoint;
   let effModelName = modelName;
   let effAiKey = (aiKey || '').trim();
-  if (!effAiKey) {
+  let usedBuiltin = false;
+  if (!effAiKey && model !== 'workers') {
     const builtin = getBuiltinLine();
     if (builtin.apiKey) {
       effModel = builtin.provider;
       effEndpoint = builtin.endpoint;
       effModelName = builtin.model;
       effAiKey = builtin.apiKey;
+      usedBuiltin = true;
     }
   }
 
@@ -244,7 +251,8 @@ router.post('/ask', ah(async (req, res) => {
       // 检索 query 里根本没有题目文字。带图时先 OCR 读出图里的题目文字，再用
       // 它做检索 query；OCR 失败就回落到原问题，不炸流程。
       let retrievalText = question.trim();
-      if (imageUrl) {
+      // Workers AI 看不了图：OCR 走它只会凭空编文字，跳过 OCR、直接用原问题检索
+      if (imageUrl && effModel !== 'workers') {
         try {
           const { answer: ocrText } = await ask({
             model: effModel,
@@ -279,7 +287,7 @@ router.post('/ask', ah(async (req, res) => {
   if (isStream) {
     sendEvent('status', { text: kbUsed ? '已查课本，正在回答…' : '正在回答…' });
     try {
-      const { answer, thinkSeconds, webSearched, searchError: providerSearchError } = await askStream({
+      const { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = await askStream({
         model: effModel,
         question: finalQuestion,
         rawQuestion: question.trim(), // 搜索分类只看原问题：finalQuestion 拼了教材，里面常有"今年/现在"这类时效词（2026-11-28 跑题 bug）
@@ -293,6 +301,7 @@ router.post('/ask', ah(async (req, res) => {
         searchProvider: effSearchProvider,
         searchKeySource: effSearchKeySource,
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
+        fallbackToWorkers: usedBuiltin,
         onToken: (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -304,7 +313,7 @@ router.post('/ask', ah(async (req, res) => {
       }
       // 额度超限（路由定的）优先于 providers 的搜索错误
       const searchError = routeSearchError || providerSearchError || null;
-      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: effModel, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
+      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
       return res.end();
     } catch (e) {
       sendEvent('error', { message: e instanceof Error ? e.message : '流式回答失败' });
@@ -314,7 +323,7 @@ router.post('/ask', ah(async (req, res) => {
 
   // 先调 AI，成功后再建会话存档（失败不留空会话）
   // webSearch：前端"联网搜索"开关；搜索 Key 已在上面解析好（用户智谱 Key 或内置 Key），不限聊的模型
-  const { answer, thinkSeconds, webSearched, searchError: providerSearchError } = await ask({
+  const { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = await ask({
     model: effModel,
     question: finalQuestion,
     rawQuestion: question.trim(), // 同上：搜索分类只看原问题
@@ -327,6 +336,7 @@ router.post('/ask', ah(async (req, res) => {
     searchKey: effSearchKey,
     searchProvider: effSearchProvider,
     searchKeySource: effSearchKeySource,
+    fallbackToWorkers: usedBuiltin,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });
@@ -337,7 +347,7 @@ router.post('/ask', ah(async (req, res) => {
 
   // 额度超限（路由定的）优先于 providers 的搜索错误
   const searchError = routeSearchError || providerSearchError || null;
-  res.json({ answer, thinkSeconds, conversationId: cid, model: effModel, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
+  res.json({ answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
 }));
 
 // ---------- 联网搜索是否可用 ----------

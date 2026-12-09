@@ -69,6 +69,46 @@ messages: [
 });
 }
 
+// ---------- Workers AI（Cloudflare，站主自建备用模型） ----------
+// 人话：站主自己在 Cloudflare 上搭的免费备用模型（llama-3.2-3b-instruct，
+// 3B 小模型），挂在自己的域名 https://ai.kevinlin.us.ci/ 上，不用 Key、
+// 每天 1 万 Neurons 免费额度。智谱（内置）挂了或额度用完时自动顶上来，
+// 平时不用它；用户也可以在模型菜单里直接选它。
+// 注意：它只能看文字、看不了图；带图的问题只把图片链接当文字备注传过去。
+// 实测回包（2026-12-09，VM Chrome 直调）：
+//   {response: {choices:[{message:{content:"…"}}], response:"…", model:"@cf/meta/llama-3.2-3b-instruct-v2", ...}}
+// 外层 response 里既有 choices 又有平铺的 response 字符串；两种都认，
+// 优先取平铺的 response（和 choices 里的内容是一样的）。
+const WORKERS_AI_URL = (process.env.WORKERS_AI_URL || 'https://ai.kevinlin.us.ci/').replace(/\/+$/, '') || 'https://ai.kevinlin.us.ci';
+function parseWorkersAIResponse(data) {
+  const r = data && data.response;
+  if (!r) return '';
+  if (typeof r === 'string') return r;
+  if (typeof r.response === 'string' && r.response) return r.response;
+  const c = r.choices?.[0]?.message?.content;
+  if (typeof c === 'string' && c) return c;
+  const t = r.choices?.[0]?.text;
+  if (typeof t === 'string' && t) return t;
+  return '';
+}
+
+async function askWorkersAI({ question, imageUrl, historyMsgs }) {
+  // 系统提示与智谱/DeepSeek 线路同款（分步骤、中文、LaTeX 公式），直接复用
+  // openAICompatibleBody 的 messages[0]（system 消息），不另写一份。
+  const systemMsg = openAICompatibleBody({ question: '', modelName: '' }).messages[0];
+  let q = question;
+  if (imageUrl) q = `${question}\n（附带图片：${imageUrl}，请结合图片回答——注意你看不到图片内容，只能按文字描述作答）`;
+  const res = await fetchWithSafeRedirects(WORKERS_AI_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [systemMsg, ...sanitizeHistory(historyMsgs), { role: 'user', content: q }] }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(await providerErrorText(res, 'Workers AI'));
+  const data = await res.json();
+  return parseWorkersAIResponse(data);
+}
+
 // DeepSeek：OpenAI 兼容接口
 // 中文注释：DeepSeek 的 API 完全兼容 OpenAI 格式，直接调 /chat/completions
 // 把供应商返回的错误体解析成一句人话：优先取后端 error.message，没有就只报状态码
@@ -878,15 +918,19 @@ function normalizeModelIds(kind, data) {
 
 // ---------- 统一入口 ----------
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs }) {
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers }) {
 // Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
 // 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
 // 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
+// 例外：model='workers'（Cloudflare Workers AI）不用 Key，见 askWorkersAI。
+// fallbackToWorkers：路由层只在"当前走的是内置线路"时才传 true——用户自填 Key
+// 的线路挂了不自动切备用（不能悄悄拿站主的备用额度替用户线路兜底，决定权在用户）。
 const key = aiKey || '';
 const started = Date.now();
 
 // 没 Key 就直说：演示的假答案已删，没 Key 问不了，别给假回答糊弄人
-if (!key) {
+// （workers 模型不用 Key，不走这条）
+if (!key && model !== 'workers') {
   throw new Error('还没填 AI Key：去设置 → AI 接口填好 Key 再提问');
 }
 
@@ -929,27 +973,48 @@ console.error('[web_search] 搜索失败，降级为普通问答：', err && err
 }
 
 // 有 Key：按供应商分发（模型名是前端传来的有效名：用户选的，深度思考换推理模型也在前端算好）
+// 主线路失败 + 允许备用（当前走的是内置线路）→ 自动改走 Workers AI；
+// 备用也失败时报主线路的错（更有参考价值），不把备用的错盖上去。
 let answer;
-switch (model) {
-case 'deepseek':
-answer = await askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs });
-break;
-case 'gemini':
-answer = await askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs });
-break;
-case 'openai':
-answer = await askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs });
-break;
-case 'custom':
-answer = await askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs });
-break;
-default:
-throw new Error(`不支持的模型类型：${model}`);
+let fallback = false;
+try {
+  switch (model) {
+    case 'deepseek':
+      answer = await askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs });
+      break;
+    case 'gemini':
+      answer = await askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs });
+      break;
+    case 'openai':
+      answer = await askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs });
+      break;
+    case 'custom':
+      answer = await askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs });
+      break;
+    case 'workers':
+      answer = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs });
+      break;
+    default:
+      throw new Error(`不支持的模型类型：${model}`);
+  }
+} catch (err) {
+  if (fallbackToWorkers && model !== 'workers') {
+    try {
+      console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
+      answer = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs });
+      fallback = true;
+    } catch (fbErr) {
+      console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
+      throw err;
+    }
+  } else {
+    throw err;
+  }
 }
 // 新闻结构化：模型只出 JSON，后端校验渲染成 Markdown（见 renderNewsAnswer）
 if (newsMode) answer = renderNewsAnswer(answer, newsResults);
 answer = await sanitizeDiagramAnswer(answer);
-return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
+return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
 }
 
 // ---------- 流式输出（SSE） ----------
@@ -1098,11 +1163,13 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial }) {
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, fallbackToWorkers }) {
   // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
+  // 例外：model='workers'（Cloudflare Workers AI）不用 Key。
   const key = aiKey || '';
   const started = Date.now();
   let answer = '';
+  let fallback = false;
   // 新闻结构化时逐条推：模型出 JSON，写完一条就校验渲染一条推给前端，
   // 首条约 4 秒就出现，不用干等 20 秒才一次性出全文（用户嫌"好慢"的根因：
   // 以前出完才统一渲染，前面只显示"正在回答…"）。
@@ -1121,8 +1188,8 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
     onToken(t);
   };
 
-  // 没 Key 就直说，不推假词
-  if (!key) {
+  // 没 Key 就直说，不推假词（workers 模型不用 Key，不走这条）
+  if (!key && model !== 'workers') {
     throw new Error('还没填 AI Key：去设置 → AI 接口填好 Key 再提问');
   }
 
@@ -1156,21 +1223,43 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   }
 
   // 模型名是前端传来的有效名，直接分发
-  switch (model) {
-    case 'deepseek':
-      await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit });
-      break;
-    case 'gemini':
-      await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit });
-      break;
-    case 'openai':
-      await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit });
-      break;
-    case 'custom':
-      await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit });
-      break;
-    default:
-      throw new Error(`不支持的模型类型：${model}`);
+  // 主线路失败 + 允许备用（当前走的是内置线路）→ 自动改走 Workers AI；
+  // 只能在还没推过词时切（answer 为空）：已经推了一半的词收不回来，切了会串成两段答案。
+  // Workers AI 不是流式：整段一次推给前端，前端照常显示。
+  // 备用也失败时报主线路的错（更有参考价值）。
+  try {
+    switch (model) {
+      case 'deepseek':
+        await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit });
+        break;
+      case 'gemini':
+        await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit });
+        break;
+      case 'openai':
+        await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit });
+        break;
+      case 'custom':
+        await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit });
+        break;
+      case 'workers':
+        emit(await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs }));
+        break;
+      default:
+        throw new Error(`不支持的模型类型：${model}`);
+    }
+  } catch (err) {
+    if (fallbackToWorkers && model !== 'workers' && !answer) {
+      try {
+        console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
+        emit(await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs }));
+        fallback = true;
+      } catch (fbErr) {
+        console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
+        throw err;
+      }
+    } else {
+      throw err;
+    }
   }
   // 新闻结构化：模型出完 JSON 后统一渲染成最终答案（逐条推的 partial 已
   // 经把内容显示完了，这里不用再 onToken 全文推一次——推了前端会追加重复。
@@ -1179,9 +1268,9 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
     answer = renderNewsAnswer(answer, newsResults);
   }
   answer = await sanitizeDiagramAnswer(answer);
-  return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError };
+  return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
 }
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI };

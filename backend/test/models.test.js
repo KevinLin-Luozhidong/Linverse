@@ -325,3 +325,75 @@ describe('listModels 超时 15 秒就报人话（2026-11-28 用户报"卡住没�
     }
   });
 });
+
+// ---------- Workers AI 备用模型（2026-12-09 接入） ----------
+// 回包实测形状（VM Chrome 直调 ai.kevinlin.us.ci）：
+//   {response: {choices:[{message:{content:"…"}}], response:"…", model:"@cf/meta/llama-3.2-3b-instruct-v2"}}
+describe('parseWorkersAIResponse（Workers AI 回包解析）', () => {
+  const { parseWorkersAIResponse } = _test;
+  test('实测形状：优先取平铺的 response 字符串', () => {
+    assert.equal(
+      parseWorkersAIResponse({ response: { choices: [{ message: { content: '甲' } }], response: '乙', model: '@cf/meta/llama-3.2-3b-instruct-v2' } }),
+      '乙'
+    );
+  });
+  test('只有 choices 时取 choices[0].message.content', () => {
+    assert.equal(
+      parseWorkersAIResponse({ response: { choices: [{ message: { content: '丙' } }] } }),
+      '丙'
+    );
+  });
+  test('空回包返回空字符串，不炸', () => {
+    assert.equal(parseWorkersAIResponse({}), '');
+    assert.equal(parseWorkersAIResponse(null), '');
+  });
+});
+
+describe('ask() 内置线路失败自动切 Workers AI', () => {
+  const { ask } = require('../src/ai/providers');
+  // 桩 fetch：智谱报 401（额度用完），Workers AI 正常回答案
+  function stubFetchFailover() {
+    return async (url) => {
+      if (String(url).includes('ai.kevinlin.us.ci')) {
+        return { ok: true, json: async () => ({ response: { choices: [{ message: { content: '备用答案' } }], response: '备用答案' } }) };
+      }
+      return { ok: false, status: 401, json: async () => ({ error: { message: 'quota exceeded' } }) };
+    };
+  }
+  test('内置线路 401 + fallbackToWorkers → 走备用，fallback=true', async () => {
+    const origFetch = global.fetch;
+    global.fetch = stubFetchFailover();
+    try {
+      const r = await ask({
+        model: 'custom', question: '你好', aiKey: 'builtin-key',
+        endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
+        fallbackToWorkers: true,
+      });
+      assert.equal(r.answer, '备用答案');
+      assert.equal(r.fallback, true);
+    } finally { global.fetch = origFetch; }
+  });
+  test('用户自填 Key 的线路不自动切备用（fallbackToWorkers=false 时原样抛错）', async () => {
+    const origFetch = global.fetch;
+    global.fetch = stubFetchFailover();
+    try {
+      await assert.rejects(
+        () => ask({
+          model: 'custom', question: '你好', aiKey: 'user-key',
+          endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
+          fallbackToWorkers: false,
+        }),
+        /自定义接口请求失败：401/
+      );
+    } finally { global.fetch = origFetch; }
+  });
+  test("model='workers' 不用 Key 就能问", async () => {
+    const origFetch = global.fetch;
+    global.fetch = stubFetchFailover();
+    try {
+      const r = await ask({ model: 'workers', question: '你好' });
+      assert.equal(r.answer, '备用答案');
+      assert.equal(r.fallback, false);
+    } finally { global.fetch = origFetch; }
+  });
+});

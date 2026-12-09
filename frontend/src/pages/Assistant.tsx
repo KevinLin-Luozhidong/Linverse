@@ -31,6 +31,9 @@ const MODELS = [
   { v: 'gemini', label: 'Gemini' },
   { v: 'openai', label: 'OpenAI' },
   { v: 'custom', label: '智谱' },
+  // Workers AI：站主自建的 Cloudflare 免费备用模型（llama-3.2-3b-instruct），
+  // 不用填 Key；平时默认走内置智谱，智谱挂了才自动切过来，这里也能直接选它。
+  { v: 'workers', label: 'Workers AI' },
 ]
 
 // 'YYYY-MM-DD' → 「10月22日」：纯字符串拆拼，不用 Date，避免时区差一天（早报入口横条用）
@@ -791,6 +794,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           setMsgs((v) => v.map((m, i) => (i === aiIdx ? {
             ...m, content: r.answer,
             webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
+            fallback: !!r.fallback,
             thinkSeconds: r.thinkSeconds || 0, deepThink,
           } : m)))
           // 开了联网搜索却没搜到：按原因说一声，别让他以为开关是摆设
@@ -810,6 +814,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
               const next: ChatMsg[] = [...v, {
                 role: 'assistant' as const, content: r.answer, createdAt: new Date().toISOString(),
                 webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
+                fallback: !!r.fallback,
                 thinkSeconds: r.thinkSeconds || 0, deepThink,
               }]
               setTypingFor(next.length - 1)
@@ -1168,6 +1173,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 thinkText={!typing ? [
                   (m as ChatMsg & { webSearched?: boolean }).webSearched ? '已联网搜索' : '',
                   (m as ChatMsg & { kbUsed?: boolean }).kbUsed ? '已查课本' : '',
+                  (m as ChatMsg & { fallback?: boolean }).fallback ? '备用模型回答' : '',
                   thinkLabel(m),
                 ].filter(Boolean).join(' · ') : ''}
                 typing={false}
