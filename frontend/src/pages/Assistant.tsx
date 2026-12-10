@@ -13,6 +13,7 @@ import {
   ask, askStream, listConversations, createConversation, getConversation, deleteConversation,
   toggleConversationFavorite, batchDeleteConversations,
   getSettings, getAiKey, effectiveModelName, getCustomName, seedCustomModel, uploadImage, imgSrc, createMistake, getStats, listMistakes,
+  getCurrentModel, setCurrentModel, hasManualModelChoice,
   getLatestBriefing, getLatestShantouBoard, searchAvailability,
   type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard,
 } from '@api'
@@ -189,8 +190,50 @@ function hasAnswerProse(answer: string): boolean {
 // 不暗示都被采用，也不谎称“本次未引用课本原文”。
 // 剥掉正文里的来源编号标记（U+3010/U+3011 是【】，写转义防工具吞标记）：
 // 同一份引用信息已在底下卡片里结构化展示，行内标记只是重复。
-function stripSourceIds(text: string): string {
-  return text.replace(/\u3010教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?\u3011/g, '')
+// 项 4：按本轮核验结果把标记替换成书名，只对该编号已核验通过的来源替换；
+// 越界、未核验、缺少映射的旧存档保留“教材来源N（未核验）”可读占位，
+// 绝不能删成语法空洞，也不能拿候选材料冒充核验结果；多来源及 N–M 区间逐号处理；
+// 书名保留版本、学科和册次（后端 book 原样）；句末引用与正文之间加分隔，
+// 避免变成“结论《某书》”（标记前不是句末标点时包成“（参考《书名》）”）。
+// verifiedRefs 未传（流式输出中、核验结果还没到）时原文不动，等核验结果到了再替换。
+// 复制、分享、存错题本用原始 text，不受替换影响。
+function replaceSourceIds(text: string, verifiedRefs?: KbRef[]): string {
+  if (!verifiedRefs) return text
+  const byNo = new Map<number, KbRef>()
+  verifiedRefs.forEach((r) => { if (r.sourceNo) byNo.set(r.sourceNo, r) })
+  const renderNo = (n: number): string => {
+    const r = byNo.get(n)
+    return r ? `《${r.book}》` : `教材来源${n}（未核验）`
+  }
+  return text.replace(/\u3010教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?\u3011/g, (_m, a: string, b: string | undefined, offset: number, str: string) => {
+    const start = parseInt(a, 10)
+    const end = b ? parseInt(b, 10) : start
+    const parts: string[] = []
+    for (let n = start; n <= end && n <= start + 20; n++) parts.push(renderNo(n))
+    const books = parts.join('、')
+    const prev = offset > 0 ? str[offset - 1] : ''
+    if (!prev || /[。！？；：、，,\s（(]/.test(prev)) return books
+    return `（参考${books}）`
+  })
+}
+
+// 错题本科目推断（GPT 终审项 6）：检查全部已核验引用的书名；
+// 能识别的科目只有一种时作为默认建议，不能让第一条来源决定多科回答的分类；
+// 无引用、无法识别或多科冲突时返回 null（显示“请选择科目”，保存前要求选择，
+// 避免继续静默归入数学）。书名别称：思想政治／道德与法治 → 政治。
+const SUBJECT_ALIASES: [RegExp, string][] = [
+  [/数学/, '数学'], [/物理/, '物理'], [/化学/, '化学'], [/英语/, '英语'],
+  [/生物/, '生物'], [/语文/, '语文'], [/历史/, '历史'], [/地理/, '地理'],
+  [/思想政治|道德与法治|政治/, '政治'],
+]
+function inferMistakeSubject(refs?: KbRef[]): string | null {
+  const found = new Set<string>()
+  ;(refs || []).forEach((r) => {
+    for (const [re, s] of SUBJECT_ALIASES) {
+      if (re.test(r.book || '')) { found.add(s); break }
+    }
+  })
+  return found.size === 1 ? [...found][0] : null
 }
 
 // AI 回答卡片：富文本 + 相关知识点 + 胶囊按钮（复制 / 存入错题本 / 分享 / 收藏）
@@ -205,8 +248,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   onOpenRef?: (url: string, page: number, title: string) => void;
 }) {
   const [favTick, setFavTick] = useState(0)
-  const [mistakeSubject, setMistakeSubject] = useState('数学')
-  const SUBJECTS = ['数学', '物理', '化学', '英语', '生物', '历史', '地理', '政治']
+  // 错题本科目（项 6）：state 只保存用户手动选择；未手选时用当前引用推导出的科目
+  // （后到的引用能更新默认值，用户手选也不会被覆盖）；手选状态存在本卡片实例里，
+  // 按回答身份隔离——切会话后新卡片重新推导，不沿用上一张卡片的选择。
+  const [manualSubject, setManualSubject] = useState<string | null>(null)
+  const SUBJECTS = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治']
   const fav = profileId ? isFav(profileId, question, text) : false
   void favTick
   // 注意：这里不能先跑 cleanLatex——它会把 \frac{a}{b} 压成 a/b，
@@ -219,7 +265,9 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 行内引用（参考：……）与来源编号标记只在卡片有内容可对应时才剥掉，
   // 卡片没有引用时保留行内那句，不丢信息。
   const citedKbRefs = kbRefs || []
-  const body = citedKbRefs.length > 0 ? stripSourceIds(stripInlineRefs(bodyRaw)) : bodyRaw
+  // 项 6 默认科目：全部已核验引用的书名只认出一种科目时才作默认，多科/无引用/无法识别 → “请选择科目”
+  const mistakeSubject = manualSubject || inferMistakeSubject(citedKbRefs) || '请选择科目'
+  const body = kbRefs ? replaceSourceIds(stripInlineRefs(bodyRaw), kbRefs) : bodyRaw
   // 联网来源单独成块：模型写在末尾的"信息来源：链接"从正文里剥出来，
   // 放进和"参考课本"一样的卡片里；只有输出完成（!typing）才拆，
   // 流式中保持原文不动；拆不出来（splitWebSources 返回 null）正文原样保留。
@@ -240,6 +288,8 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   const [savingMistake, setSavingMistake] = useState(false)
   const saveToMistakes = async () => {
     if (!profileId || savingMistake) return
+    // 未确认科目时不静默归入数学：先请用户选科目
+    if (mistakeSubject === '请选择科目') { onToast('请先选择科目'); return }
     setSavingMistake(true)
     try {
       await createMistake({
@@ -344,8 +394,9 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
             title={`科目：${mistakeSubject}`}>
             <I n="notebook" size={14} />{savingMistake ? '存入中…' : '存入错题本'}
           </button>
-          <select value={mistakeSubject} disabled={savingMistake} onChange={(e) => setMistakeSubject(e.target.value)}
+          <select value={mistakeSubject} disabled={savingMistake} onChange={(e) => setManualSubject(e.target.value === '请选择科目' ? null : e.target.value)}
             style={{ fontSize: `calc(12px * var(--fss))`, border: '1px solid var(--bd)', borderRadius: 6, padding: '2px 4px', background: 'var(--bg)', color: 'var(--ink)' }}>
+            <option value="请选择科目">请选择科目</option>
             {SUBJECTS.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           <button className={'cap-btn' + (fav ? ' liked' : '')} onClick={favToggle}>
@@ -429,10 +480,11 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const [sending, setSending] = useState(false)
   const sendReqIdRef = useRef<string>('') // 发送请求时的唯一ID，防止切会话后消息串台
   const openSeqRef = useRef(0) // 打开会话的序号，只让最后一次点击的响应写状态，防止后发先至
-  // 演示模式已删：默认 DeepSeek；手机里还存着旧的 'demo' 也自动迁过来
+  // 默认供应商：启动兜底 'custom'（GPT 终审项 5），最终默认以后端 s.aiProvider 为准
+  // （下边 effect 首次载入当前账号时从后端设置读）；旧的 'demo' 自动迁过来
   const [model, setModel] = useState(() => {
-    const saved = localStorage.getItem('linverse.model')
-    return saved && saved !== 'demo' ? saved : 'deepseek'
+    const saved = getCurrentModel()
+    return saved && saved !== 'demo' ? saved : 'custom'
   })
   const [deepThink, setDeepThink] = useState(() => localStorage.getItem('linverse.deepThink') === '1')
   // 联网搜索开关：默认关，用户手动打开；用"自定义"那栏的智谱 Key 去搜，
@@ -558,19 +610,28 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // + "自定义"那栏的接口地址（用来推断那栏的名字：现在是智谱，换了供应商就跟着换）
   // 切回聊天页时重读一次（设置页里改了地址/名字后，回来就显示新的）
   const [customEndpoint, setCustomEndpoint] = useState('')
+  const modelDefaultForRef = useRef<string | null>(null) // 已按后端默认同步过的账号
+  const modelChoiceSeqRef = useRef(0) // 用户每次手动选模型就 +1，迟到的设置回包看到序号变了就作废
   useEffect(() => {
     if (!profileId || !active) return
-    // 设置页保存后回来：以本地存的供应商为准同步聊天状态（GPT 审查 M1）——
-    // 以前只在本地没存过模型时才从后端同步，设置里换了供应商回来聊天还走旧的，
-    // 发问题时还会把旧模型写回本地，越用越错。
-    setModel((cur) => {
-      const saved = localStorage.getItem('linverse.model')
-      return saved && saved !== 'demo' ? saved : cur
-    })
+    // 先同步本账号本地存过的选择（或启动兜底），不等后端回包；
+    // 换账号时立即切走，设置加载期间绝不发送上一账号的 Key
+    // （模型与 Key 都按账号取，见 api.ts getCurrentModel / getAiKey）。
+    setModel(getCurrentModel(profileId))
     let cancelled = false // GPT 审查 M6：账号切换时旧设置回包作废，别把旧账号的播种盖到新账号上
+    const seqAtRequest = modelChoiceSeqRef.current
+    // 首次载入当前账号时读后端默认；只在账号变化时做一次，不在每次 active 变化时重置；
+    // 同账号用户已主动选过的模型保留，不用后端默认盖掉。
+    const needDefault = modelDefaultForRef.current !== profileId && !hasManualModelChoice(profileId)
     getSettings(profileId).then((s) => {
       if (cancelled) return
-      if (s.aiProvider && !localStorage.getItem('linverse.model')) setModel(s.aiProvider)
+      // 迟到的回包不得覆盖用户刚做出的手动选择
+      if (needDefault && modelChoiceSeqRef.current === seqAtRequest && !hasManualModelChoice(profileId)) {
+        const backendDefault = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'custom'
+        setModel(backendDefault)
+        setCurrentModel(backendDefault, profileId)
+      }
+      modelDefaultForRef.current = profileId
       // 智谱的模型名以前存在后端设置里：按"账号+接口地址"播种——换了账号或换了地址就按后端重播，
       // 别让上一个账号的模型名串过来（GPT 审查 M4）
       // （聊天页也要播：用户不打开设置页、直接进聊天页时，菜单里也得显示 glm-4v-flash）
@@ -794,7 +855,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
     // 流式占位消息下标：用户消息在 msgs.length，AI 占位在 msgs.length + 1
     const aiIdx = msgs.length + 1
     try {
-      localStorage.setItem('linverse.model', model)
+      setCurrentModel(model, profileId)
       // 构造历史消息（不含刚追加的用户消息，最多取最近 8 条）
       const historyMsgs = msgs.slice(-8).map((m) => ({ role: m.role, content: m.content }))
       const params = {
@@ -1019,7 +1080,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                   <button key={m.v} className={m.v === model ? 'on' : ''}
                     onClick={() => {
                       setModel(m.v)
-                      localStorage.setItem('linverse.model', m.v)
+                      setCurrentModel(m.v, profileId, true) // 用户手动选模型：记一笔，迟到的设置回包不得盖掉
+                      modelChoiceSeqRef.current++
                       setMenuOpen(false)
                     }}>
                     {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
@@ -1188,7 +1250,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={'msg ' + (m.role === 'user' ? 'user' : '')}>
+          <div key={`${m.createdAt || ''}:${i}`} className={'msg ' + (m.role === 'user' ? 'user' : '')}>
             {m.role === 'user' ? (
               <div className="user-bubble">
                 {m.imageUrl && <img src={imgSrc(m.imageUrl)} alt="题目图片" width={m.imgW} height={m.imgH} />}
@@ -1214,6 +1276,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 thinkText={streamStatus}
                 typing
                 showActions={false}
+                kbRefs={m.kbRefs}
+                kbCandidates={m.kbCandidates}
+                citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
                 onOpenRef={(url, page, title) => setPdfView({ url, page, title })}

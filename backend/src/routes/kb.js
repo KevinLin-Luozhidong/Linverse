@@ -89,12 +89,12 @@ function filterKeywordOnlyBlocks(fused, vecRows, grams) {
 // 高频问答优先：问题向量与某道标准问答足够像（余弦距离 < 0.3）就直接采用标准答案；
 // 任一失败都不炸，另一路照常工作，全失败才返回空（上层降级为普通问答）。
 // 余弦距离阈值：低于此值视为高置信度命中，直接采用标准答案。
-// 检索 query 带上文（M2 跑题根因修法 P0）：追问里常有“它/那/这个”这种指代，
+// 检索 query 带上文（M2 跑题根因修法 P0，第二轮 GPT 终审修订）：追问里常有“它/那/这个”这种指代，
 // 单看本轮问题不知道指什么，检索就会按字面去别的主題——第二轮“那它的表示方法
 // 有哪些”就是这么检出函数那章的。只用用户问题、不用 assistant 回答（上一轮回
-// 答本身可能已跑题）；最近两条用户问题都带上（第 3 轮“举一个具体的例子”也要能
-// 找回第 1 轮的“集合”）。本轮问题本身已有明确主题时，不带上文，避免旧主题污
-// 染新问题。纯函数，可离线测。
+// 答本身可能已跑题）；不再无条件拼最近两条用户问题——resolveFollowUp 优先承接
+// 最近明确的用户主题及必要追问链（确立主题的那轮原问题＋本轮），本轮明确换题
+// 时用本轮，没有可确认先行词时不猜、走澄清。纯函数，可离线测。
 const ANAPHORIC_RE = /[它他她这那其此]|还|另外|再/;
 function needsRetrievalContext(question) {
   const q = (question || '').trim();
@@ -108,16 +108,56 @@ function needsRetrievalContext(question) {
 function isAnaphoricQuestion(question) {
   return ANAPHORIC_RE.test((question || '').trim());
 }
-function buildRetrievalQuery(question, historyMsgs) {
+// 显式主题抽取（纯函数，2026-12-10 第二轮修复，GPT 终审裁决）：
+// 含“那／这／再”不等于题意缺失——“那函数的表示方法有哪些”已明确给出函数，
+// 应以本轮主题为准；“那它的表示方法有哪些”只剩代词，才需要确认先行词。
+// 做法：去掉代词与提问套话（表示方法/定义/是什么/有哪些/怎么……）后，
+// 还剩实质字词的算有显式主题，返回剩下的主题词；只剩套话的返回 ''。
+// 注意：这只是“有没有明确主题”的判定，不做语义理解；真正含糊的短句
+// （如“举一个具体的例子”）仍走上文承接或澄清。
+const TOPIC_SCAFFOLD_RES = [
+  /举一个具体的例子/g, /具体的例子/g, /表示方法/g, /表示法/g,
+  /怎么证|如何证|求证|试证/g, /为什么成立/g, /是什么/g, /有哪些/g,
+  /是多少/g, /定义/g, /证明/g, /推导/g, /怎么|如何|为什么|为何/g,
+  /意思|解释/g, /举例|例子/g, /请|讲讲|说说|谈谈|介绍|列举|列出/g,
+  /详细|具体|一个|一下|一遍/g, /有没有/g,
+];
+const TOPIC_GENERIC_CHARS = new Set([...'的是吗呢啊吧呀个么什怎哪谁几多还再这那它他她其此请上在有与和及等找讲说谈']);
+function extractTopicNoun(question) {
+  let s = (question || '').trim();
+  if (!s) return '';
+  for (const re of TOPIC_SCAFFOLD_RES) s = s.replace(re, '');
+  s = s.replace(/[\s？?。!！，、；：:·…—\-~～()（）《》"“”‘’]/g, '');
+  let topic = '';
+  for (const ch of s) if (!TOPIC_GENERIC_CHARS.has(ch)) topic += ch;
+  return topic;
+}
+// 追问所指消解（纯函数，2026-12-10 第二轮修复，GPT 终审裁决）：
+// 保留只使用用户历史的原则，优先承接最近明确的用户主题及必要追问链，
+// 不再无条件拼最近两条用户问题。返回：
+//  - resolved：所指已确认。topic 为主题词；topicQuestion 为确立该主题的那轮
+//    用户原问题（本轮明确换题时就是本轮）；query 为首次检索用的 query。
+//  - clarify：没有可确认的先行词（无历史、只有 assistant 历史、历史只有
+//    含糊追问），须进入澄清，不能凭 FAQ 猜主题。
+function resolveFollowUp(question, historyMsgs) {
   const q = (question || '').trim();
-  if (!q) return q;
-  if (!needsRetrievalContext(q)) return q;
+  const currentTopic = extractTopicNoun(q);
+  if (currentTopic) return { status: 'resolved', topic: currentTopic, topicQuestion: q, query: q };
   const hist = Array.isArray(historyMsgs) ? historyMsgs : [];
   const users = hist
     .filter((m) => m && m.role === 'user' && typeof m.content === 'string' && m.content.trim() && m.content.trim() !== q)
     .map((m) => m.content.trim());
-  if (!users.length) return q;
-  return [...users.slice(-2), q].join(' ');
+  for (let i = users.length - 1; i >= 0; i--) {
+    const t = extractTopicNoun(users[i]);
+    if (t) return { status: 'resolved', topic: t, topicQuestion: users[i], query: users[i] + ' ' + q };
+  }
+  return { status: 'clarify', topic: '', topicQuestion: '', query: q };
+}
+function buildRetrievalQuery(question, historyMsgs) {
+  const q = (question || '').trim();
+  if (!q) return q;
+  if (!needsRetrievalContext(q)) return q;
+  return resolveFollowUp(q, historyMsgs).query;
 }
 // 纯寒暄/闲聊判定（纯函数，可离线测）：整条消息只有打招呼、感谢、告别、
 // 应答、问候身份这类话时，ai.js 直接跳过课本检索。
@@ -186,10 +226,14 @@ const vecRows = filterByDistance(vecRowsRaw);
 const topDistance = (vecRowsRaw.length && typeof vecRowsRaw[0].distance === 'number')
   ? vecRowsRaw[0].distance : null;
 // 标准问答匹配：复用问题向量，不额外花钱再调一次 embedding
+// 前两名距离一并取回（dao.kbFaqSearch limit=2）：只作重查日志/诊断用，
+// 采用判定仍只看第 1 名 < 0.3，不动阈值（GPT 第二轮证据缺口）。
 let faq = null;
+let faqDistances = null;
 if (vec) {
 try {
-const frows = await dao.kbFaqSearch(vec, profileId);
+const frows = await dao.kbFaqSearch(vec, profileId, 2);
+if (frows.length) faqDistances = frows.slice(0, 2).map((r) => r.distance);
 if (frows.length && frows[0].distance < FAQ_DISTANCE_THRESHOLD) faq = frows[0];
 } catch (e) {
 console.warn('[rag] 问答库检索失败：', e.message);
@@ -201,7 +245,7 @@ console.warn('[rag] 问答库检索失败：', e.message);
 // 判定为题外问题，整轮不拼课本上下文（关键词链的结果也一并丢弃），上层降级为普通问答。
 // 向量检索本身失败（vec 为空）时不走这条，仍保留纯关键词兜底。
 if (isOffTopic(vec, vecRowsRaw, vecRows, faq)) {
-return { context: '', refs: [], faq: null, topDistance };
+return { context: '', refs: [], faq: null, topDistance, faqDistances };
 }
 // 命中标准问答时只留 2 块教材佐证（2026-10-22 优化）：标准答案已人工校准，
 // 全量 5 块拼进去只是白烧 token、拖慢回答；没命中时保持 topK 不变
@@ -213,7 +257,7 @@ return { context: '', refs: [], faq: null, topDistance };
 const fused = filterKeywordOnlyBlocks(rrfFuse(vecRows, kwRows), vecRows, dao.extractKeywordGrams(question));
 const nonPreface = fused.filter((r) => r.page_start > 0);
 const uniq = (nonPreface.length ? nonPreface : fused).slice(0, faq ? 2 : topK);
-if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance };
+if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances };
 const fmtPage = (r) => {
 if (r.page_start <= 0) return '前言'; // 前言/导引块（PDF 前 7 页，无书页码）
 return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}-${r.page_end}页`;
@@ -225,14 +269,30 @@ const where = [r.book, r.chapter, r.section].filter(Boolean).join('｜');
 return `【教材来源${i + 1}】《${r.book}》${where}，${fmtPage(r)}：\n${r.text}`;
 })
 .join('\n\n');
-const refs = uniq.map((r) => ({
+const refs = uniq.map((r, i) => ({
 book: r.book,
 chapter: r.chapter,
 section: r.section,
 page_start: r.page_start,
 page_end: r.page_end,
+sourceNo: i + 1, // 本轮原始来源编号：与 context 里【教材来源N】的 N 一致，核验与前端映射都靠它
 }));
-return { context, refs, faq, topDistance };
+// FAQ 进同一来源登记表（2026-12-10 第二轮修复，GPT 终审裁决）：FAQ 有书名页码，
+// 却一直没进返回的 refs 白名单，引用它时无法核验、存档。给它分配同套
+// 【教材来源N】编号（排在教材块之后）并加入来源表；教材候选不能冒充 FAQ 的出处。
+if (faq) {
+  faq.sourceNo = refs.length + 1;
+  refs.push({
+    book: faq.book,
+    chapter: faq.chapter || '',
+    section: '',
+    page_start: faq.page_start,
+    page_end: faq.page_end,
+    sourceNo: faq.sourceNo,
+    faq: true,
+  });
+}
+return { context, refs, faq, topDistance, faqDistances };
 }
 
 router.get('/status', ah(async (req, res) => {
@@ -335,6 +395,8 @@ module.exports.searchKbContext = searchKbContext;
 module.exports.buildRetrievalQuery = buildRetrievalQuery;
 module.exports.needsRetrievalContext = needsRetrievalContext;
 module.exports.isAnaphoricQuestion = isAnaphoricQuestion;
+module.exports.extractTopicNoun = extractTopicNoun;
+module.exports.resolveFollowUp = resolveFollowUp;
 module.exports.filterByDistance = filterByDistance;
 module.exports.isOffTopic = isOffTopic;
 module.exports.isSmallTalk = isSmallTalk;

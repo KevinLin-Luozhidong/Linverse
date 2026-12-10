@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { I, Toast, useSwipeBack, useToast} from '../components'
 import {
   listProfiles, createProfile, renameProfile, removeProfileFromDevice,
-  getSettings, saveSettings, getAiKey, setAiKey, getAiKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
+  getSettings, saveSettings, getAiKey, setAiKey, getLegacyKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
+  setCurrentModel, clearStoredModel,
   siteStatus, siteSetPassword, siteReset,
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
@@ -118,8 +119,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const [fontSize, setFontSize] = useState('medium')
   const [theme, setTheme] = useState('system')
 
-  // AI 接口（演示已删，默认 DeepSeek）
-  const [provider, setProvider] = useState('deepseek')
+  // AI 接口（演示已删；默认供应商：启动兜底 'custom'，最终默认以后端设置为准）
+  const [provider, setProvider] = useState('custom')
   const [providerLoaded, setProviderLoaded] = useState(false) // 设置读回来之前，菜单行先显示「加载中…」，别拿默认值 DeepSeek 闪一下
   // 拉模型列表是异步的：回包时要核对供应商/账号还是不是点按钮那会儿的，变了就丢弃旧回包（GPT 审查 M3）
   const providerRef = useRef(provider)
@@ -136,6 +137,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   const providers = PROVIDERS.map((p) => (p.v === 'custom' ? { ...p, label: customName } : p))
   const [endpoint, setEndpoint] = useState('')
   const [key, setKey] = useState('')
+  const [legacyTick, setLegacyTick] = useState(0) // 采用旧 Key 后刷新“已保存的 Key”显示
+  void legacyTick
   // 深度思考开时聊天实际用的是推理模型名（o3 等），输入框里是基础模型名：
   // 生效名字不一样时提示一句，别让人以为输入框的就是实际用的（GPT 审查 M4）
   const effectiveModelHint = (() => {
@@ -160,22 +163,16 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     // DeepSeek，getAiModel()/getAiKey() 不传参会读成上次聊天用的供应商的值
     // （比如智谱的 glm-4v-flash），这时点保存/切供应商就会把智谱的名字存到
     // DeepSeek 名下——设置读回来之后再填，才是各供应商自己的值。
-    if (!profileId) { setKey(getAiKey('deepseek')); setAiModel(getAiModel('deepseek')); setProviderLoaded(true); return }
+    if (!profileId) { setKey(getAiKey('custom')); setAiModel(getAiModel('custom')); setProviderLoaded(true); return }
     getSettings(profileId).then((s) => {
       if (cancelled) return
       setFontSize(s.fontSize || 'medium')
       setTheme(s.theme || 'system')
-      const pv = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'deepseek'
+      const pv = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'custom'
       setProvider(pv)
-      // 旧单 Key 归位纠正：第一次读新表时旧 Key 按聊天里最后用的模型归位，
-      // 但设置里存的供应商更准（他上次在设置里保存的就是那个供应商）——
-      // 如果整表只有一个 Key、又不在设置存的供应商名下，就挪到设置存的供应商名下
-      const keyMap = getAiKeyMap()
-      const saved = Object.keys(keyMap)
-      if (saved.length === 1 && saved[0] !== pv && !keyMap[pv]) {
-        setAiKey(keyMap[saved[0]], pv)
-        setAiKey('', saved[0])
-      }
+      // 项 5：旧单 Key 自动搬家已删除——已明确归属某供应商的 Key，禁止因默认供应商
+      // 不同而自动搬家；归属不明的旧全局 Key 保留为待迁移数据（见“已保存的 Key”下方
+      // 的一键采用），不自动启用、不删除。
       setKey(getAiKey(pv)) // Key 跟着供应商走：读到哪个供应商，就显示哪个的 Key
       // 智谱的模型名以前存在后端设置里：按"账号+接口地址"播种——换了账号或换了地址就按后端重播，
       // 别让上一个账号的模型名串过来（GPT 审查 M4）
@@ -313,7 +310,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       // 后端设置里的 aiModel 只存智谱的模型名（老版本兼容兜底）：其他供应商的模型名只存在本地表里，不往后端写，
       // 否则下次播种会把别的供应商的模型名错当成智谱的
       await saveSettings({ profileId, aiProvider: provider, aiModel: provider === 'custom' ? aiModel.trim() : undefined, aiEndpoint: provider === 'custom' ? endpoint.trim() : undefined })
-      localStorage.setItem('linverse.model', provider)
+      setCurrentModel(provider, profileId, true) // 用户在设置页明确保存的供应商：记为手动选择（按账号存）
       // 自定义的模型名现在属于"这个账号 + 这个接口地址"：把身份记下来，播种就不会拿旧账号的值来盖它（GPT 审查 M4）
       if (provider === 'custom') setCustomModelOrigin(customModelOriginKey(profileId, endpoint))
       setToast('已保存')
@@ -336,6 +333,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     if (!confirmClear) { setConfirmClear(true); return }
     localStorage.removeItem('linverse.deepThink')
     localStorage.removeItem('linverse.model')
+    clearStoredModel(profileId) // 按账号存的模型选择也清掉，回到启动兜底
     setConfirmClear(false)
     setToast('已清理')
   }
@@ -680,6 +678,24 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   onChange={(e) => setKey(e.target.value)} autoComplete="off" />
   <div className="safe-note">Key 只保存在这台设备的浏览器里，不会上传到服务器，换设备需要重新填写；每个供应商的 Key 分开保存，切换供应商时 Key 跟着换</div>
   <div className="safe-note">已保存的 Key：{providers.filter((p) => getAiKey(p.v)).map((p) => p.label).join('、') || '无'}</div>
+  {/* 项 5：旧全局 Key 待迁移——归属不明的旧 Key 已保留、未自动启用；用户点“采用”才转入当前账号 */}
+  {(() => {
+    const legacyMap = getLegacyKeyMap()
+    const pending = providers.filter((p) => legacyMap[p.v] && !getAiKey(p.v))
+    if (pending.length === 0) return null
+    return (
+      <div className="safe-note">旧版全局 Key 待迁移（未自动启用）：{pending.map((p) => p.label).join('、')}
+        {pending.map((p) => (
+          <button key={p.v} className="cap-btn" style={{ marginLeft: 6 }} onClick={() => {
+            setAiKey(legacyMap[p.v], p.v, profileId)
+            setKey(p.v === provider ? legacyMap[p.v] : key)
+            setLegacyTick((t) => t + 1)
+            setToast(`已采用旧 ${p.label} Key`)
+          }}>采用{p.label}旧 Key</button>
+        ))}
+      </div>
+    )
+  })()}
   </div>
   <button className="btn" style={{ width: '100%' }} onClick={saveAi} disabled={savingAi}>{savingAi ? '保存中…' : '保存'}</button>
   </>),

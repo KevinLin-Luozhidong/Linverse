@@ -190,7 +190,13 @@ export interface AskParams {
   historyMsgs?: { role: string; content: string }[]; // 多轮对话：最近 N 条历史消息
 }
 
-export interface KbRef { book: string; chapter: string; section: string; page_start: number; page_end: number }
+export interface KbRef {
+  book: string; chapter: string; section: string; page_start: number; page_end: number
+  // 后端核验结果携带的本轮原始来源编号（项 4）：前端按它映射书名；无编号的是旧存档，不猜映射
+  sourceNo?: number
+  // true = 标准问答（FAQ）来源，与教材块共用同一套编号
+  faq?: boolean
+}
 
 // 模型列表：问供应商的 /models 要实时列表（用该供应商存的 Key），设置页做成点选
 export const listModels = async (model: string, profileId?: string): Promise<string[]> => {
@@ -337,12 +343,12 @@ export const deleteMistake = (id: string, profileId?: string) =>
 // ---- OCR ----
 // 自动带上本地 AI Key 和当前供应商：以前只传 imageUrl，后端拿不到 Key 静默返回空文本
 export const ocr = (imageUrl: string, profileId?: string) => {
-  const model = localStorage.getItem('linverse.model') || 'deepseek'
+  const model = getCurrentModel(profileId)
   return post<{ text: string; error?: string }>('/ocr', {
     imageUrl,
     model,
     modelName: effectiveModelName(model, false) || undefined,
-    aiKey: getAiKey(model) || undefined,
+    aiKey: getAiKey(model, profileId) || undefined,
     profileId: profileId || undefined, // custom 模型时后端用它取 endpoint
   })
 }
@@ -473,9 +479,99 @@ export const setAvatar = async (id: string, avatarUrl: string) => {
   return p
 }
 
+// ---- 模型选择与 Key 按账号隔离（GPT 终审项 5）----
+// 旧版把当前模型（linverse.model）和 Key 表（linverse.aiKeys / linverse.aiModels）
+// 全局只存一份：账号 B 登录会沿用账号 A 的模型和 Key——跨账号复用 Key 是阻塞项，
+// 必须解除。现在起按账号存（键是账号 id），新建/登录恢复/认领/切换都走同一套：
+//   linverse.modelByProfile = { 账号id: 供应商 }、linverse.aiKeysByProfile、linverse.aiModelsByProfile
+// 读不到就回落到启动兜底 'custom'，最终默认以后端 s.aiProvider 为准
+// （Assistant 首次载入当前账号时从后端设置读）。
+// 旧全局表不删除：归属不明的旧 Key 保留为待迁移数据，设置页可由用户一键采用，
+// 不自动启用、也不直接删除用户已有 Key。
+const MODEL_BY_PROFILE = 'linverse.modelByProfile'
+const AI_KEYS_BY_PROFILE = 'linverse.aiKeysByProfile'
+const AI_MODELS_BY_PROFILE = 'linverse.aiModelsByProfile'
+// 用户主动选过的模型（按账号记）：Settings 保存或模型菜单点选时记一笔；
+// Assistant 首次载入账号时，有这笔记录的用用户选过的，没有才读后端默认。
+const MODEL_MANUAL_BY_PROFILE = 'linverse.modelManualByProfile'
+// 旧全局表一次性认领：只认领一次、只认领给认领时登录的账号，之后换账号不再认领。
+const PROFILE_SCOPED_ADOPTED = 'linverse.profileScopedAdopted'
+function readJsonMap(key: string): Record<string, any> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || '{}')
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+function writeJsonMap(key: string, map: Record<string, any>) {
+  try { localStorage.setItem(key, JSON.stringify(map)) } catch {}
+}
+function pidFor(profileId?: string | null): string | null {
+  return profileId || getPid()
+}
+function adoptLegacyOnce() {
+  try {
+    if (localStorage.getItem(PROFILE_SCOPED_ADOPTED)) return
+    const pid = getPid()
+    if (!pid) return
+    const keys = migrateLegacyKey() // 旧全局 Key 表（可能含单 Key 迁移结果）
+    const models = readAiModels()
+    const globalModel = localStorage.getItem('linverse.model')
+    if (Object.keys(keys).length) {
+      const all = readJsonMap(AI_KEYS_BY_PROFILE)
+      if (!all[pid]) { all[pid] = keys; writeJsonMap(AI_KEYS_BY_PROFILE, all) }
+    }
+    if (Object.keys(models).length) {
+      const all = readJsonMap(AI_MODELS_BY_PROFILE)
+      if (!all[pid]) { all[pid] = models; writeJsonMap(AI_MODELS_BY_PROFILE, all) }
+    }
+    if (globalModel) {
+      const all = readJsonMap(MODEL_BY_PROFILE)
+      if (!all[pid]) { all[pid] = globalModel; writeJsonMap(MODEL_BY_PROFILE, all) }
+    }
+    localStorage.setItem(PROFILE_SCOPED_ADOPTED, '1')
+  } catch {}
+}
+// 当前选中供应商：按账号取，没存过回落到启动兜底 'custom'（最终默认以后端为准，见 Assistant）。
+export const getCurrentModel = (profileId?: string | null): string => {
+  adoptLegacyOnce()
+  const pid = pidFor(profileId)
+  const map = readJsonMap(MODEL_BY_PROFILE)
+  return (pid && map[pid]) || 'custom'
+}
+export const setCurrentModel = (m: string, profileId?: string | null, manual = false) => {
+  const pid = pidFor(profileId)
+  if (!pid) return
+  const map = readJsonMap(MODEL_BY_PROFILE)
+  map[pid] = m
+  writeJsonMap(MODEL_BY_PROFILE, map)
+  if (manual) {
+    const mm = readJsonMap(MODEL_MANUAL_BY_PROFILE)
+    mm[pid] = m
+    writeJsonMap(MODEL_MANUAL_BY_PROFILE, mm)
+  }
+}
+// 该账号的用户是否主动选过模型（菜单点选 / 设置页保存）
+export const hasManualModelChoice = (profileId?: string | null): boolean => {
+  const pid = pidFor(profileId)
+  return !!(pid && readJsonMap(MODEL_MANUAL_BY_PROFILE)[pid])
+}
+// 清理界面偏好缓存用：清掉当前账号的模型选择（含手动记录），回到启动兜底。
+export const clearStoredModel = (profileId?: string | null) => {
+  const pid = pidFor(profileId)
+  if (!pid) return
+  const map = readJsonMap(MODEL_BY_PROFILE)
+  delete map[pid]
+  writeJsonMap(MODEL_BY_PROFILE, map)
+  const mm = readJsonMap(MODEL_MANUAL_BY_PROFILE)
+  delete mm[pid]
+  writeJsonMap(MODEL_MANUAL_BY_PROFILE, mm)
+}
+
 // AI Key 存取：只放 localStorage，不经过后端
-// 多 Key：每个供应商各存各的 Key（linverse.aiKeys = { deepseek:'…', custom:'…' }），
+// 多 Key：每个供应商各存各的 Key（旧全局表 linverse.aiKeys = { deepseek:'…', custom:'…' }），
 // 切换模型不用重填 Key，前端按当前模型取对应的 Key 随请求带给后端。
+// 项 5：现在起按账号存（linverse.aiKeysByProfile = { 账号id: { 供应商: Key } }），
+// 旧全局表只作待迁移数据保留，不再自动启用。
 const AI_KEYS = 'linverse.aiKeys'
 const AI_KEY = 'linverse.aiKey' // 旧版单 Key，第一次读新表时迁移后删除
 function readAiKeys(): Record<string, string> {
@@ -497,15 +593,23 @@ function migrateLegacyKey(): Record<string, string> {
   localStorage.removeItem(AI_KEY)
   return map
 }
-// 取 Key：传模型就取该供应商的；不传取当前选中模型的（老调用方兼容）
-export const getAiKey = (model?: string) => {
-  const map = migrateLegacyKey()
-  if (model) return map[model] || ''
-  const current = localStorage.getItem('linverse.model') || 'deepseek'
-  return map[current] || ''
+// 取 Key：传模型就取该供应商的；不传取当前选中模型的（老调用方兼容）。
+// 按账号取：没登录过的账号取不到上一账号的 Key（设置加载期间也不发送上一账号的 Key）。
+export const getAiKey = (model?: string, profileId?: string | null) => {
+  adoptLegacyOnce()
+  const pid = pidFor(profileId)
+  const map = (pid && readJsonMap(AI_KEYS_BY_PROFILE)[pid]) || {}
+  const m = model || getCurrentModel(pid)
+  return map[m] || ''
 }
-// 读整张 Key 表（副本）：设置页用它显示"哪些供应商已保存 Key"、纠正旧 Key 归位
-export const getAiKeyMap = (): Record<string, string> => ({ ...migrateLegacyKey() })
+// 读当前账号整张 Key 表（副本）：设置页用它显示"哪些供应商已保存 Key"
+export const getAiKeyMap = (profileId?: string | null): Record<string, string> => {
+  adoptLegacyOnce()
+  const pid = pidFor(profileId)
+  return { ...((pid && readJsonMap(AI_KEYS_BY_PROFILE)[pid]) || {}) }
+}
+// 旧全局 Key 表（待迁移数据，只读）：设置页据此提示用户一键采用；不自动启用、不删除。
+export const getLegacyKeyMap = (): Record<string, string> => ({ ...migrateLegacyKey() })
 
 // ---- "自定义"那栏的名字：用户自己定，存在本地；没定过就按接口地址猜 ----
 // 不能全写死叫"智谱"：这栏换成别的供应商时，名字得跟着换（用户 2026-11-14 纠正）
@@ -546,8 +650,12 @@ function readAiModels(): Record<string, string> {
     return v && typeof v === 'object' ? v : {}
   } catch { return {} }
 }
-export const getAiModelMap = (): Record<string, string> => ({ ...readAiModels() })
+export const getAiModelMap = (profileId?: string | null): Record<string, string> => {
+  const pid = pidFor(profileId)
+  return { ...((pid && readJsonMap(AI_MODELS_BY_PROFILE)[pid]) || {}) }
+}
 // 取模型名：传供应商就取他的；不传取当前选中供应商的；没存过就返回建议值
+// （按账号取；自愈规则同下）。
 // 模型名的"娘家"：各家模型名的前缀是固定的（glm- 是智谱、deepseek- 是 DeepSeek……）。
 // 某供应商名下存了别家的模型名，调接口一定报"模型不存在"，只能是串过去的脏数据，
 // 不是用户有意填的——读到就当没存过，返回建议值，并把脏数据清掉（自愈）。
@@ -557,9 +665,11 @@ const MODEL_FAMILY: { re: RegExp; provider: string }[] = [
   { re: /^gemini-/i, provider: 'gemini' },
   { re: /^(gpt-|chatgpt-|o1|o3|o4)(-|$)/i, provider: 'openai' },
 ]
-export const getAiModel = (model?: string) => {
-  const m = model || localStorage.getItem('linverse.model') || 'deepseek'
-  const map = readAiModels()
+export const getAiModel = (model?: string, profileId?: string | null) => {
+  const pid = pidFor(profileId)
+  const m = model || getCurrentModel(pid)
+  const all = readJsonMap(AI_MODELS_BY_PROFILE)
+  const map = { ...((pid && all[pid]) || {}) }
   const stored = map[m]
   if (stored) {
     // "自定义"那栏接口地址用户随便填，不校验（他可能把自定义指向别家兼容接口）
@@ -567,7 +677,7 @@ export const getAiModel = (model?: string) => {
       const family = MODEL_FAMILY.find((f) => f.re.test(stored))
       if (family && family.provider !== m) {
         delete map[m]
-        localStorage.setItem(AI_MODELS, JSON.stringify(map))
+        if (pid) { all[pid] = map; writeJsonMap(AI_MODELS_BY_PROFILE, all) }
         return AI_MODEL_PREFILLS[m] || ''
       }
     }
@@ -575,12 +685,16 @@ export const getAiModel = (model?: string) => {
   }
   return AI_MODEL_PREFILLS[m] || ''
 }
-export const setAiModel = (name: string, model?: string) => {
-  const m = model || localStorage.getItem('linverse.model') || 'deepseek'
-  const map = readAiModels()
+export const setAiModel = (name: string, model?: string, profileId?: string | null) => {
+  const pid = pidFor(profileId)
+  if (!pid) return
+  const m = model || getCurrentModel(pid)
+  const all = readJsonMap(AI_MODELS_BY_PROFILE)
+  const map = { ...(all[pid] || {}) }
   if (name) map[m] = name
   else delete map[m]
-  localStorage.setItem(AI_MODELS, JSON.stringify(map))
+  all[pid] = map
+  writeJsonMap(AI_MODELS_BY_PROFILE, all)
 }
 // 自定义模型名只属于"某个账号 + 某个接口地址"：GPT 审查 M4——以前只按 custom 存，
 // 账号 B 会沿用账号 A 播种的 glm-4v-flash，盖掉自己后端正确的 llama3。
@@ -597,7 +711,7 @@ export const setCustomModelOrigin = (v: string) => {
 export const seedCustomModel = (profileId: string | null, aiModel?: string, aiEndpoint?: string) => {
   const key = customModelOriginKey(profileId, aiEndpoint)
   if (getCustomModelOrigin() === key) return // 身份没变：本地的就是这个账号这个地址的，别动
-  setAiModel(aiModel || '', 'custom') // 身份变了：按后端设置重播，后端没填就把旧账号的值清掉
+  setAiModel(aiModel || '', 'custom', profileId) // 身份变了：按后端设置重播，后端没填就把旧账号的值清掉
   setCustomModelOrigin(key)
 }
 // 有效模型名：真正拿去问的名字，顶栏显示和发请求都用它，保证显示的和实际用的一致。
@@ -611,12 +725,17 @@ export const effectiveModelName = (model: string, deepThink?: boolean) => {
   if (model === 'gemini' && !/gemini-(2\.5|3)/.test(base)) return 'gemini-2.5-flash'
   return base
 }
-export const setAiKey = (k: string, model?: string) => {
-  const map = migrateLegacyKey()
-  const m = model || localStorage.getItem('linverse.model') || 'deepseek'
+export const setAiKey = (k: string, model?: string, profileId?: string | null) => {
+  adoptLegacyOnce()
+  const pid = pidFor(profileId)
+  if (!pid) return
+  const m = model || getCurrentModel(pid)
+  const all = readJsonMap(AI_KEYS_BY_PROFILE)
+  const map = { ...(all[pid] || {}) }
   if (k) map[m] = k
   else delete map[m]
-  localStorage.setItem(AI_KEYS, JSON.stringify(map))
+  all[pid] = map
+  writeJsonMap(AI_KEYS_BY_PROFILE, all)
 }
 
 // 账号 ID 双存储：localStorage 为主，cookie 为备。

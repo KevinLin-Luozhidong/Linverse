@@ -936,16 +936,19 @@ async function kbSearch(embedding, topK = 5, profileId) {
 
 // 高频问答检索：把问题转成向量，在 kb_faq 里找最像的一道标准问答，
 // 返回余弦距离最小的一条（调用方按阈值决定是否采用）。
-async function kbFaqSearch(embedding, profileId) {
+async function kbFaqSearch(embedding, profileId, limit = 1) {
   const vec = '[' + embedding.join(',') + ']';
   const pid = profileId === undefined || profileId === null || Number.isNaN(Number(profileId)) ? null : Number(profileId);
+  // limit 只取前两名作日志/诊断用（GPT 第二轮证据缺口：要记录 FAQ 前两名距离，
+  // LIMIT 1 的旧查询拿不到第二名）；采用判定仍只看第 1 名 < 0.3，不动阈值。
+  const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 5) : 1;
   const r = await query(
     `SELECT book, chapter, question, answer, page_start, page_end,
             (embedding <=> $1::vector) AS distance
      FROM kb_faq
      ${pid === null ? '' : 'WHERE profile_id IN (0, $2)'}
      ORDER BY distance ASC
-     LIMIT 1`,
+     LIMIT ${n}`,
     pid === null ? [vec] : [vec, pid]
   );
   return r.rows;

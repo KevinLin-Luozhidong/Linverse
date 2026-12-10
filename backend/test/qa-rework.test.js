@@ -44,6 +44,8 @@ searchKbContext: async () => { searchCalls++; return searchResult; },
 buildRetrievalQuery: (q) => q,
 isSmallTalk: realKb.isSmallTalk,
 isAnaphoricQuestion: realKb.isAnaphoricQuestion,
+resolveFollowUp: realKb.resolveFollowUp,
+needsRetrievalContext: realKb.needsRetrievalContext,
 });
 
 const router = require('../src/routes/ai.js');
@@ -84,22 +86,22 @@ const refs2 = [
 ];
 
 describe('引用核验 verifyCitations（GPT 方案 2 裁决）', () => {
-it('是本轮唯一来源 ID', () => {
+it('是本轮唯一来源 ID，并携带原始来源编号 sourceNo', () => {
 const r = verifyCitations('答案见【教材来源2】。', refs2);
-assert.deepEqual(r.verified, [refs2[1]]);
+assert.deepEqual(r.verified, [{ ...refs2[1], sourceNo: 2 }]);
 assert.equal(r.status, 'verified');
 });
 it('展开区间', () => {
 const r = verifyCitations('见【教材来源1–2】。', refs2);
 assert.equal(r.verified.length, 2);
 });
-it('（参考：《书名》第X页）按书名＋页码匹配', () => {
+it('（参考：《书名》第X页）按书名＋页码匹配，并携带原始来源编号', () => {
 const r = verifyCitations('（参考：《数学必修二》第24页）', refs2);
-assert.deepEqual(r.verified, [refs2[0]]);
+assert.deepEqual(r.verified, [{ ...refs2[0], sourceNo: 1 }]);
 });
 it('只有页码的简写：单本书命中收，命中多本书判歧义不收', () => {
 const one = verifyCitations('必修一 p69', refs2);
-assert.deepEqual(one.verified, [refs2[1]]);
+assert.deepEqual(one.verified, [{ ...refs2[1], sourceNo: 2 }]);
 const amb = verifyCitations('教材 p24', [
 { book: '数学必修二', page_start: 24, page_end: 24},
 { book: '物理必修一', page_start: 24, page_end: 24},
@@ -193,7 +195,7 @@ const res = await callAsk({ question: 'demand 的音标是什么'});
 assert.equal(classifyCalls, 0);
 assert.equal(res.jsonBody.gate, 'retrieval');
 assert.equal(res.jsonBody.kbUsed, true);
-assert.deepEqual(res.jsonBody.kbRefs, [refs2[0]]);
+assert.deepEqual(res.jsonBody.kbRefs, [{ ...refs2[0], sourceNo: 1 }]);
 assert.deepEqual(res.jsonBody.kbCandidates, refs2);
 assert.equal(res.jsonBody.citationStatus, 'verified');
 });

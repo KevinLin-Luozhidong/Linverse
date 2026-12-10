@@ -39,6 +39,8 @@ stubModule(require.resolve('../src/routes/kb.js'), {
   buildRetrievalQuery: (q) => q,
   isSmallTalk: realKb.isSmallTalk,
   isAnaphoricQuestion: realKb.isAnaphoricQuestion,
+  resolveFollowUp: realKb.resolveFollowUp,
+  needsRetrievalContext: realKb.needsRetrievalContext,
 });
 
 const router = require('../src/routes/ai.js');
@@ -137,7 +139,7 @@ describe('/ask 路由 doKb 作用域回归', () => {
       assert.equal(err, null, err && err.message);
       const assistantCall = calls.find((c) => c[2] === 'assistant');
       assert.ok(assistantCall, '没存 assistant 消息');
-      assert.deepEqual(assistantCall[4], { kbRefs: refs, citationStatus: 'verified' });
+      assert.deepEqual(assistantCall[4], { kbRefs: [{ ...refs[0], sourceNo: 1 }], citationStatus: 'verified' });
       const userCall = calls.find((c) => c[2] === 'user');
       assert.ok(userCall, '没存 user 消息');
       assert.equal(userCall[4], undefined);

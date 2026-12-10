@@ -6,7 +6,7 @@ const dao = require('../db/dao');
 const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse } = require('../ai/providers');
 const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
-const { isSmallTalk, isAnaphoricQuestion } = require('./kb');
+const { isSmallTalk, isAnaphoricQuestion, resolveFollowUp } = require('./kb');
 
 // 客户端 IP：Vercel 把真实 IP 放在 x-forwarded-for 第一位（额度频率限制按它分桶）
 function clientIp(req) {
@@ -137,7 +137,10 @@ function verifyCitations(answer, refs) {
   const sent = Array.isArray(refs) ? refs : [];
   const verified = new Map();
   const text = String(answer || '');
-  const add = (i) => { if (i >= 0 && i < sent.length) verified.set(i, sent[i]); };
+  // 核验结果携带本轮原始来源编号（2026-12-10 第二轮修复，项 4）：verified 里的
+  // 每个引用都带 sourceNo（即正文【教材来源N】的 N），前端按编号映射书名；
+  // 不能按核验后数组的位置找编号（正文只引用【教材来源4】时数组下标是 0、原编号仍是 4）。
+  const add = (i) => { if (i >= 0 && i < sent.length) verified.set(i, { ...sent[i], sourceNo: i + 1 }); };
   const norm = (s) => String(s || '').replace(/\s+/g, '');
   const inRange = (r, ps, pe) => {
     const rs = r.page_start > 0 ? r.page_start : 1;
@@ -187,37 +190,98 @@ function verifyCitations(answer, refs) {
 // 现在改成有条件采用：教材只在与本轮问题和对话主题相关时才作依据，不相关就忽略。
 function buildFinalQuestion(question, faq, context) {
   const q = (question || '').trim();
-  // 标准问答命中：人工校准过的答案放最前面，优先级最高——但只在它确实回答了本轮问题时
+  // 候选标准问答（2026-12-10 第二轮修复，GPT 终审裁决 P1）：改称候选，不再保证
+  // “与用户问题高度相关”；采用条件是对象、具体所问和适用条件均与当前问题及
+  // 已确认的上下文一致，不一致就忽略。采用时保留准确术语、数字和符号；本轮
+  // 要求的解释或证明另段提供，FAQ 裸结论不能替代证明。撤掉整份回答“一字不许
+  // 增删、不许扩写”的限制（原措辞会把错配的 FAQ 也锁死成答案）。
+  // FAQ 有自己的来源编号时（searchKbContext 已登记），块头带上它，引用可核验。
+  const faqNo = faq && faq.sourceNo ? `｜教材来源${faq.sourceNo}` : '';
   const faqBlock = faq
-    ? `【标准问答】下面这道问答与用户问题高度相关，答案已经人工校准过（直接取自教材原文），如果它确实回答了本轮问题，必须逐字照抄它的答案作答，一字不许改写、不许换词、不许增删、不许扩写：数字、术语、符号、标点全部原文照抄（数学符号和公式尤其不许"翻译"成英文单词、不许改成 LaTeX；√、≤、∈、∪ 等一律保留原样）：\n问：${faq.question}\n答：${faq.answer}\n（参考：《${faq.book}》第${faq.page_start}页）\n\n---\n`
+    ? `【候选标准问答${faqNo}】下面这道问答是候选标准答案，只在它与本轮问题及已确认的对话主题一致时才采用：问的对象、具体所问和适用条件都要对得上；对不上就忽略它、按对话主题回答。采用时保留答案里的准确术语、数字和符号；本轮如果还要求解释或证明，在另一段另行给出，单凭这条问答的裸结论不能代替证明或解释：\n问：${faq.question}\n答：${faq.answer}\n（参考：《${faq.book}》第${faq.page_start}页）\n\n---\n`
     : '';
   return (
     faqBlock +
-    `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处（书名和页码都是真的，直接照抄）：\n\n${context}\n\n---\n` +
+    `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n` +
     `用户问题：${q}\n\n` +
     `要求：教材内容只在与本轮问题和对话主题相关时才作为回答依据；如果教材内容与对话主题不符（比如上文在讲集合、教材却在讲函数），忽略不相关的材料、按对话主题回答；如果教材内容不足以回答，就用你自己的知识补足，但要说明哪些部分超出了教材范围；` +
+    `当相关教材明确列出本题所需元素时，原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换；` +
     `引用教材时，在句末写【教材来源N】（N 就是上文【教材来源N】的编号，直接照抄编号，不要自己编号、不要写不存在的编号）；` +
     `严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号。`
   );
 }
 
+// 证明指导构造（2026-12-10 第二轮修复，GPT 终审裁决 Q12 P0＋P2 合成块）：
+// 统一的证明指导，只依据原始用户问题及已确认的追问所指判断题型，覆盖“证明、
+// 求证、怎么证、为什么成立”等问法；不能扫描拼入教材后的全文来触发（否则教材
+// 里出现“证明”就会误触发）。一般证明题只加步骤要求，向量证明题再加向量算例。
+// 范式用不同标号的正六边形（PQRSTU、中心 M），保留完整依据：实际写出坐标和
+// 减法，不能压缩成另一条抽象要求；也不把 Q12 完整答案无条件追加到所有问题共
+// 用的 system（标号照搬、非证明题套用证明结构的风险）。
+// 步骤要求写具体：核对标号与条件；由已知建立坐标或几何关系；写出中间运算或
+// 完整几何推导；验证后下结论。结论不成立时指出问题，不得强行证明。
+// 关于对称性（GPT 诊断纠正）：“对称性不是证明”表述过头——明确给出对称变换
+// 并证明它如何对应有向线段可以构成证明；不合格的是省略对应关系、只声称结果成立。
+const PROOF_TRIGGER_RE = /证明|求证|试证|推导|怎么证|如何证|为什么成立/;
+const PROOF_VECTOR_RE = /向量|矢量/;
+function buildProofGuidance(question, topicQuestion) {
+  const text = [(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean).join(' ');
+  if (!PROOF_TRIGGER_RE.test(text)) return '';
+  const steps = '证明步骤要求：先核对题目的标号与已知条件；再由已知建立坐标或几何关系；然后写出中间运算或完整几何推导；最后验证后下结论。结论不成立时指出问题，不得强行证明。不要只写“由对称性可知同向等长”就结束——若用对称性，必须写明是哪个对称变换、它把哪条有向线段对应到哪条，并据此比较方向与长度。';
+  if (!PROOF_VECTOR_RE.test(text)) return `【证明题要求】\n${steps}`;
+  const example = '【向量证明范式（供参考，不是本题答案）】正六边形 PQRSTU，中心为 M，边长（半径）为 r＞0。以 MP 方向为 x 轴正向，Q 在上半平面。相邻顶点与中心的夹角为 60°，得 P＝(r，0)，Q＝(r/2，√3·r/2)，R＝(−r/2，√3·r/2)。分别相减：RQ→＝Q−R＝(r/2−(−r/2)，√3·r/2−√3·r/2)＝(r，0)；MP→＝P−M＝(r，0)−(0，0)＝(r，0)。两向量坐标相同，故 RQ→＝MP→。';
+  return `【证明题要求】\n${steps}\n${example}`;
+}
 
-// 干净优先检索（2026-12-10 验收根因修法，321288d 保留）：先用原题查一次；
-// 只有查不到（无 refs 且无 faq）或头名距离很弱（top-1 distance > 0.55）时，
-// 才拼上文重查一次——真正的指代追问靠兜底找回主题。重查失败时保留干净查
-// 的结果，不把整轮拖垮。返回 searchKbContext 的原始结果（含 topDistance）。
+
+// 干净优先检索（2026-12-10 验收根因修法，321288d 保留；第二轮 GPT 终审修订）：
+// 分开处理独立问题与依赖上下文的追问。
+//  - 已确认所指的追问：直接用消歧 query 做首次检索，不再先让裸问句竞争 FAQ；
+//    FAQ、向量、关键词三路共用这一个 query（searchKbContext 内部同一 query）。
+//    上下文检索失败（无材料）时清空本次检索材料，保留已确认主题交给正常回答
+//    流程，不能回退到裸问句的错误 FAQ。
+//  - 无可确认先行词的追问：不检索，返回澄清标记，调用方走澄清流程。
+//  - 独立问题：保留干净优先——先用原题查一次；只有查不到（无 refs 且无 faq）
+//    或头名距离很弱（top-1 distance > 0.55）时，才拼上文重查一次。
+//    重查失败时保留干净查的结果，不把整轮拖垮。
+// 无条件重查日志（GPT 第二轮证据缺口）：只要本题可能需要上文，就记录重查
+// query 与 FAQ 前两名距离，无论干净查弱不弱——诊断时才有据可查。
+// 返回 searchKbContext 的原始结果（含 topDistance、faqDistances），另附
+// resolvedTopic/topicQuestion（已确认的追问主题）或 needsClarification。
 // 关卡和主流程共用：关卡先跑一次、结果缓存，主流程不再重复查（不烧两次
 // embedding）。
 async function retrieveKbCleanFirst(retrievalText, historyMsgs, profileId) {
-  const { searchKbContext, buildRetrievalQuery } = require('./kb');
-  let kbResult = await searchKbContext(retrievalText, 5, profileId);
+  const { searchKbContext, buildRetrievalQuery, resolveFollowUp, needsRetrievalContext } = require('./kb');
+  const q = (retrievalText || '').trim();
+  if (needsRetrievalContext(q)) {
+    const r = resolveFollowUp(q, historyMsgs);
+    if (r.status === 'clarify') {
+      return { context: '', refs: [], faq: null, topDistance: null, faqDistances: null, needsClarification: true };
+    }
+    if (r.query !== q) {
+      try {
+        const ctxResult = await searchKbContext(r.query, 5, profileId);
+        console.log('[rag] 指代追问直接用消歧 query 首查', JSON.stringify({ query: r.query.slice(0, 80), faqTop2: ctxResult.faqDistances || null, hasFaq: !!ctxResult.faq, hasContext: !!ctxResult.context }));
+        if (!ctxResult.faq && !ctxResult.context) {
+          console.warn('[rag] 上下文检索无材料，清空检索材料、保留已确认主题：', r.topic);
+        }
+        return { ...ctxResult, resolvedTopic: r.topic, topicQuestion: r.topicQuestion };
+      } catch (e) {
+        console.warn('[rag] 上下文检索失败，清空本次检索材料、保留已确认主题：', e.message);
+        return { context: '', refs: [], faq: null, topDistance: null, faqDistances: null, resolvedTopic: r.topic, topicQuestion: r.topicQuestion };
+      }
+    }
+  }
+  let kbResult = await searchKbContext(q, 5, profileId);
   const cleanWeak = !kbResult.faq && (!kbResult.context ||
     (kbResult.topDistance != null && kbResult.topDistance > 0.55));
-  if (cleanWeak) {
-    const retryQuery = buildRetrievalQuery(retrievalText, historyMsgs);
-    if (retryQuery !== retrievalText) {
+  if (needsRetrievalContext(q)) {
+    const retryQuery = buildRetrievalQuery(q, historyMsgs);
+    console.log('[rag] 重查评估', JSON.stringify({ q: q.slice(0, 40), cleanWeak, retryQuery: retryQuery.slice(0, 80), faqTop2: kbResult.faqDistances || null }));
+    if (cleanWeak && retryQuery !== q) {
       try {
         const retry = await searchKbContext(retryQuery, 5, profileId);
+        console.log('[rag] 重查结果', JSON.stringify({ retryQuery: retryQuery.slice(0, 80), faqTop2: retry.faqDistances || null, hasFaq: !!retry.faq, hasContext: !!retry.context }));
         if (retry.faq || retry.context) kbResult = retry;
       } catch (e) {
         console.warn('[rag] 上文兜底重查失败，保留干净查结果：', e.message);
@@ -325,6 +389,9 @@ router.post('/ask', ah(async (req, res) => {
   //  打招呼/新闻/带图/关了 KB 时跳过关卡。拒答文案不再用“课本里没有”作理由。
   // 关卡提示词唯一来源：providers.RELEVANCE_GATE_PROMPT（classifyRelevance 内部用），
   // 离线关卡检查也读同一处，改动须同步重跑离线检查。
+  // 追问所指消解（2026-12-10 第二轮修复）：纯函数、无 I/O；关卡、主流程、
+  // 证明指导共用同一份消解结果，避免各处各判各的。
+  const followUp = resolveFollowUp(question.trim(), Array.isArray(historyMsgs) ? historyMsgs : []);
   let preRetrieved = null;
   let refusedOffTopic = false;
   let needsClarification = false;
@@ -332,6 +399,14 @@ router.post('/ask', ah(async (req, res) => {
   if (useKb && !imageUrl && !isSmallTalk(question.trim()) && !isNewsQuestion(question.trim())) {
     try {
       if (isStream) openStream('正在查课本…');
+      // 所指确认先于检索强命中（GPT 第二轮裁决）：指代式追问、无可确认先行词时
+      // 直接走澄清，不跑检索——FAQ 命中不能充当“指代已消歧”的证据。
+      const anaphoricUnresolved = isAnaphoricQuestion(question.trim()) && followUp.status === 'clarify';
+      if (anaphoricUnresolved) {
+        needsClarification = true;
+        gatePath = 'clarify';
+        console.log('[relevance] 指代追问无可确认先行词，走澄清', { q: question.trim().slice(0, 30) });
+      } else {
       // 时效问题跳过检索先行（见上条注释），直进分类器
       if (!isTimeSensitive(question.trim())) {
         const kbResult = await retrieveKbCleanFirst(question.trim(), Array.isArray(historyMsgs) ? historyMsgs : [], profileId);
@@ -349,11 +424,6 @@ router.post('/ask', ah(async (req, res) => {
         const gateQuestion = (anaphoric && histUsers.length)
           ? '上文：' + histUsers.slice(-2).join(' ') + '\n本题：' + question.trim()
           : question.trim();
-        if (anaphoric && !histUsers.length && !isTimeSensitive(question.trim())) {
-          needsClarification = true;
-          gatePath = 'clarify';
-          console.log('[relevance] 指代追问无上文可消歧，走澄清', { q: question.trim().slice(0, 30) });
-        } else {
         const builtin = getBuiltinLine();
         const g = await classifyRelevance(gateQuestion, builtin);
         const raw = String(g || '').trim();
@@ -371,7 +441,7 @@ router.post('/ask', ah(async (req, res) => {
         } else {
           gatePath = 'uncertain';
         }
-        }
+      }
       }
     } catch (e) {
       console.warn('[relevance] 相关性关卡失败，放行：', e.message);
@@ -444,11 +514,14 @@ router.post('/ask', ah(async (req, res) => {
   // 澄清流程（2026-12-10 GPT 方案 1 裁决）：关卡回“待澄清”时，主流程承担澄清——
   // 在发给模型的问题里加一句追问指示（覆盖所有线路及备用模型，走同一份 finalQuestion）；
   // 存档的用户问题仍是原问题，不带这句。
+  // 澄清轮跳过教材拼接（2026-12-10 第二轮修复，GPT 终审裁决）：关卡已判“所指
+  // 无法确认”时，doKb 和后续主流程都不得再把 FAQ/教材拼进问题，防止稍后重新
+  // 塞入错配的 FAQ。
   const modelQuestion = needsClarification
     ? question.trim() + '\n（如果这个问题指代不明或缺少关键信息，请先反问用户确认所指，不要直接作答或猜测。）'
     : question.trim();
   let finalQuestion = modelQuestion;
-  if (doKb) {
+  if (doKb && !needsClarification) {
     try {
       // 图片题：只拿“请讲讲这张图里的题目”这种通用问法去检索，检索不到题目
       // 的学科内容（实测：生物题检出 4 块数学集合/函数块 + 1 块生物块），因为
@@ -478,16 +551,33 @@ router.post('/ask', ah(async (req, res) => {
       const kbResult = (preRetrieved && !imageUrl)
         ? preRetrieved
         : await retrieveKbCleanFirst(retrievalText, historyMsgs, profileId);
-      const { context, refs, faq } = kbResult;
-      if (faq || context) {
-        kbUsed = true;
-        kbRefs = refs;
-        finalQuestion = buildFinalQuestion(modelQuestion, faq, context);
+      // 检索侧才发现所指无法确认（关卡未覆盖的路径，如带图时关卡跳过）：
+      // 同样走澄清，不拼教材。
+      if (kbResult.needsClarification) {
+        needsClarification = true;
+        finalQuestion = question.trim() + '\n（如果这个问题指代不明或缺少关键信息，请先反问用户确认所指，不要直接作答或猜测。）';
+      } else {
+        const { context, refs, faq } = kbResult;
+        if (faq || context) {
+          kbUsed = true;
+          kbRefs = refs;
+          finalQuestion = buildFinalQuestion(modelQuestion, faq, context);
+        } else if (kbResult.resolvedTopic) {
+          // 上下文检索失败：清空本次检索材料，保留已确认主题交给正常回答流程，
+          // 不能回退到裸问句的错误 FAQ。
+          finalQuestion = modelQuestion + `\n（本轮是追问，上文主题是“${kbResult.resolvedTopic}”，按该主题回答，不要按裸问句的字面意思换主题。）`;
+        }
       }
     } catch (e) {
       console.warn('[rag] 检索失败，降级为普通问答：', e.message);
     }
   }
+
+  // 证明指导（2026-12-10 第二轮修复，GPT 终审裁决）：RAG 构造结束、流式与非流式
+  // 分支之前统一追加一次——KB 关闭、检索失败、主模型及备用线路都能收到同一份
+  // 要求。只放进 buildFinalQuestion 不够（该函数只在存在 FAQ/context 时调用）。
+  const proofGuidance = buildProofGuidance(question.trim(), followUp.topicQuestion);
+  if (proofGuidance) finalQuestion += '\n\n' + proofGuidance;
 
   // 流式分支：RAG 已完，推词并存档
   if (isStream) {
@@ -836,4 +926,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, verifyCitations };
+module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance };

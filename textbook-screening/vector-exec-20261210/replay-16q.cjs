@@ -38,6 +38,9 @@ stubModule(require.resolve('/home/hatch/workspace/linverse/backend/src/routes/kb
   },
   buildRetrievalQuery: realKb.buildRetrievalQuery,
   isSmallTalk: realKb.isSmallTalk,
+  isAnaphoricQuestion: realKb.isAnaphoricQuestion,
+  resolveFollowUp: realKb.resolveFollowUp,
+  needsRetrievalContext: realKb.needsRetrievalContext,
 });
 
 const router = require('/home/hatch/workspace/linverse/backend/src/routes/ai.js');
