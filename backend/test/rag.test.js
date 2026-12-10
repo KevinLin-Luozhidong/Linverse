@@ -3,7 +3,8 @@
 // 全部纯函数，不出网、不连数据库。
 const { test, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildRetrievalQuery, needsRetrievalContext, filterByDistance, isOffTopic, isSmallTalk, CHUNK_DISTANCE_THRESHOLD } = require('../src/routes/kb');
+const { buildRetrievalQuery, needsRetrievalContext, filterByDistance, isOffTopic, isSmallTalk, CHUNK_DISTANCE_THRESHOLD, rrfFuse, matchedGrams, filterKeywordOnlyBlocks, GENERIC_GRAMS } = require('../src/routes/kb');
+const { extractKeywordGrams } = require('../src/db/dao');
 const { _test: aiTest } = require('../src/routes/ai');
 const { buildFinalQuestion } = aiTest;
 const { _test: provTest } = require('../src/ai/providers');
@@ -92,6 +93,65 @@ describe('system 提示词：主题一致性规则', () => {
     assert.equal(sys.role, 'system');
     assert.ok(sys.content.includes('先结合对话历史确定本轮问题说的是什么'), 'system 应要求先结合历史确定主体');
     assert.ok(sys.content.includes('教材内容与本轮问题或对话主题不相关时，忽略它'), 'system 应要求忽略不相关教材');
+  });
+  it('system 含"不要默认在问上文"规则（2026-12-10 验收 Q13 根因修法）', () => {
+    const body = openAICompatibleBody({ modelName: 'glm-4v-flash', question: R2_Q, history: [{ role: 'user', content: R1_Q }] });
+    const sys = body.messages[0].content;
+    assert.ok(sys.includes('与上文主题明显不同，不要默认它在问上文'), 'system 应要求主题不同时不默认问上文');
+  });
+});
+
+// 关键词独占块设门槛（2026-12-10 验收 Q2/Q3 引用杂根因修法）：
+// 只来自关键词路的块，要求命中 gram 数 ≥ 4 且至少含 1 个非通用 gram。
+describe('filterKeywordOnlyBlocks：关键词独占块设门槛', () => {
+  const q = '钪的相对原子质量是多少';
+  const grams = extractKeywordGrams(q);
+  const chemBlock = { book: '人教版高中化学必修第一册', chapter: '第四章', section: '', page_start: 129, page_end: 129, text: '钪的相对原子质量是 44.96，元素周期表第 21 号元素。' };
+  const physBlock = { book: '人教版高中物理必修第一册', chapter: '第四章', section: '', page_start: 85, page_end: 85, text: '牛顿第一定律：一切物体总保持匀速直线运动状态或静止状态，直到有外力迫使它改变这种状态为止。相对质量的概念在惯性中讨论。' };
+  it('extractKeywordGrams：与 dao 关键词检索同一口径', () => {
+    assert.deepEqual(grams, ['钪的', '的相', '相对', '对原', '原子', '子质', '质量', '量是', '是多', '多少']);
+    assert.ok(!GENERIC_GRAMS.has('钪的'), '钪的应为非通用 gram');
+    assert.ok(GENERIC_GRAMS.has('相对') === false, '相对不在通用表里（它是问题特有词）');
+    assert.ok(GENERIC_GRAMS.has('多少'), '多少应为通用 gram');
+    assert.ok(GENERIC_GRAMS.has('什么'), '什么应为通用 gram');
+  });
+  it('关键词独占 + 含非通用 gram（钪的/原子）→ 保留', () => {
+    const kept = filterKeywordOnlyBlocks([chemBlock], [], grams);
+    assert.equal(kept.length, 1);
+  });
+  it('Q3 钪问题：物理块只命中 2 个 gram（相对/质量）→ 丢弃', () => {
+    assert.deepEqual(matchedGrams(physBlock.text, grams), ['相对', '质量']);
+    const kept = filterKeywordOnlyBlocks([physBlock], [], grams);
+    assert.equal(kept.length, 0, '只命中 2 个 gram 的物理块应被清掉');
+  });
+  it('命中数够 4 但全是通用 gram → 丢弃；含 1 个非通用 gram → 保留', () => {
+    const genericGrams = ['什么', '怎么', '多少', '公式'];
+    const genericBlock = { book: '数学', chapter: '', section: '', page_start: 1, page_end: 1, text: '公式是什么？多少？怎么算？什么公式？' };
+    assert.equal(matchedGrams(genericBlock.text, genericGrams).length, 4);
+    assert.equal(filterKeywordOnlyBlocks([genericBlock], [], genericGrams).length, 0);
+    const mixedGrams = ['什么', '怎么', '多少', '公式', '钪的'];
+    const mixedBlock = { book: '化学', chapter: '', section: '', page_start: 1, page_end: 1, text: '钪的公式是什么？多少？怎么算？' };
+    assert.equal(matchedGrams(mixedBlock.text, mixedGrams).length, 5);
+    assert.equal(filterKeywordOnlyBlocks([mixedBlock], [], mixedGrams).length, 1);
+  });
+  it('关键词独占 + 命中数 < 4 → 丢弃', () => {
+    const thin = { book: '化学', chapter: '', section: '', page_start: 1, page_end: 1, text: '质量是' };
+    assert.equal(matchedGrams(thin.text, grams).length, 2);
+    assert.equal(filterKeywordOnlyBlocks([thin], [], grams).length, 0);
+  });
+  it('两路都有的块不受门槛影响（向量已把关）', () => {
+    const kept = filterKeywordOnlyBlocks([physBlock], [physBlock], grams);
+    assert.equal(kept.length, 1);
+  });
+  it('matchedGrams：大小写不敏感、只算问题里的 gram', () => {
+    assert.deepEqual(matchedGrams('card(A) 韦恩图', ['ca', 'ar', '韦恩', '恩图']), ['ca', 'ar', '韦恩', '恩图']);
+    assert.deepEqual(matchedGrams('没有匹配', ['钪的']), []);
+  });
+  it('rrfFuse：同页文字块与插图块可共存', () => {
+    const txt = { book: '数学', chapter: '', section: '', page_start: 4, page_end: 4, text: '向量加法' };
+    const fig = { book: '数学', chapter: '', section: '', page_start: 4, page_end: 4, text: '【教材插图】向量加法示意图' };
+    const fused = rrfFuse([txt], [fig]);
+    assert.equal(fused.length, 2);
   });
 });
 

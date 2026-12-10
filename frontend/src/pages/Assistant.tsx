@@ -167,6 +167,42 @@ function stripInlineRefs(text: string): string {
     .trim()
 }
 
+// 从正文里解析模型写出的行内引用（2026-12-10 验收 Q2/Q3 引用杂根因修法）：
+// 模型被要求按"（参考：《书名》第X页）"格式逐条引用；这里把它解析出来，
+// 用它过滤 kbRefs 再渲染，让卡片与答案逐条对应。格式容差：参考/见、
+// 冒号可有可无、页码前后可有空格、页码段可写成"第84–85页"。
+// 不认没有《》的裸书名（边界难定，提示词要求写《》格式）。
+interface InlineCitation { book: string; pageStart: number; pageEnd: number }
+function parseInlineCitations(text: string): InlineCitation[] {
+  const out: InlineCitation[] = []
+  const re = /(?:参考|见)[:：]?\s*《([^》]+)》\s*第\s*(\d+)\s*(?:[–—-]\s*(\d+))?\s*页/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const pageStart = Number(m[2])
+    const pageEnd = m[3] ? Number(m[3]) : pageStart
+    if (m[1].trim() && pageStart > 0) out.push({ book: m[1].trim(), pageStart, pageEnd: Math.max(pageEnd, pageStart) })
+  }
+  return out
+}
+
+// 只保留模型正文里实际引用过的 kbRefs（纯函数）：书名按去空格后相等或互相包含
+// 匹配（模型偶尔少写"人教版"前缀），页码按区间重叠匹配。模型一条没引时返回空
+// 数组——调用方改显示"本次未引用课本原文"，而不是把 5 条清单全列出来。
+function filterKbRefsByCitations(text: string, kbRefs?: KbRef[]): KbRef[] {
+  const refs = kbRefs || []
+  if (!refs.length) return []
+  const cites = parseInlineCitations(text)
+  if (!cites.length) return []
+  const norm = (s: string) => s.replace(/\s+/g, '')
+  return refs.filter((r) => cites.some((c) => {
+    const rb = norm(r.book); const cb = norm(c.book)
+    if (rb !== cb && !rb.includes(cb) && !cb.includes(rb)) return false
+    const ps = r.page_start > 0 ? r.page_start : 1
+    const pe = r.page_end > ps ? r.page_end : ps
+    return c.pageStart <= pe && c.pageEnd >= ps
+  }))
+}
+
 // AI 回答卡片：富文本 + 相关知识点 + 胶囊按钮（复制 / 存入错题本 / 分享 / 收藏）
 // memo 化：流式每 120ms 刷一次，以前整条对话列表每个卡片都重跑 renderRich，
 // 手机上主线程被占满就是"卡顿"的来源；现在只有正在输出的那条重渲染。
@@ -188,9 +224,14 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 知识点名仍单独过一遍 cleanLatex，保持以前的显示（如下标 x_1 → x₁）。
   const cleanText = text
   const { body: bodyRaw, know: knowRaw } = splitKnowledge(cleanText)
+  // 引用过滤（2026-12-10 验收根因修法）：先从正文解析模型实际引用的条目，
+  // 只把被引用过的 kbRefs 放进"参考课本"卡片；模型一条没引时卡片改显示
+  // "本次未引用课本原文"。行内引用只在卡片有内容可对应时才剥掉，没对应
+  // 时留在正文里（信息不丢）。
+  const citedKbRefs = kbRefs && kbRefs.length > 0 ? filterKbRefsByCitations(bodyRaw, kbRefs) : []
   // 行内引用（参考：……）与底下“参考课本”卡片重复时，只留卡片，正文里剥掉；
   // 卡片没有引用时保留行内那句，不丢信息。
-  const body = kbRefs && kbRefs.length > 0 ? stripInlineRefs(bodyRaw) : bodyRaw
+  const body = citedKbRefs.length > 0 ? stripInlineRefs(bodyRaw) : bodyRaw
   // 联网来源单独成块：模型写在末尾的"信息来源：链接"从正文里剥出来，
   // 放进和"参考课本"一样的卡片里；只有输出完成（!typing）才拆，
   // 流式中保持原文不动；拆不出来（splitWebSources 返回 null）正文原样保留。
@@ -263,15 +304,19 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
       {!typing && showActions && kbRefs && kbRefs.length > 0 && (
         <div className="ans-refs fade-in">
           <div className="ans-refs-title"><I n="book" size={13} />参考课本</div>
-          {kbRefs.map((r, i) => (
-            <button key={i} className="ans-ref" onClick={() => openRef(r)}>
-              <span className="ans-ref-text">
-                <span className="ans-ref-book">{r.book}</span>
-                <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
-              </span>
-              <I n="chev" size={18} />
-            </button>
-          ))}
+          {citedKbRefs.length > 0 ? (
+            citedKbRefs.map((r, i) => (
+              <button key={i} className="ans-ref" onClick={() => openRef(r)}>
+                <span className="ans-ref-text">
+                  <span className="ans-ref-book">{r.book}</span>
+                  <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
+                </span>
+                <I n="chev" size={18} />
+              </button>
+            ))
+          ) : (
+            <div className="ans-ref"><span className="ans-ref-text"><span className="ans-ref-loc">本次未引用课本原文</span></span></div>
+          )}
         </div>
       )}
       {/* 联网来源块：和"参考课本"同一个卡片样式，正文末尾的"信息来源"链接剥出来放这里；
@@ -792,7 +837,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         if (sendReqIdRef.current === reqId) {
           setConvId(r.conversationId)
           setMsgs((v) => v.map((m, i) => (i === aiIdx ? {
-            ...m, content: r.answer,
+            // 空答案兜底（2026-12-10 验收 Q7/Q9 白卷根因修法）：后端已把空答案当
+            // 失败抛错，这里是最后一道防线——收到空答案不渲染空卡片，显示提示。
+            ...m, content: (r.answer && r.answer.trim()) ? r.answer : '刚才没收到回答，点重试',
             webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
             fallback: !!r.fallback,
             thinkSeconds: r.thinkSeconds || 0, deepThink,
@@ -812,7 +859,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             setConvId(r.conversationId)
             setMsgs((v) => {
               const next: ChatMsg[] = [...v, {
-                role: 'assistant' as const, content: r.answer, createdAt: new Date().toISOString(),
+                // 空答案兜底（同上）：整段返回是空串时也不留空卡片
+                role: 'assistant' as const, content: (r.answer && r.answer.trim()) ? r.answer : '刚才没收到回答，点重试', createdAt: new Date().toISOString(),
                 webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
                 fallback: !!r.fallback,
                 thinkSeconds: r.thinkSeconds || 0, deepThink,
