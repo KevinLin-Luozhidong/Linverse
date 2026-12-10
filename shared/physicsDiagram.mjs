@@ -79,12 +79,47 @@ function isDiagramLike(value) {
 }
 
 export function parsePhysicsDiagrams(content) {
-  if (typeof content !== 'string' || content.length > MAX_JSON_LENGTH) return { diagrams: [], attempted: false, isArray: false };
+  if (typeof content !== 'string' || content.length > MAX_JSON_LENGTH) {
+    // 超限图示候选隐藏，普通正文和代码保留（2026-12-10 GPT 方案 4 裁决）：
+    // 超过 12000 字符的内容只当图示候选看——以 { 或 [ 开头且带 version:1 或图示 type。
+    const over = typeof content === 'string' && content.length > MAX_JSON_LENGTH
+      && /^[{[]/.test(content.trim())
+      && (/"version"\s*:\s*1/.test(content) || /"type"\s*:\s*"(wave|force|ray|circuit)"/.test(content));
+    return { diagrams: [], attempted: !!over, isArray: false };
+  }
   let value;
   try {
     value = JSON.parse(content);
   } catch {
-    return { diagrams: [], attempted: false, isArray: false };
+    // GPT 诊断裁决补的第五条泄漏路径：闭合围栏里非法 JSON（尾逗号、注释），
+    // 解析失败后 attempted=false，内容会保留、JSON 碎片漏进正文。先试宽容解析
+    // （去掉尾逗号、行首 // 注释、/* */ 注释），能解出图示对象的就是图示尝试，
+    // 隐藏；还解不出时，只有内容本身就是 JSON 值形态（去空白后以 { 或 [ 开头）
+    // 且带图示 type 才判隐藏——围栏套围栏、代码示例（如 ```js 里 const d = {...};）
+    // 只是“包含”图示 JSON，必须保持原样。
+    const stripped = content.trim()
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^[ \t]*\/\/[^\n]*/gm, '')
+      .replace(/,\s*([}\]])/g, '$1');
+    try {
+      value = JSON.parse(stripped);
+    } catch {
+      // 还解不出时，结合顶层类型、协议上下文及版本或图示特征字段判断
+      // （2026-12-10 GPT 方案 4 裁决：仅凭四种 type 不够稳，普通数据或协议
+      // 教学代码也可能用这些值）：至少两个协议信号（version:1、图示 type、
+      // 图示特征字段）才判隐藏。围栏套围栏时 stripRedundantOpeners 会去掉内层
+      // 开围栏、只剩 JSON + 闭围栏标记，结尾是 ```，必须保持原样；未闭合围栏
+      // 里 JSON 自身也被截断时（结尾没有 }），只要信号够就隐藏。
+      const hasVersion = /"version"\s*:\s*1/.test(stripped);
+      const hasType = /"type"\s*:\s*"(wave|force|ray|circuit)"/.test(stripped);
+      const hasFeature = /"(amplitude|wavelength|displacementUnit|positionUnit|direction|phase|inclineAngle|friction|gravity|normal|frictionMagnitude|scenario|incidenceAngle|layout|resistors|voltage|switchClosed|ammeter)"\s*:/.test(stripped);
+      const signals = (hasVersion ? 1 : 0) + (hasType ? 1 : 0) + (hasFeature ? 1 : 0);
+      const looksLikeDiagram = /^[{[]/.test(stripped) && !/`{3,}\s*$/.test(stripped) && signals >= 2;
+      return { diagrams: [], attempted: looksLikeDiagram, isArray: false };
+    }
+    const items = Array.isArray(value) ? value : [value];
+    // 宽容处理只用于识别图示尝试，原串非法则隐藏、不画（2026-12-10 GPT 方案 4 裁决）。
+    return { diagrams: [], attempted: items.length > 0 && items.every(isDiagramLike), isArray: Array.isArray(value) };
   }
   const isArray = Array.isArray(value);
   const items = isArray ? value : [value];
@@ -130,7 +165,7 @@ function consumeLineBreak(segment, end, start) {
 function splitBareDiagrams(segment, baseOffset, fenceSpans, state, { streaming = false, isTail = false } = {}) {
   const out = [];
   let cursor = 0;
-  const startRe = /\[\s*\{\s*"(?:version"\s*:\s*1|type"\s*:\s*"(?:wave|force|ray|circuit)")|\{\s*"(?:version"\s*:\s*1|type"\s*:\s*"(?:wave|force|ray|circuit)")/g;
+  const startRe = /\[\s*\{\s*"(?:version"\s*:\s*1|type"\s*:\s*"(?:wave|force|ray|circuit)"|title"\s*:|amplitude"\s*:|wavelength"\s*:|inclineAngle"\s*:|scenario"\s*:|layout"\s*:)|\{\s*"(?:version"\s*:\s*1|type"\s*:\s*"(?:wave|force|ray|circuit)"|title"\s*:|amplitude"\s*:|wavelength"\s*:|inclineAngle"\s*:|scenario"\s*:|layout"\s*:)/g;
   let m;
   while ((m = startRe.exec(segment)) !== null) {
     const absStart = baseOffset + m.index;
@@ -142,7 +177,19 @@ function splitBareDiagrams(segment, baseOffset, fenceSpans, state, { streaming =
         if (cursor < m.index) out.push({ kind: 'text', text: segment.slice(cursor, m.index) });
         return out;
       }
-      continue;
+      // 非流式还配不上括号：一定是生成被截断的尾巴（括号永远不会在后面补上
+      // 了），隐藏它、但只隐藏到下一段落空行，不吞掉后面的正文段落
+      // （2026-12-10 GPT 方案 4 裁决：不能仅凭 "version":1 就吞掉后续段落）。
+      // 段内没有空行时（JSON 在段尾）才隐藏到段尾。
+      if (cursor < m.index) out.push({ kind: 'text', text: segment.slice(cursor, m.index) });
+      const blank = /\n[ \t]*\n/.exec(segment.slice(m.index));
+      if (blank) {
+        // 空行本身留一个换行当段落分隔，不留两个（前面已确认的正文末尾已有换行）
+        cursor = m.index + blank.index + 1;
+        startRe.lastIndex = cursor;
+        continue;
+      }
+      return out;
     }
     const slice = segment.slice(m.index, end);
     if (slice.length > MAX_JSON_LENGTH) continue;
@@ -222,6 +269,10 @@ function swallowTrailingStrayFences(lines, startIndex, startPos) {
 // 成 physics-diagram 围栏。正文里裸写的图示 JSON 同样渲染，多个并列对象/数组都拆。
 // 开围栏缩进不限、重复写的开围栏和闭围栏都容错（消息 272 的双开围栏 + 缩进）。
 export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
+  // 独占一行的围栏（开围栏 + JSON + 闭围栏全在一行）：模型偶尔这样写，旧解析
+  // 把整行当成一个语言名带内容的普通代码块，JSON 原文就漏出来了。先把它拆成
+  // 三行再解析（多出来的换行只影响空白，不影响内容）。
+  text = String(text || '').replace(/^([ \t]*`{3,}(?:json|physics-diagram)[ \t]+)(\{[^`\n]*\}|\[[^\n]*\])(\s*`{3,}[ \t]*)$/gm, '$1\n$2\n$3');
   const parts = [];
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
   let position = 0;
@@ -278,20 +329,20 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
     } else if (codeFence) {
       if (isCloseFor(bare, codeFence.marker)) {
         fenceSpans.push({ start: codeFence.start, end: position + line.length });
+        // 围栏里的内容只要是图示 JSON（无论围栏语言写的是 json、python 还是
+        // 别的——模型偶尔把图示 JSON 写进 python 围栏），合法就画、像图示但校验
+        // 不过就隐藏；其他内容（真代码、非图示 JSON）保持原样当正文。
         const content = stripRedundantOpeners(text.slice(codeFence.contentStart, position));
-        if (/^json$/i.test(codeFence.lang)) {
-          const { diagrams: found, attempted } = parsePhysicsDiagrams(content);
-          const closingNewline = line.endsWith('\n') ? '\n' : '';
-          if (found.length > 0) {
-            pushText(codeFence.start);
-            pushDiagrams(found, closingNewline);
-            textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
-          } else if (attempted) {
-            // 合法图示但超 8 幅、或像图示却校验不过：隐藏，不显示 JSON 原文。
-            pushText(codeFence.start);
-            textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
-          }
-          // 其他 JSON：保持原样当正文。
+        const { diagrams: found, attempted } = parsePhysicsDiagrams(content);
+        const closingNewline = line.endsWith('\n') ? '\n' : '';
+        if (found.length > 0) {
+          pushText(codeFence.start);
+          pushDiagrams(found, closingNewline);
+          textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
+        } else if (attempted) {
+          // 合法图示但超 8 幅、或像图示却校验不过：隐藏，不显示 JSON 原文。
+          pushText(codeFence.start);
+          textStart = swallowTrailingStrayFences(lines, li + 1, position + line.length);
         }
         codeFence = null;
       }
@@ -320,7 +371,24 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
     }
     position += line.length;
   }
-  if (codeFence) fenceSpans.push({ start: codeFence.start, end: text.length });
+  if (codeFence) {
+    fenceSpans.push({ start: codeFence.start, end: text.length });
+    // 未闭合的围栏（生成被截断、闭围栏没写出来）：只在非流式收尾时按闭合围栏
+    // 同款处理——是图示就画、像图示就隐藏，不让 JSON 原文漏进正文；其他内容
+    // 保持原样。流式中不提前画（等闭围栏再定，见下面测试）。
+    if (!streaming) {
+      const content = stripRedundantOpeners(text.slice(codeFence.contentStart));
+      const { diagrams: found, attempted } = parsePhysicsDiagrams(content);
+      if (found.length > 0) {
+        pushText(codeFence.start);
+        pushDiagrams(found, '');
+        textStart = text.length;
+      } else if (attempted) {
+        pushText(codeFence.start);
+        textStart = text.length;
+      }
+    }
+  }
   if (!diagramFence && !earlyReturn) pushText(text.length);
   // 正文里裸写的图示 JSON：只在普通文本段里找，代码块里的示例不动。
   const state = { count: diagramCount };
@@ -330,6 +398,13 @@ export function splitPhysicsDiagrams(text, { streaming = false } = {}) {
     else out.push(part);
   }
   return out;
+}
+
+// 输出端拦截（2026-12-10 GPT 方案 5 裁决）：代码层判定本题不是物理题时，
+// 即使模型还是画了图，也在这里把图示块整个去掉、只留正文——不依赖模型听话。
+// 与 sanitizePhysicsDiagrams 的区别：那个是“合法图留着给前端画”，这个是“图一律不要”。
+export function dropPhysicsDiagrams(text) {
+  return splitPhysicsDiagrams(String(text || '')).filter((p) => p.kind === 'text').map((p) => p.text).join('');
 }
 
 // 服务端收尾时只移除图示协议中的坏块，保留有效块原文，供前端和历史记录重复校验。

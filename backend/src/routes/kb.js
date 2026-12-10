@@ -36,20 +36,52 @@ const data = await res.json();
 return data.data[0].embedding;
 }
 
-// RRF 融合：把向量榜和关键词榜的名次换算成分数相加（score = Σ 1/(60+rank)），
-// 两边都靠前的块胜出。key 带"类型"，同一页的文字块和插图块可共存，天然去重。
+// RRF 融合键：同一页的文字块和插图块可共存（类型不同算两条），同页同类型
+// 的两块合并成一条（只留 RRF 分数高的那块）。关键词门槛复用同一把 key，
+// 判断"只来自关键词路"时与融合侧口径一致。
+function rrfKeyOf(r) {
+  return r.book + '|' + r.page_start + '-' + r.page_end + '|' +
+    ((r.text || '').startsWith('【教材插图】') ? 'fig' : 'txt');
+}
 function rrfFuse(vecRows, kwRows, k = 60) {
-const keyOf = (r) => r.book + '|' + r.page_start + '-' + r.page_end + '|' +
-((r.text || '').startsWith('【教材插图】') ? 'fig' : 'txt');
-const map = new Map();
-const add = (rows) => rows.forEach((r, i) => {
-const key = keyOf(r);
-const e = map.get(key) || { row: r, score: 0 };
-e.score += 1 / (k + i + 1);
-map.set(key, e);
-});
-add(vecRows); add(kwRows);
-return [...map.values()].sort((a, b) => b.score - a.score).map((e) => e.row);
+  const map = new Map();
+  const add = (rows) => rows.forEach((r, i) => {
+    const key = rrfKeyOf(r);
+    const e = map.get(key) || { row: r, score: 0 };
+    e.score += 1 / (k + i + 1);
+    map.set(key, e);
+  });
+  add(vecRows); add(kwRows);
+  return [...map.values()].sort((a, b) => b.score - a.score).map((e) => e.row);
+}
+
+// 通用 2-gram：问题里常见、课本里到处都有的词，单靠它们匹配到的块不可信。
+// 注意 gram 是 2 字切片，"是什么"的碎片（是什/么是）也要算通用。
+const GENERIC_GRAMS = new Set([
+  '什么', '怎么', '多少', '公式', '定理', '哪些', '没有', '可以',
+  '的是', '是什', '么是', '意思', '解释', '求出', '下列', '已知',
+  '一个', '这个', '那个', '如何', '请问', '一下', '如果', '我们',
+  '是谁', '在哪', '时候', '这样', '那样', '为什', '有没', '不能',
+]);
+// 某块正文命中了问题里的哪些 gram（纯函数，可离线测）：与 dao.kbKeywordSearch
+// 的 ILIKE %gram% 等价（gram 只含中英数，无 LIKE 通配符；大小写不敏感）。
+function matchedGrams(text, grams) {
+  const t = String(text || '').toLowerCase();
+  return (grams || []).filter((g) => t.includes(String(g).toLowerCase()));
+}
+// 关键词独占块设门槛（纯函数，可离线测，2026-12-10 验收 Q2/Q3 引用杂根因修法）：
+// 只来自关键词路的块（向量路按距离把它筛掉了，等于向量已判不相关），要求命中
+// gram 数 ≥ 4 且至少含 1 个非通用 gram；达不到就丢弃，由向量路下一名补位。
+// 两路都有的块不受影响（向量距离已把过关）。通用 gram 块被清掉后，真正的精确
+// 术语匹配（card(A)、韦恩图、钪这种稀有 gram）不受影响——那正是关键词通道存在的意义。
+function filterKeywordOnlyBlocks(fused, vecRows, grams) {
+  const vecKeys = new Set((vecRows || []).map((r) => rrfKeyOf(r)));
+  return (fused || []).filter((r) => {
+    if (vecKeys.has(rrfKeyOf(r))) return true;
+    const matched = matchedGrams(r.text, grams);
+    if (matched.length < 4) return false;
+    return matched.some((g) => !GENERIC_GRAMS.has(g));
+  });
 }
 
 // 给 ai.js 用的内部检索：返回拼好的上下文 + 引用信息（书名/章节/页码）+ 标准问答命中
@@ -68,6 +100,13 @@ function needsRetrievalContext(question) {
   const q = (question || '').trim();
   if (!q) return false;
   return ANAPHORIC_RE.test(q) || q.length <= 12;
+}
+// 指代词检测（纯函数，2026-12-10 关卡 V2 用）：问题里含 这/那/其/此/它/他/她/
+// 还/另外/再 这类回指词时，单看本题判不了它在问什么（“那它的表示方法有哪些”）；
+// 关卡用它决定要不要给分类器拼上文消歧（有上文就拼，无上文就直接澄清），
+// 不是无条件放行。注意不含长度判断——“今天天气怎么样”短但无指代词，仍要过分类器。
+function isAnaphoricQuestion(question) {
+  return ANAPHORIC_RE.test((question || '').trim());
 }
 function buildRetrievalQuery(question, historyMsgs) {
   const q = (question || '').trim();
@@ -142,6 +181,10 @@ return [];
 const [{ vec, vecRows: vecRowsRaw }, kwRows] = await Promise.all([vecChain, kwChain]);
 // P1 相关性门槛：向量块按余弦距离过滤，超过阈值的块不进 RRF。
 const vecRows = filterByDistance(vecRowsRaw);
+// 头名距离：向量原始结果第一名的余弦距离（过滤前），供上层判断"干净查"的结果
+// 是否够弱、要不要拼上文重查（2026-12-10 验收根因修法）；向量失败时为 null。
+const topDistance = (vecRowsRaw.length && typeof vecRowsRaw[0].distance === 'number')
+  ? vecRowsRaw[0].distance : null;
 // 标准问答匹配：复用问题向量，不额外花钱再调一次 embedding
 let faq = null;
 if (vec) {
@@ -158,17 +201,19 @@ console.warn('[rag] 问答库检索失败：', e.message);
 // 判定为题外问题，整轮不拼课本上下文（关键词链的结果也一并丢弃），上层降级为普通问答。
 // 向量检索本身失败（vec 为空）时不走这条，仍保留纯关键词兜底。
 if (isOffTopic(vec, vecRowsRaw, vecRows, faq)) {
-return { context: '', refs: [], faq: null };
+return { context: '', refs: [], faq: null, topDistance };
 }
 // 命中标准问答时只留 2 块教材佐证（2026-10-22 优化）：标准答案已人工校准，
 // 全量 5 块拼进去只是白烧 token、拖慢回答；没命中时保持 topK 不变
 // 前言/导引块（page_start <= 0，无书页码）不进引用：那是写书的话（讲这本书怎么编），
 // 不是知识点；混进来只会让回答去引一本"前言"、还占掉正经知识块的位置。
 // 只有当所有命中块都是前言时才保留（免得整轮查课本落空）。
-const fused = rrfFuse(vecRows, kwRows);
+// 关键词独占块设门槛（2026-12-10 验收 Q2/Q3 引用杂根因修法）：通用词匹配的
+// 无关块在这里被清掉，由向量路下一名补位；再进前言过滤和 topK 截断。
+const fused = filterKeywordOnlyBlocks(rrfFuse(vecRows, kwRows), vecRows, dao.extractKeywordGrams(question));
 const nonPreface = fused.filter((r) => r.page_start > 0);
 const uniq = (nonPreface.length ? nonPreface : fused).slice(0, faq ? 2 : topK);
-if (!uniq.length && !faq) return { context: '', refs: [], faq: null };
+if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance };
 const fmtPage = (r) => {
 if (r.page_start <= 0) return '前言'; // 前言/导引块（PDF 前 7 页，无书页码）
 return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}-${r.page_end}页`;
@@ -187,7 +232,7 @@ section: r.section,
 page_start: r.page_start,
 page_end: r.page_end,
 }));
-return { context, refs, faq };
+return { context, refs, faq, topDistance };
 }
 
 router.get('/status', ah(async (req, res) => {
@@ -289,7 +334,13 @@ module.exports = router;
 module.exports.searchKbContext = searchKbContext;
 module.exports.buildRetrievalQuery = buildRetrievalQuery;
 module.exports.needsRetrievalContext = needsRetrievalContext;
+module.exports.isAnaphoricQuestion = isAnaphoricQuestion;
 module.exports.filterByDistance = filterByDistance;
 module.exports.isOffTopic = isOffTopic;
 module.exports.isSmallTalk = isSmallTalk;
+module.exports.rrfFuse = rrfFuse;
+module.exports.rrfKeyOf = rrfKeyOf;
+module.exports.matchedGrams = matchedGrams;
+module.exports.filterKeywordOnlyBlocks = filterKeywordOnlyBlocks;
+module.exports.GENERIC_GRAMS = GENERIC_GRAMS;
 module.exports.CHUNK_DISTANCE_THRESHOLD = CHUNK_DISTANCE_THRESHOLD;

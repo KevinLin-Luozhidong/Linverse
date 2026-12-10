@@ -166,6 +166,18 @@ describe('json 围栏兜底（2026-12-07 用户手机实测：glm-4v-flash 写 `
     assert.equal(textOnly(splitPhysicsDiagrams(text)), '之前\n之后');
     assert.equal(sanitizePhysicsDiagrams(text), '之前\n之后');
   });
+  it('GPT 诊断补的第五条泄漏路径：闭合 json 围栏里非法 JSON（尾逗号）但带图示 type 的隐藏；非图示非法 JSON 保持原样', () => {
+    const badWave = '{"version":1,"type":"wave","title":"简谐波",}';
+    const text = '之前\n```json\n' + badWave + '\n```\n之后';
+    assert.equal(textOnly(splitPhysicsDiagrams(text)), '之前\n之后');
+    assert.equal(sanitizePhysicsDiagrams(text), '之前\n之后');
+    // 裸写非法 JSON 带图示 type 同样隐藏
+    assert.equal(textOnly(splitPhysicsDiagrams('之前\n' + badWave + '\n之后')), '之前\n之后');
+    // 对照：非法 JSON 但不是图示（type 不在四种图示里），保持原样当正文
+    const badOther = '```json\n{"type":"config","value":1,}\n```\n';
+    assert.equal(textOnly(splitPhysicsDiagrams(badOther)), badOther);
+    assert.equal(sanitizePhysicsDiagrams(badOther), badOther);
+  });
   it('提示词明确禁止 json 围栏并给出后果，四份示例仍为 4 个', () => {
     assert.match(PHYSICS_DIAGRAM_PROMPT, /绝不能写 json/);
     assert.match(PHYSICS_DIAGRAM_PROMPT, /```json.*不显示/);

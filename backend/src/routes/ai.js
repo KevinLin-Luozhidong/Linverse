@@ -3,10 +3,10 @@
 const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
-const { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators } = require('../ai/providers');
+const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse } = require('../ai/providers');
 const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
-const { isSmallTalk } = require('./kb');
+const { isSmallTalk, isAnaphoricQuestion } = require('./kb');
 
 // 客户端 IP：Vercel 把真实 IP 放在 x-forwarded-for 第一位（额度频率限制按它分桶）
 function clientIp(req) {
@@ -101,8 +101,12 @@ function resolveImageForVision(imageUrl) {
 // 重进历史会话时前端从这里还原引用块；没有引用时不传，存 '{}'。
 // 存库前剥掉回答末尾连续的分隔行（模型偶发答完后反复输出 ---，2026-11-28
 // 实测一条回答后跟了 569 行）；正文原样保留，只清末尾那串。
-async function saveTurn(profileId, conversationId, question, answer, kbRefs) {
+async function saveTurn(profileId, conversationId, question, answer, kbRefs, citationStatus) {
   const cleanAnswer = stripTrailingSeparators(answer);
+  // 最终有效正文检查（2026-12-10 GPT 方案 3 裁决）：stripTrailingSeparators()
+  // 后、创建会话及写消息前再查一次——只有图示、协议碎片或被展示流程全部剥除
+  // 的内容，不能作为成功答案存档。
+  if (!(await answerHasProse(cleanAnswer))) throw new Error('模型返回了空回答');
   let cid = conversationId;
   if (cid) {
     // 防止串到别人的对话：必须同时匹配 profileId
@@ -113,8 +117,68 @@ async function saveTurn(profileId, conversationId, question, answer, kbRefs) {
     cid = (await dao.createConversation(profileId, title)).id;
   }
   await dao.addMessage(profileId, cid, 'user', question.trim());
-  await dao.addMessage(profileId, cid, 'assistant', cleanAnswer, kbRefs && kbRefs.length ? { kbRefs } : undefined);
+  await dao.addMessage(profileId, cid, 'assistant', cleanAnswer,
+    kbRefs && kbRefs.length ? { kbRefs, citationStatus } : (citationStatus ? { kbRefs: [], citationStatus } : undefined));
   return cid;
+}
+
+
+// 引用核验（2026-12-10 GPT 方案 2 裁决）：后端按实际发给模型的来源白名单核验，
+// 返回并存档核验结果；前端只渲染核验通过的引用，不再自己解析。
+//  1. 【教材来源N】：本轮唯一来源 ID，N 对应发送的第 N 段（kbRefs[N-1]）。
+//  2. （参考/见：《书名》第X页）/不带前缀的《书名》第X页：按书名 + 页码区间匹配。
+//  3. 只有页码的简写（必修二 p31 / 教材 p53–54 / p.53–54 / 第53至54页）：
+//     按页码区间匹配；命中多本书时判歧义、一条都不收。
+// 混用不同格式时合并核验，不能识别一个 ID 就忽略其余引用。
+// 白名单核验只证明来源身份有效，不能证明模型实际使用过材料、也不能证明材料
+// 支持对应结论——“未识别到可核验引用”与“没有引用”必须区分：verified 为空时
+// 仍返回全部候选，前端折叠展示“检索候选材料（未确认引用）”，不暗示都被采用。
+function verifyCitations(answer, refs) {
+  const sent = Array.isArray(refs) ? refs : [];
+  const verified = new Map();
+  const text = String(answer || '');
+  const add = (i) => { if (i >= 0 && i < sent.length) verified.set(i, sent[i]); };
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const inRange = (r, ps, pe) => {
+    const rs = r.page_start > 0 ? r.page_start : 1;
+    const re = r.page_end > rs ? r.page_end : rs;
+    return ps <= re && pe >= rs;
+  };
+  let m;
+  // 格式 1：【教材来源N】/【教材来源N–M】
+  const srcRe = /【教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?】/g;
+  while ((m = srcRe.exec(text)) !== null) {
+    const a = Number(m[1]); const b = m[2] ? Number(m[2]) : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) add(i - 1);
+  }
+  // 格式 2/3：《书名》第X页（带或不带 参考/见 前缀）
+  const citeRe = /(?:参考|见)?[:：]?\s*《([^》]+)》\s*第\s*(\d+)\s*(?:[–—-]\s*(\d+))?\s*页/g;
+  while ((m = citeRe.exec(text)) !== null) {
+    const book = m[1].trim();
+    const ps = Number(m[2]); const pe = m[3] ? Number(m[3]) : ps;
+    if (!book || !(ps > 0)) continue;
+    sent.forEach((r, i) => {
+      const rb = norm(r.book); const cb = norm(book);
+      if (rb !== cb && !rb.includes(cb) && !cb.includes(rb)) return;
+      if (inRange(r, ps, Math.max(pe, ps))) add(i);
+    });
+  }
+  // 格式 4：只有页码的简写——命中多本书时判歧义，不收
+  const pageRes = [
+    /(?:必修[一二三上下]|教材|课本|第)\s*(?:p\.?|pp\.?|第)?\s*(\d+)\s*(?:[–—-]|至\s*)?\s*(\d+)?\s*(?:页)?/g,
+    /(?:p\.?|pp\.?)\s*(\d+)\s*(?:[–—-]\s*(\d+))?/g,
+  ];
+  for (const pageRe of pageRes) {
+    while ((m = pageRe.exec(text)) !== null) {
+      const ps = Number(m[1]); const pe = m[2] ? Number(m[2]) : ps;
+      if (!(ps > 0)) continue;
+      const hits = sent.map((r, i) => ({ r, i })).filter(({ r }) => inRange(r, ps, Math.max(pe, ps)));
+      const books = new Set(hits.map(({ r }) => norm(r.book)));
+      if (hits.length && books.size === 1) hits.forEach(({ i }) => add(i));
+    }
+  }
+  const verifiedList = [...verified.values()];
+  return { verified: verifiedList, status: verifiedList.length > 0 ? 'verified' : 'unverified' };
 }
 
 // 把教材/标准问答拼进本轮问题（纯函数，可离线测）。
@@ -132,9 +196,35 @@ function buildFinalQuestion(question, faq, context) {
     `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处（书名和页码都是真的，直接照抄）：\n\n${context}\n\n---\n` +
     `用户问题：${q}\n\n` +
     `要求：教材内容只在与本轮问题和对话主题相关时才作为回答依据；如果教材内容与对话主题不符（比如上文在讲集合、教材却在讲函数），忽略不相关的材料、按对话主题回答；如果教材内容不足以回答，就用你自己的知识补足，但要说明哪些部分超出了教材范围；` +
-    `引用教材时，必须照抄【教材来源N】里的真实书名和真实页码数字，格式为"（参考：《书名》第X页）"（X 换成真实页码数字）；` +
-    `严禁用"第X页"三个字原文输出，严禁编造书名或页码。`
+    `引用教材时，在句末写【教材来源N】（N 就是上文【教材来源N】的编号，直接照抄编号，不要自己编号、不要写不存在的编号）；` +
+    `严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号。`
   );
+}
+
+
+// 干净优先检索（2026-12-10 验收根因修法，321288d 保留）：先用原题查一次；
+// 只有查不到（无 refs 且无 faq）或头名距离很弱（top-1 distance > 0.55）时，
+// 才拼上文重查一次——真正的指代追问靠兜底找回主题。重查失败时保留干净查
+// 的结果，不把整轮拖垮。返回 searchKbContext 的原始结果（含 topDistance）。
+// 关卡和主流程共用：关卡先跑一次、结果缓存，主流程不再重复查（不烧两次
+// embedding）。
+async function retrieveKbCleanFirst(retrievalText, historyMsgs, profileId) {
+  const { searchKbContext, buildRetrievalQuery } = require('./kb');
+  let kbResult = await searchKbContext(retrievalText, 5, profileId);
+  const cleanWeak = !kbResult.faq && (!kbResult.context ||
+    (kbResult.topDistance != null && kbResult.topDistance > 0.55));
+  if (cleanWeak) {
+    const retryQuery = buildRetrievalQuery(retrievalText, historyMsgs);
+    if (retryQuery !== retrievalText) {
+      try {
+        const retry = await searchKbContext(retryQuery, 5, profileId);
+        if (retry.faq || retry.context) kbResult = retry;
+      } catch (e) {
+        console.warn('[rag] 上文兜底重查失败，保留干净查结果：', e.message);
+      }
+    }
+  }
+  return kbResult;
 }
 
 // ---------- AI 问答 ----------
@@ -145,6 +235,26 @@ router.post('/ask', ah(async (req, res) => {
   const { profileId, conversationId, question, imageUrl, model, deepThink, aiKey, webSearch, searchKey, useKb, historyMsgs, modelName: reqModelName } = req.body;
   if (need(res, profileId, 'profileId 必填')) return;
   if (need(res, question && question.trim(), 'question 不能为空')) return;
+  const started = Date.now();
+
+  // 流式 SSE 通道抽成 openStream（2026-12-10 相关性关卡用）：关卡在检索/搜索
+  // 之前就要能回拒答，流式请求也得先开 SSE 再发 done；正常路径仍在下面按
+  // doKb 发状态。只开一次，重复调用直接返回。
+  const isStream = !!req.body.stream;
+  let sendEvent = null;
+  const openStream = (statusText) => {
+    if (!isStream || sendEvent) return;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no', // 让 Vercel/代理别缓冲，词到了就往下推
+    });
+    sendEvent = (type, data) => {
+      try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+    };
+    sendEvent('status', { text: statusText });
+  };
 
   // 模型名：前端请求里带的为准（用户在设置里每个供应商自己选的，深度思考换推理模型也在前端算好）；
   // 自定义没带时才读设置表里的旧值（老版本兼容）；接口地址仍从设置表里取
@@ -180,6 +290,107 @@ router.post('/ask', ah(async (req, res) => {
       effAiKey = builtin.apiKey;
       usedBuiltin = true;
     }
+  }
+
+  // 相关性前置关卡 V2（2026-12-10 321288d 翻车重做，GPT 方案 1 裁决后修订）：
+  // 321288d 的关卡走 ask() 调内置模型，ask() 会在系统提示词里追加家教提示词 +
+  // 物理图示协议，离线验证却是不带 system 的裸调用——同一模型、同一提示词、
+  // 同一 temperature 0，线上 7 道真题被拒、离线 21/21 放行；复现对照支持
+  // system 提示词是线上大面积误拒的最强主因候选（无 system 11–10/13，带线上
+  // system 7/13，只带家教提示词 0/5），但不能坐实为唯一原因。
+  // V2（修订版）：
+  //  1. 检索先行：关卡先跑干净优先检索，课本里查得到（faq 或强命中）就直接
+  //     放行，分类器根本不跑——Q4/Q5/Q6/Q10/Q11 都有强命中。0.55 只是启发阈值，
+  //     五道正例不足以证明边界可靠；topDistance 为 null（向量检索失败）时不算
+  //     强命中，必须有数值且 ≤ 0.55。关卡先跑的检索由主流程复用（preRetrieved），
+  //     通常不增加主流程检索次数；上文兜底重查可能多一次，不能固定宣称每题
+  //     只多烧 20 tokens。时效问题（今天天气怎么样）跳过检索先行、直进分类器：
+  //     这类问题课本里本就没有，检索纯属浪费 embedding；分类器回“否”即拒答，
+  //     拒答仍不扣搜索额度（额度在下面解析），搜索调用本身也省了。
+  //  2. 分类器直调：providers.classifyRelevance 直接 POST chat completions，
+  //     不带 system、不经 ask()、不带图示协议，与离线验证同一请求体。提示词
+  //     V5 按学习任务判断，支持“是／否／待澄清”完整标签：只有裸“否”才拒答；
+  //     “待澄清”走澄清流程（主流程先追问）；“否，……”这类协议外回答、调用
+  //     失败、超时一律放行（不确定分支，不记为已确认相关），并打日志记下原因。
+  //  3. 不再无条件绕过：教材/练习册字样只是学习意图线索，不能覆盖明确的题外
+  //     判断；指代式追问也不再凭一个指代词就放行——先走带上文的检索（上文能
+  //     确定所指就放行），确定不了就进分类器，分类器回“待澄清”就走澄清流程。
+  //     “那今天天气怎么样”有独立题意，不因“那”跳过。
+  //     历史消歧（2026-12-10 GPT 方案 1 裁决 (c)/(e)，实测补强）：关卡看不到历史
+  //     是独立缺陷——“那它的表示方法有哪些”裸问分类器三次都回“否”，带上上文
+  //     （元素周期表 106 号）再问就回“是”。所以指代式追问进分类器时，把最近
+  //     两条上文用户问题拼在前面再问；没有上文可消歧、又不是时效问题时，不问
+  //     分类器、直接走澄清（单看本题判断不了，不能判题外）。时效问题除外：
+  //     “那今天天气怎么样”有独立题意，仍走分类器、回“否”即拒答。
+  //  打招呼/新闻/带图/关了 KB 时跳过关卡。拒答文案不再用“课本里没有”作理由。
+  // 关卡提示词唯一来源：providers.RELEVANCE_GATE_PROMPT（classifyRelevance 内部用），
+  // 离线关卡检查也读同一处，改动须同步重跑离线检查。
+  let preRetrieved = null;
+  let refusedOffTopic = false;
+  let needsClarification = false;
+  let gatePath = 'skipped';
+  if (useKb && !imageUrl && !isSmallTalk(question.trim()) && !isNewsQuestion(question.trim())) {
+    try {
+      if (isStream) openStream('正在查课本…');
+      // 时效问题跳过检索先行（见上条注释），直进分类器
+      if (!isTimeSensitive(question.trim())) {
+        const kbResult = await retrieveKbCleanFirst(question.trim(), Array.isArray(historyMsgs) ? historyMsgs : [], profileId);
+        preRetrieved = kbResult;
+        const strong = !!(kbResult.faq || (kbResult.context &&
+          typeof kbResult.topDistance === 'number' && kbResult.topDistance <= 0.55));
+        if (strong) gatePath = 'retrieval';
+      }
+      if (gatePath !== 'retrieval') {
+        // 指代追问的历史消歧：有上文就把所指拼给分类器；无上文可消歧时直接澄清
+        const histUsers = (Array.isArray(historyMsgs) ? historyMsgs : [])
+          .filter((m) => m && m.role === 'user' && typeof m.content === 'string' && m.content.trim() && m.content.trim() !== question.trim())
+          .map((m) => m.content.trim());
+        const anaphoric = isAnaphoricQuestion(question.trim());
+        const gateQuestion = (anaphoric && histUsers.length)
+          ? '上文：' + histUsers.slice(-2).join(' ') + '\n本题：' + question.trim()
+          : question.trim();
+        if (anaphoric && !histUsers.length && !isTimeSensitive(question.trim())) {
+          needsClarification = true;
+          gatePath = 'clarify';
+          console.log('[relevance] 指代追问无上文可消歧，走澄清', { q: question.trim().slice(0, 30) });
+        } else {
+        const builtin = getBuiltinLine();
+        const g = await classifyRelevance(gateQuestion, builtin);
+        const raw = String(g || '').trim();
+        console.log('[relevance] 关卡分类', { q: question.trim().slice(0, 30), raw: raw.slice(0, 20) });
+        if (/^否[。！!？?\s]?$/.test(raw)) {
+          refusedOffTopic = true;
+          gatePath = 'refused';
+        } else if (/^待澄清[。！!？?\s]?$/.test(raw)) {
+          needsClarification = true;
+          gatePath = 'clarify';
+        } else if (/^是[。！!？?\s]?$/.test(raw)) {
+          gatePath = 'classifier-yes';
+        } else if (!raw) {
+          gatePath = 'failed-open';
+        } else {
+          gatePath = 'uncertain';
+        }
+        }
+      }
+    } catch (e) {
+      console.warn('[relevance] 相关性关卡失败，放行：', e.message);
+      gatePath = 'failed-open';
+    }
+  }
+  if (refusedOffTopic) {
+    const thinkSeconds = Number(((Date.now() - started) / 1000).toFixed(1));
+    const cid = await saveTurn(profileId, conversationId, question, REFUSAL_ANSWER, []);
+    if (!cid) {
+      if (isStream) { openStream('正在回答…'); sendEvent('error', { message: '对话不存在' }); return res.end(); }
+      return res.status(404).json({ error: '对话不存在' });
+    }
+    if (isStream) {
+      openStream('正在回答…');
+      sendEvent('done', { answer: REFUSAL_ANSWER, thinkSeconds, conversationId: cid, model: effModel, fallback: false, webSearched: false, searchError: null, kbUsed: false, kbRefs: [], gate: gatePath });
+      return res.end();
+    }
+    return res.json({ answer: REFUSAL_ANSWER, thinkSeconds, conversationId: cid, model: effModel, fallback: false, webSearched: false, searchError: null, kbUsed: false, kbRefs: [], gate: gatePath });
   }
 
   // 联网搜索有效 Key 解析（路由层做权限 + 额度，providers 只做搜索与错误分类）：
@@ -223,29 +434,22 @@ router.post('/ask', ah(async (req, res) => {
   // （图片本身是题目，检索 query 靠 OCR 文字）。
   const doKb = useKb && !(isSmallTalk(question.trim()) && !imageUrl) && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
   // 流式先开 SSE 通道：状态事件立刻发出去，RAG 检索那 1-3 秒界面也不黑屏
-  const isStream = !!req.body.stream;
-  let sendEvent = null;
-  if (isStream) {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no', // 让 Vercel/代理别缓冲，词到了就往下推
-    });
-    sendEvent = (type, data) => {
-      try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
-    };
-    sendEvent('status', { text: doKb ? '正在查课本…' : '正在思考…' });
-  }
+  // （通道本身在 handler 顶部由 openStream 定义，关卡拒答时已可能开过）。
+  openStream(doKb ? '正在查课本…' : '正在思考…');
 
   // RAG 查课本：开了开关就先做向量检索，把最相关的教材块拼进问题里。
   // 知识库是空的 / 没配 ZHIPU_API_KEY / 检索失败 → 静默降级为普通问答，不炸。
   let kbRefs = [];
   let kbUsed = false;
-  let finalQuestion = question.trim();
+  // 澄清流程（2026-12-10 GPT 方案 1 裁决）：关卡回“待澄清”时，主流程承担澄清——
+  // 在发给模型的问题里加一句追问指示（覆盖所有线路及备用模型，走同一份 finalQuestion）；
+  // 存档的用户问题仍是原问题，不带这句。
+  const modelQuestion = needsClarification
+    ? question.trim() + '\n（如果这个问题指代不明或缺少关键信息，请先反问用户确认所指，不要直接作答或猜测。）'
+    : question.trim();
+  let finalQuestion = modelQuestion;
   if (doKb) {
     try {
-      const { searchKbContext, buildRetrievalQuery } = require('./kb');
       // 图片题：只拿“请讲讲这张图里的题目”这种通用问法去检索，检索不到题目
       // 的学科内容（实测：生物题检出 4 块数学集合/函数块 + 1 块生物块），因为
       // 检索 query 里根本没有题目文字。带图时先 OCR 读出图里的题目文字，再用
@@ -269,14 +473,16 @@ router.post('/ask', ah(async (req, res) => {
           console.warn('[rag] 图片 OCR 失败，用原问题检索：', e.message);
         }
       }
-      // 检索 query 带上文（M2 根因修法 P0）：本轮问题可能是指代式追问，单看它不知
-      // 道指什么；检索 query 里带上最近的用户问题，主题才不会丢。回答用的仍是原始问题。
-      const retrievalQuery = buildRetrievalQuery(retrievalText, historyMsgs);
-      const { context, refs, faq } = await searchKbContext(retrievalQuery, 5, profileId);
+      // 检索：关卡已先跑过一次（preRetrieved）时直接复用，不重复烧 embedding；
+      // 没跑过（带图、寒暄、新闻、关了 KB）时走干净优先检索（见 retrieveKbCleanFirst）。
+      const kbResult = (preRetrieved && !imageUrl)
+        ? preRetrieved
+        : await retrieveKbCleanFirst(retrievalText, historyMsgs, profileId);
+      const { context, refs, faq } = kbResult;
       if (faq || context) {
         kbUsed = true;
         kbRefs = refs;
-        finalQuestion = buildFinalQuestion(question.trim(), faq, context);
+        finalQuestion = buildFinalQuestion(modelQuestion, faq, context);
       }
     } catch (e) {
       console.warn('[rag] 检索失败，降级为普通问答：', e.message);
@@ -302,18 +508,24 @@ router.post('/ask', ah(async (req, res) => {
         searchKeySource: effSearchKeySource,
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
         fallbackToWorkers: usedBuiltin,
+        kbUsed,
         onToken: (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
+        // 切备用前通知前端重置（清空已推的半截内容），再推备用答案
+        onReset: () => sendEvent('reset', {}),
       });
-      const cid = await saveTurn(profileId, conversationId, question, answer, kbRefs);
+      // 引用核验（2026-12-10 GPT 方案 2 裁决）：后端按实际发给模型的来源白名单核验，
+      // 返回并存档核验结果；kbRefs 只放核验通过的，全部候选放 kbCandidates。
+      const citation = kbRefs.length ? verifyCitations(answer, kbRefs) : { verified: [], status: 'none' };
+      const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status);
       if (!cid) {
         sendEvent('error', { message: '对话不存在' });
         return res.end();
       }
       // 额度超限（路由定的）优先于 providers 的搜索错误
       const searchError = routeSearchError || providerSearchError || null;
-      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
+      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath });
       return res.end();
     } catch (e) {
       sendEvent('error', { message: e instanceof Error ? e.message : '流式回答失败' });
@@ -337,17 +549,19 @@ router.post('/ask', ah(async (req, res) => {
     searchProvider: effSearchProvider,
     searchKeySource: effSearchKeySource,
     fallbackToWorkers: usedBuiltin,
+    kbUsed,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });
 
-  // 问答自动存档（与流式分支同一份逻辑）
-  const cid = await saveTurn(profileId, conversationId, question, answer, kbRefs);
+  // 问答自动存档（与流式分支同一份逻辑）：引用先核验再存档
+  const citation = kbRefs.length ? verifyCitations(answer, kbRefs) : { verified: [], status: 'none' };
+  const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status);
   if (!cid) return res.status(404).json({ error: '对话不存在' });
 
   // 额度超限（路由定的）优先于 providers 的搜索错误
   const searchError = routeSearchError || providerSearchError || null;
-  res.json({ answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs });
+  res.json({ answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath });
 }));
 
 // ---------- 联网搜索是否可用 ----------
@@ -622,4 +836,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion };
+module.exports._test = { buildFinalQuestion, verifyCitations };

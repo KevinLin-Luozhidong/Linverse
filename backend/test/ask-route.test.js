@@ -24,16 +24,21 @@ stubModule(require.resolve('../src/db/dao.js'), {
   addMessage: async () => ({}),
 });
 stubModule(require.resolve('../src/ai/providers.js'), {
-  ask: async () => ({ answer: '桩回答', thinkSeconds: 0, webSearched: true }),
+  ask: async () => ({ answer: '桩回答【教材来源1】', thinkSeconds: 0, webSearched: true }),
   askStream: async () => ({ answer: '桩回答', thinkSeconds: 0, webSearched: false }),
   listModels: async () => [],
   isTimeSensitive: realProviders.isTimeSensitive,
+  isNewsQuestion: realProviders.isNewsQuestion,
   stripTrailingSeparators: realProviders.stripTrailingSeparators,
+  classifyRelevance: async () => '',
+  answerHasProse: realProviders.answerHasProse,
+  REFUSAL_ANSWER: realProviders.REFUSAL_ANSWER,
 });
 stubModule(require.resolve('../src/routes/kb.js'), {
   searchKbContext: async () => ({ context: '教材块', refs: [], faq: null }),
   buildRetrievalQuery: (q) => q,
   isSmallTalk: realKb.isSmallTalk,
+  isAnaphoricQuestion: realKb.isAnaphoricQuestion,
 });
 
 const router = require('../src/routes/ai.js');
@@ -113,6 +118,8 @@ describe('/ask 路由 doKb 作用域回归', () => {
   it('有引用时 assistant 消息带 metadata.kbRefs 存档、user 消息不带', async () => {
     // 引用块持久化（迁移 011）：saveTurn 必须把本轮 kbRefs 写进 assistant 消息的
     // 第 5 参数 metadata 里，否则重进历史会话拿不到引用块。user 消息不带 metadata。
+    // 2026-12-10：存档的是后端核验通过的引用（kbRefs）＋核验状态（citationStatus），
+    // 桩答案带【教材来源1】，核验应通过。
     const daoStub = require.cache[require.resolve('../src/db/dao.js')].exports;
     const kbStub = require.cache[require.resolve('../src/routes/kb.js')].exports;
     const calls = [];
@@ -130,7 +137,7 @@ describe('/ask 路由 doKb 作用域回归', () => {
       assert.equal(err, null, err && err.message);
       const assistantCall = calls.find((c) => c[2] === 'assistant');
       assert.ok(assistantCall, '没存 assistant 消息');
-      assert.deepEqual(assistantCall[4], { kbRefs: refs });
+      assert.deepEqual(assistantCall[4], { kbRefs: refs, citationStatus: 'verified' });
       const userCall = calls.find((c) => c[2] === 'user');
       assert.ok(userCall, '没存 user 消息');
       assert.equal(userCall[4], undefined);

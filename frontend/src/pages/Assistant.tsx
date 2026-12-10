@@ -167,14 +167,41 @@ function stripInlineRefs(text: string): string {
     .trim()
 }
 
+// 正文 prose 检测（2026-12-10 重验 Q2/Q7 根因）：只剩图示围栏/裸图示 JSON 的
+// 回答没有一句正文，后端已把它当失败处理；这里是最后一道防线——收到这种
+// 答案不渲染空卡片，显示重试提示。
+// 与后端 hasProseText 同口径：去图示块后，去（参考/见：…）和围栏标记行，
+// 再看是否含字母/数字/√∈∪∩≤≥≠±×÷→∫∑∏∂∞——公式、数值、代码都算正文，
+// 只有图示、协议碎片、纯分隔符不算。
+function hasAnswerProse(answer: string): boolean {
+  const text = splitPhysicsDiagrams(answer || '').filter((p) => p.kind === 'text').map((p) => p.text).join('')
+  const cleaned = text
+    .replace(/[（(](?:参考|见)[:：][^）)]*[）)]/g, '')
+    .split('\n')
+    .filter((line) => !/^\s*```/.test(line) && !/^\s*(?:[-*_·•]\s*){3,}\s*$/.test(line))
+    .join('\n')
+  return /[\p{L}\p{N}√∈∪∩≤≥≠±×÷→∫∑∏∂∞]/u.test(cleaned)
+}
+
+// 引用核验在后端做（2026-12-10 GPT 方案 2 裁决）：kbRefs 是后端按实际发给模型
+// 的来源白名单核验通过的引用，前端直接渲染，不再自己解析正文；核验没通过时
+// 后端给 kbCandidates（全部候选），前端折叠展示“检索候选材料（未确认引用）”，
+// 不暗示都被采用，也不谎称“本次未引用课本原文”。
+// 剥掉正文里的来源编号标记（U+3010/U+3011 是【】，写转义防工具吞标记）：
+// 同一份引用信息已在底下卡片里结构化展示，行内标记只是重复。
+function stripSourceIds(text: string): string {
+  return text.replace(/\u3010教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?\u3011/g, '')
+}
+
 // AI 回答卡片：富文本 + 相关知识点 + 胶囊按钮（复制 / 存入错题本 / 分享 / 收藏）
 // memo 化：流式每 120ms 刷一次，以前整条对话列表每个卡片都重跑 renderRich，
 // 手机上主线程被占满就是"卡顿"的来源；现在只有正在输出的那条重渲染。
 // props 全是原始值或稳定回调（onToast 是 setState，onSkip 用模块级 noop），memo 才生效。
-const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkText, typing, onSkip, onToast, showActions = true, showSkip = false, kbRefs, onOpenRef }: {
+const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkText, typing, onSkip, onToast, showActions = true, showSkip = false, kbRefs, kbCandidates, citationStatus, onOpenRef }: {
   text: string; question: string; profileId: string | null;
   thinkText: string; typing: boolean; onSkip: () => void; onToast: (m: string) => void;
   showActions?: boolean; showSkip?: boolean; kbRefs?: KbRef[];
+  kbCandidates?: KbRef[]; citationStatus?: string;
   onOpenRef?: (url: string, page: number, title: string) => void;
 }) {
   const [favTick, setFavTick] = useState(0)
@@ -188,9 +215,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 知识点名仍单独过一遍 cleanLatex，保持以前的显示（如下标 x_1 → x₁）。
   const cleanText = text
   const { body: bodyRaw, know: knowRaw } = splitKnowledge(cleanText)
-  // 行内引用（参考：……）与底下“参考课本”卡片重复时，只留卡片，正文里剥掉；
+  // kbRefs 是后端核验通过的引用（见文件头注释），直接放进“参考课本”卡片；
+  // 行内引用（参考：……）与来源编号标记只在卡片有内容可对应时才剥掉，
   // 卡片没有引用时保留行内那句，不丢信息。
-  const body = kbRefs && kbRefs.length > 0 ? stripInlineRefs(bodyRaw) : bodyRaw
+  const citedKbRefs = kbRefs || []
+  const body = citedKbRefs.length > 0 ? stripSourceIds(stripInlineRefs(bodyRaw)) : bodyRaw
   // 联网来源单独成块：模型写在末尾的"信息来源：链接"从正文里剥出来，
   // 放进和"参考课本"一样的卡片里；只有输出完成（!typing）才拆，
   // 流式中保持原文不动；拆不出来（splitWebSources 返回 null）正文原样保留。
@@ -260,10 +289,10 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
         </div>
       )}
       {thinkText && <div className="ans-think">{typing ? <span className="think-spin" aria-hidden /> : null}{thinkText}</div>}
-      {!typing && showActions && kbRefs && kbRefs.length > 0 && (
+      {!typing && showActions && citedKbRefs.length > 0 && (
         <div className="ans-refs fade-in">
           <div className="ans-refs-title"><I n="book" size={13} />参考课本</div>
-          {kbRefs.map((r, i) => (
+          {citedKbRefs.map((r, i) => (
             <button key={i} className="ans-ref" onClick={() => openRef(r)}>
               <span className="ans-ref-text">
                 <span className="ans-ref-book">{r.book}</span>
@@ -272,6 +301,24 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
               <I n="chev" size={18} />
             </button>
           ))}
+        </div>
+      )}
+      {/* 未核验候选：后端没从正文里识别到可核验的引用时，全部候选材料折叠展示，
+          标题写明“未确认引用”，不暗示都被答案采用，也不再谎称“本次未引用课本原文”。 */}
+      {!typing && showActions && citedKbRefs.length === 0 && citationStatus === 'unverified' && (kbCandidates || []).length > 0 && (
+        <div className="ans-refs fade-in">
+          <details>
+            <summary className="ans-refs-title"><I n="book" size={13} />检索候选材料（未确认引用）</summary>
+            {(kbCandidates || []).map((r, i) => (
+              <button key={i} className="ans-ref" onClick={() => openRef(r)}>
+                <span className="ans-ref-text">
+                  <span className="ans-ref-book">{r.book}</span>
+                  <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
+                </span>
+                <I n="chev" size={18} />
+              </button>
+            ))}
+          </details>
         </div>
       )}
       {/* 联网来源块：和"参考课本"同一个卡片样式，正文末尾的"信息来源"链接剥出来放这里；
@@ -572,6 +619,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       setMsgs(c.messages.map((m) => ({
         ...m,
         kbRefs: Array.isArray(m.metadata?.kbRefs) ? m.metadata!.kbRefs : m.kbRefs,
+        kbCandidates: Array.isArray((m.metadata as { kbCandidates?: unknown } | undefined)?.kbCandidates) ? (m.metadata as { kbCandidates: KbRef[] }).kbCandidates : undefined,
+        citationStatus: typeof m.metadata?.citationStatus === 'string' ? m.metadata!.citationStatus : undefined,
       })))
       setTypingFor(-1)
       setDrawerOpen(false)
@@ -785,6 +834,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           // 新闻逐条渲染：partial 是当前完整全文，整体替换（不是追加）；
           // 普通问答不走 partial，full 仍由 onToken 追加。
           (text) => { if (sendReqIdRef.current === reqId) full = text },
+          // 切备用前：清空已推的半截主线路内容（full 和占位消息），再推备用答案
+          () => { if (sendReqIdRef.current === reqId) { full = ''; setMsgs((v) => v.map((m, i) => (i === aiIdx ? { ...m, content: '' } : m))) } },
         )
         stopFlush()
         updatePlaceholder()
@@ -792,8 +843,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         if (sendReqIdRef.current === reqId) {
           setConvId(r.conversationId)
           setMsgs((v) => v.map((m, i) => (i === aiIdx ? {
-            ...m, content: r.answer,
+            ...m, content: (r.answer && hasAnswerProse(r.answer)) ? r.answer : '刚才没收到回答，点重试',
             webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
+            kbCandidates: r.kbCandidates, citationStatus: r.citationStatus,
             fallback: !!r.fallback,
             thinkSeconds: r.thinkSeconds || 0, deepThink,
           } : m)))
@@ -812,8 +864,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             setConvId(r.conversationId)
             setMsgs((v) => {
               const next: ChatMsg[] = [...v, {
-                role: 'assistant' as const, content: r.answer, createdAt: new Date().toISOString(),
+                role: 'assistant' as const, content: (r.answer && hasAnswerProse(r.answer)) ? r.answer : '刚才没收到回答，点重试', createdAt: new Date().toISOString(),
                 webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
+                kbCandidates: r.kbCandidates, citationStatus: r.citationStatus,
                 fallback: !!r.fallback,
                 thinkSeconds: r.thinkSeconds || 0, deepThink,
               }]
@@ -1178,6 +1231,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 ].filter(Boolean).join(' · ') : ''}
                 typing={false}
                 kbRefs={m.kbRefs}
+                kbCandidates={m.kbCandidates}
+                citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
                 onOpenRef={(url, page, title) => setPdfView({ url, page, title })}

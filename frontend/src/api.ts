@@ -88,10 +88,10 @@ const putAsProfile = <T>(id: string, p: string, body: unknown) =>
 
 // ---- 类型定义（与契约字段一一对应） ----
 export interface ConversationMeta { id: string; title: string; createdAt: string; favorite?: boolean }
-export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; fallback?: boolean; kbRefs?: KbRef[]; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[] } }
+export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; fallback?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[]; citationStatus?: string } }
 export interface Conversation extends ConversationMeta { messages: ChatMsg[] }
 
-export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; fallback?: boolean; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[] }
+export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; fallback?: boolean; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: 'verified' | 'unverified' | 'none'; gate?: string }
 
 export interface Mistake {
   id: string; profileId: string; subject: string; questionText: string;
@@ -220,6 +220,8 @@ export async function askStream(
   onToken: (t: string) => void,
   onStatus?: (text: string) => void,
   onPartial?: (text: string) => void,
+  // 切备用前后端发 reset：已推的半截主线路内容作废，前端清空再推备用答案
+  onReset?: () => void,
 ): Promise<AskResult> {
   const token = getSiteToken()
   const requestProfileId = getPid()
@@ -272,6 +274,7 @@ export async function askStream(
     if (event === 'token' && typeof d.text === 'string') onToken(d.text)
     else if (event === 'status' && typeof d.text === 'string') onStatus?.(d.text)
     else if (event === 'partial' && typeof d.text === 'string') onPartial?.(d.text)
+    else if (event === 'reset') onReset?.()
     else if (event === 'done') result = d as AskResult
     else if (event === 'error') throw new Error(typeof d.message === 'string' ? d.message : '流式回答失败')
   }
