@@ -1045,6 +1045,105 @@ function hasHeaderDump(answer, headerTexts) {
   });
 }
 
+// 有条件剥头（第五轮跟进 GPT 裁决：方案 (a) 受限 (a1)，纯函数）：完整来源头复写
+// 若仅构成可独立删除的元数据行、且不伴随来源正文倾倒，则删掉该行、保留其余
+// 答案；其他情形一律不挽救。返回 { text, stripped }：text 为 null 表示不可挽救
+// （调用方走 abnormal_answer）；stripped 为 false 且 text 原样返回表示根本没有
+// 完整头。判定只用本轮实际发送的 headerText / extraHeaderTexts，归一化只忽略
+// 空白；删除作用于原文位置，不改其余公式排版，不制造/迁移/重新编号引用标记。
+// 不可挽救的情形（首版保守边界）：混合行（行内除头还有正文）、尾冒号等非整行
+// 命中、围栏内的头、多头中任一头不可删、剥后仍有完整头、缺正文核对材料、
+// 其余文本含任一来源的完整非空 bodyPart 或同一 bodyPart 内连续 ≥16 码点逐字正文。
+// 否决比较只忽略空白，不跨 bodyParts 拼接；只用于拒绝挽救，不用于认领引用。
+function stripHeaderDumpLines(answer, sentSources) {
+  const norm = (s) => String(s || '').normalize('NFC').replace(/\s+/g, '');
+  const srcs = Array.isArray(sentSources) ? sentSources : [];
+  const headers = [];
+  const pushHead = (h) => {
+    if (typeof h !== 'string') return;
+    const n = norm(h);
+    if (n.length >= 8 && n.includes('《') && n.includes('页')) headers.push(h);
+  };
+  for (const s of srcs) {
+    if (typeof s === 'string') pushHead(s);
+    if (s && typeof s.headerText === 'string') pushHead(s.headerText);
+    if (s && Array.isArray(s.extraHeaderTexts)) s.extraHeaderTexts.forEach(pushHead);
+  }
+  const a = String(answer || '');
+  if (!headers.length) return { text: a, stripped: false };
+  // 代码围栏范围（与 stripTrailingPromptEcho 同款算法）：围栏内的完整头不做行内
+  // 裁剪；未闭合围栏算到文末。
+  const fenceIdx = [];
+  {
+    const re = /```/g;
+    let m;
+    while ((m = re.exec(a)) !== null) fenceIdx.push(m.index);
+  }
+  const fenceRanges = [];
+  for (let i = 0; i + 1 < fenceIdx.length; i += 2) fenceRanges.push([fenceIdx[i], fenceIdx[i + 1] + 3]);
+  if (fenceIdx.length % 2 === 1) fenceRanges.push([fenceIdx[fenceIdx.length - 1], a.length]);
+  const inFence = (pos) => fenceRanges.some(([s, e]) => pos >= s && pos < e);
+  // 按行切分并记每行起始偏移；多行头（FAQ extraHeaderTexts 含换行）须是连续若干
+  // 行、行内无其他内容，不得跨过非空正文拼块。
+  const lines = a.split('\n');
+  const starts = [];
+  {
+    let off = 0;
+    for (const ln of lines) { starts.push(off); off += ln.length + 1; }
+  }
+  const normLines = lines.map(norm);
+  const headerParts = headers.map((h) => h.split('\n').map(norm));
+  const drop = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (drop.has(i)) continue;
+    for (const parts of headerParts) {
+      if (parts.length === 1) {
+        if (normLines[i] === parts[0]) { drop.add(i); break; }
+      } else if (i + parts.length <= lines.length) {
+        let ok = true;
+        for (let k = 0; k < parts.length; k++) {
+          if (normLines[i + k] !== parts[k]) { ok = false; break; }
+        }
+        if (ok) { for (let k = 0; k < parts.length; k++) drop.add(i + k); break; }
+      }
+    }
+  }
+  if (!drop.size) {
+    // 没有整行命中，但答案里仍有完整头（混合行、尾冒号等）→ 不可挽救；
+    // 根本没有完整头时原样返回。
+    if (hasHeaderDump(a, srcs)) return { text: null, stripped: false };
+    return { text: a, stripped: false };
+  }
+  for (const i of drop) {
+    if (inFence(starts[i])) return { text: null, stripped: false };
+  }
+  const cleaned = lines.filter((_, i) => !drop.has(i)).join('\n');
+  // 剥后仍有完整头（混合行、尾冒号等非整行命中）→ 不可挽救。
+  if (hasHeaderDump(cleaned, srcs)) return { text: null, stripped: false };
+  // 正装倾倒否决：缺正文核对材料时保持原异常处理。
+  const bodies = [];
+  for (const s of srcs) {
+    if (!s || !Array.isArray(s.bodyParts)) return { text: null, stripped: false };
+    for (const p of s.bodyParts) {
+      const pn = norm(p);
+      if (pn) bodies.push(pn);
+    }
+  }
+  if (!bodies.length) return { text: null, stripped: false };
+  const remNorm = norm(cleaned);
+  const remCP = Array.from(remNorm);
+  const remGrams = new Set();
+  for (let i = 0; i + 16 <= remCP.length; i++) remGrams.add(remCP.slice(i, i + 16).join(''));
+  for (const b of bodies) {
+    if (remNorm.includes(b)) return { text: null, stripped: false };
+    const bCP = Array.from(b);
+    for (let i = 0; i + 16 <= bCP.length; i++) {
+      if (remGrams.has(bCP.slice(i, i + 16).join(''))) return { text: null, stripped: false };
+    }
+  }
+  return { text: cleaned, stripped: true };
+}
+
 // 尾部问答回显清理（第五轮 GPT-A 裁决 C5，纯函数）：切掉正文结束后的完整尾块。
 //  - context 显式传入原问题/主题问题/FAQ 问答，不从 finalQuestion 反解析；
 //  - 仅识别尾块：以独立行或句末边界后的“用户问题：/问：”开始，随后有“答：/解答：”，
@@ -1122,8 +1221,8 @@ function stripTrailingPromptEcho(answer, context = {}) {
 }
 
 // 输出端统一校验（2026-12-10 第四轮 GPT 裁决 P0-3）：ask/askStream 共用最终校验。
-// 顺序：新闻先渲染 → 图示清洗 → 非物理题去图 → 复写/length 校验 → 资料头倾倒
-// 护栏 → 尾部问答回显清理 → 分隔符处理 → 有效正文检查。
+// 顺序：新闻先渲染 → 图示清洗 → 非物理题去图 → 复写/length 校验 → 资料头有条件
+// 剥头（可独立删除的元数据行才剥，其他倾倒仍异常） → 尾部问答回显清理 → 分隔符处理 → 有效正文检查。
 // 异常（复写了本次注入的指令长句，或 finish_reason=length）抛 abnormal_answer
 // 错误，调用方据此走 Workers 备用线（最多一次，不带异常输出、不统一追加
 // 150 字压缩证明题）；备用结果同样过这一关，仍失败就报“本次回答生成异常，请重试”。
@@ -1132,12 +1231,20 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   a = await sanitizeDiagramAnswer(a);
   if (!diagrams) a = await dropDiagramFences(a);
   if (isAbnormalAnswer(a, finishReason)) throw abnormalAnswerError();
-  // 整段照抄资料头护栏（第五轮 GPT-A 裁决 4）：逐字复写完整来源头即异常，
-  // 复用最多一次 Workers 恢复；原文命中规则始终排除资料头（verifyCitations
-  // 只认 bodyParts），不能先从倾倒块认领引用再删块、却保留核验结果。
+  // 有条件剥头（第五轮跟进 GPT 裁决：方案 (a) 受限 (a1)）：完整来源头复写仅构成
+  // 可独立删除的元数据行、且不伴随来源正文倾倒时，删行保留其余答案；其他情形
+  // 仍走 abnormal_answer（最多一次 Workers 恢复）。引用核验仍在清理完成后、
+  // 由调用方对最终文本做，不得沿用剥行前的核验结果。
   // 用户明确要求复现资料头或来源清单时跳过本护栏。
   const heads = headerTexts || [];
-  if (!skipHeaderGuard && hasHeaderDump(a, heads)) throw abnormalAnswerError();
+  if (!skipHeaderGuard && hasHeaderDump(a, heads)) {
+    const stripped = stripHeaderDumpLines(a, heads);
+    if (!stripped || stripped.text == null) throw abnormalAnswerError();
+    a = stripped.text;
+    // 剥后仍有完整来源头 → 异常拦截；剥后无正文 → 异常流程（备用线恢复）。
+    if (hasHeaderDump(a, heads)) throw abnormalAnswerError();
+    if (!(await answerHasProse(a))) throw abnormalAnswerError();
+  }
   // 尾部问答回显清理（第五轮 GPT-A 裁决 C5）：清理后再跑分隔符处理和
   // answerHasProse；引用核验必须在清理完成后进行（调用方在 validateFinalAnswer
   // 返回后才核验）。剪后无正文走异常流程（备用线恢复）。
@@ -1187,11 +1294,11 @@ const qForSearch = (rawQuestion || question || '').trim();
 // 不是物理题，非物理题不注入协议；输出端再按同一策略拦截（见下面的 drop）。
 const diagrams = shouldInjectDiagramProtocol(qForSearch, historyMsgs);
   // 第五轮：最终校验的附加上下文——尾部问答回显清理用 echoContext、资料头
-  // 护栏用本轮 sentSources 的 headerText；用户明确要求来源清单时跳过护栏。
+  // 护栏用本轮 sentSources 的 headerText；用户明确要求复现资料头或来源清单时跳过护栏。
   const finalCheckOpts = () => ({
     echoContext: echoContext || null,
     headerTexts: Array.isArray(sentSources) ? sentSources : [],
-    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单)/.test(qForSearch),
+    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单|复现.*(资料头|来源头))/.test(qForSearch),
   });
 if (webSearch) {
 if (!searchKey) {
@@ -1479,11 +1586,11 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   // 图示协议注入分流（同 ask()）：按原问题 + 历史判定，非物理题不注入。
   const diagrams = shouldInjectDiagramProtocol(qForSearch, historyMsgs);
   // 第五轮：最终校验的附加上下文——尾部问答回显清理用 echoContext、资料头
-  // 护栏用本轮 sentSources 的 headerText；用户明确要求来源清单时跳过护栏。
+  // 护栏用本轮 sentSources 的 headerText；用户明确要求复现资料头或来源清单时跳过护栏。
   const finalCheckOpts = () => ({
     echoContext: echoContext || null,
     headerTexts: Array.isArray(sentSources) ? sentSources : [],
-    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单)/.test(qForSearch),
+    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单|复现.*(资料头|来源头))/.test(qForSearch),
   });
   if (webSearch) {
     if (!searchKey) {
@@ -1613,4 +1720,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, hasHeaderDump, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };

@@ -1,0 +1,192 @@
+{
+ "q12": {
+  "question": "正六边形里向量 OA 等于 CB 怎么证明",
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "24-24",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "4-4",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "4-5",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "63-64",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "7-8",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "headerText": "【教材来源1】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第24页",
+    "bodyParts": [
+     "（２）如图（２），在四边形ABCD中，计算AB→＋BC→＋CD→＋DA→；\n（３）如图（３），在n边形A₁A₂A₃…A_n中，A₁A→₂＋A₂A→₃＋A₃A→₄＋…＋A_n₋₁A→_n＋A_nA→₁＝？\n证明你的结论．\nA4A5\nB\nA3\nA2\nC\nA1\nD\nAn\n（１）\n（２）\n（３）\n（第１７题）\n１８．已知a＝４，b＝３，且（２a－３b）·（２a＋b）＝６１，求a与b的夹角θ．\n１９．已知a＝８，b＝１０，且a＋b＝１６，求a与b的夹角θ（精确到１°）．（可用计算工具）\n２０．已知a是非零向量，b≠c，求证：\na·b＝a·c⇔a⊥（b－c）．\n２１．已知△ABC的外接圆圆心为O，且２AO→＝AB→＋AC→，OA→＝AB→，则向量BA→在向量BC→\n上的投影向量为（）．\n（Ａ）１/４BC→\n（Ｂ）√３/４BC→\n（Ｃ）－１/４BC→\n（Ｄ）－√３/４BC→\n２２．如图，O是平行四边形ABCD外一点，用OA→，OB→，OC→表示OD→．\nO\nB\nC\n（第２２题）\n２３．已知O为四边形ABCD所在平面内一点，且向量OA→，OB→，OC→，OD→满足等式OA→＋OC→＝\nOB→＋OD→．\n（１）作出满足条件的四边形ABCD．\n（２）四边形ABCD有什么特点？请证明你的猜想．\n２４．如图，在⊙C中，是不是只需知道⊙C的半径或弦AB的长度，就可"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 2,
+    "headerText": "【教材来源2】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第4页",
+    "bodyParts": [
+     "【教材插图】人教A版高中数学必修第二册\n第六章 平面向量及其应用\n第4页几何图图 6.1-8：展示了正六边形中的向量关系，用于说明向量的加法、减法或相等关系。\n标注：A；B；C；D；E；F；O\n关系：向量 OA, OB, OC 用粉色箭头标出；六边形 ABCDEF 为蓝色线条；O 为六边形中心"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 3,
+    "headerText": "【教材来源3】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第4-5页",
+    "bodyParts": [
+     "都可以平移到同一条直线上，因此，平行向量也叫做共线向量（ｃｏｌｌｉｎｅａｒｖｅｃｔｏｒｓ）．\na\n图６．１－７\n例２如图６．１－８，设O是正六边形ABCDEF的中心．\n（１）写出图中的共线向量；\n（２）分别写出图中与OA→，OB→，OC→相等的向量．\n解：（１）OA→，CB→，DO→，FE→是共线向量；\nOB→，DC→，EO→，AF→是共线向量；\nOC→，AB→，ED→，FO→是共线向量．\n（２）OA→＝CB→＝DO→；\n图６．１－８\nOB→＝DC→＝EO→；\nOC→＝AB→＝ED→＝FO→．\n１．下列量中哪些是向量？\n悬挂物受到的拉力，压强，摩擦力，频率，加速度．\n２．画两条有向线段，分别表示一个竖直向下、大小为１８Ｎ的力和一\n个水平向左、大小为２８Ｎ的力．（用１ｃｍ长表示１０Ｎ）\n３．指出图中各向量的长度．（规定小方格的边长为０．５）\n４．将向量用具有同一起点O的有向线段表示．\n（１）当OM→与ON→是相等向量时，判断终点M与N的位置关系；\n（２）当OM→与ON→是平行向量，且OM→＝２ON→＝１时，求向量\n（第３题）\nMN→的长度，并判断MN→的方向与ON→的方向之间的关系．习题６．１\n１．在如图所示的坐标纸（规定小方格的边长为１）中，用直尺和圆规画出下列向量：\n（１）OA→＝４，点A在点O正南方向；"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 4,
+    "headerText": "【教材来源4】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第63-64页",
+    "bodyParts": [
+     "因为CB→⊥AC→，\n所以AC→·CB→＝０．\n因此AB→₂＝AC→₂＋CB→₂．\nC\nB\n这个证明仅仅用到了“三角形回路（向量加法）”和数量积运算，\n图１\n而且证明过程是程序化的，充分体现了向量运算的作用，确实简单多了．\n下面请同学们以向量为工具，展开一次数学探究之旅吧．\nTI_`$abcO\"#5d`efg$hi\n三角形是简单而重要的平面图形，它是平面几何研究的主角．初中我们对三角形进行\n了较深入的研究，获得了许多性质．在数学研究中，常常用新的工具、新的方法对已研究\n过的对象进行再研究，这不仅可以站在新的高度重新审视研究对象，加深对数学对象的认\n识，而且可以有所发现．因此，以向量为工具对三角形进行再研究是非常有意义的．\n１．回顾初中研究三角形的过程，从研究的思路、内容、方法等角度进行梳理，并列\n出已经得到的结论．\n２．用向量方法对已证的结论进行证明，总结用向量方法处理几何问题的基本程序，\n并与平面几何中的推理论证过程进行比较，阐述各自的特点．３．用向量方法证明以往未加证明或你自己新发现的结论．\n例如，在八年级，我们曾经学过三角形的中线，知道“三角形的三条中线相交于一\n点，这个交点叫做三角形的重心”．而物理学知识告诉我们，重心是物体各部分所受重力\n的合力的作用点，形状规则且密度均匀的物体的重心就是它的几何中心．"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 5,
+    "headerText": "【教材来源5】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第7-8页",
+    "bodyParts": [
+     "因此，位移AC→可以看作位移AB→与BC→合成的．数的加法启发我们，从运算\n的角度看，AC→可以看作AB→与BC→的和，即位移的合成可以看作向量的加法．\n如图６．２－２，已知非零向量a，b，在平面内取任意一点A，作AB→＝a，BC→＝b，则\n向量AC→叫做a与b的和，记作a＋b，即a＋b＝AB→＋BC→＝AC→．\nC\na\n图６．２－２求两个向量和的运算，叫做向量的加法．这种求向量和的方法，称为向量加法的三角\n形法则．位移的合成可以看作向量加法三角形法则的物理模型．\n我们再来看力的合成问题．\n如图６．２－３，在光滑的平面上，一个物体同时受到两个\n外力F₁与F₂的作用，你能作出这个物体所受的合力F吗？\n图６．２－３\n我们知道，合力F在以OA，OB为邻边的平行四边形的对角线上，并且大小等于这\n条对角线的长．从运算的角度看，F可以看作F₁与F₂的和，即力的合成可以看作向量的\n加法．\n如图６．２－４，以同一点O为起点的两个已知向量a，\nb，以OA，OB为邻边作▱OACB，则以O为起点的向量\nOC→（OC是▱OACB的对角线）就是向量a与b的和．我们\n把这种作两个向量和的方法叫做向量加法的平行四边形法\n则．力的合成可以看作向量加法平行四边形法则的物理模型．\n图６．２－４\n向量加法的平行四边形法则与三角形法则一致吗？"
+    ],
+    "extraHeaderTexts": []
+   }
+  ],
+  "topDistance": 0.347891090998843,
+  "finishReason": "stop",
+  "answers": [
+   "【本题坐标证明】\n\n首先，我们需要建立一个坐标系来描述正六边形中的各个顶点和向量。假设正六边形的中心 \\( O \\) 是坐标原点，\\( OA \\) 的方向是 \\( x \\) 轴的正方向。由于正六边形的每个内角都是 \\(120^\\circ\\)，我们可以得到以下顶点的坐标：\n\n\\[ O = (0, 0) \\]\n\\[ A = (r, 0) \\]\n\\[ B = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\]\n\\[ C = \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\]\n\n接下来，我们计算向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标。\n\n\\[ \\overrightarrow{OA} = A - O = \\left(r, 0\\right) - \\left(0, 0\\right) = \\left(r, 0\\right) \\]\n\n\\[ \\overrightarrow{CB} = B - C = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) - \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) = \\left(\\frac{r}{2} + \\frac{r}{2}, \\frac{\\sqrt{3}r}{2} - \\frac{\\sqrt{3}r}{2}\\right) = \\left(r, 0\\right) \\]\n\n通过以上计算，我们发现向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标完全相同，即：\n\n\\[ \\overrightarrow{OA} = \\overrightarrow{CB} \\]\n\n因此，我们已经证明了 \\( \\overrightarrow{OA} \\) 等于 \\( \\overrightarrow{CB} \\)。\n\n【教材来源1】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第24页\n\n综上所述，通过坐标减法和分量比较，我们成功证明了 \\( \\overrightarrow{OA} \\) 等于 \\( \\overrightarrow{CB} \\)。",
+   "【本题坐标证明】\n\n首先，我们需要建立一个坐标系来描述正六边形中的各个顶点和向量。假设正六边形的中心 \\( O \\) 是坐标原点，\\( OA \\) 的方向是 \\( x \\) 轴的正方向。根据题目给出的信息，我们可以得到以下点的坐标：\n\n- \\( O = (0, 0) \\)\n- \\( A = (r, 0) \\)\n- \\( B = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\)\n- \\( C = \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\)\n\n接下来，我们计算向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标。\n\n1. 向量 \\( \\overrightarrow{OA} \\):\n\\[ \\overrightarrow{OA} = A - O = \\left(r, 0\\right) - \\left(0, 0\\right) = \\left(r, 0\\right) \\]\n\n2. 向量 \\( \\overrightarrow{CB} \\):\n\\[ \\overrightarrow{CB} = B - C = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) - \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) = \\left(\\frac{r}{2} - \\left(-\\frac{r}{2}\\right), \\frac{\\sqrt{3}r}{2} - \\frac{\\sqrt{3}r}{2}\\right) = \\left(r, 0\\right) \\]\n\n通过以上计算，我们发现向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标完全相同，都是 \\( (r, 0) \\)。\n\n因此，我们可以得出结论：\n\\[ \\overrightarrow{OA} = \\overrightarrow{CB} \\]\n\n这个结论是通过坐标减法和分量比较得出的，不需要使用任何额外的对称性或其他复杂的几何性质。\n\n【教材来源1】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第24页\n\n这个证明使用了基本的向量减法和坐标比较方法，没有用到其他教材中的定义或定理。【教材来源1】",
+   "【本题坐标证明】\n\n首先，我们需要建立一个坐标系来描述正六边形中的各个点和向量。假设正六边形的中心 \\( O \\) 是坐标原点，\\( OA \\) 的方向是 \\( x \\) 轴的正方向。根据正六边形的性质，我们可以得到以下点的坐标：\n\n\\[ O = (0, 0) \\]\n\\[ A = (r, 0) \\]\n\\[ B = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\]\n\\[ C = \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\]\n\n接下来，我们计算向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标：\n\n\\[ \\overrightarrow{OA} = A - O = \\left(r, 0\\right) - \\left(0, 0\\right) = \\left(r, 0\\right) \\]\n\n\\[ \\overrightarrow{CB} = B - C = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) - \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) = \\left(\\frac{r}{2} - \\left(-\\frac{r}{2}\\right), \\frac{\\sqrt{3}r}{2} - \\frac{\\sqrt{3}r}{2}\\right) = \\left(r, 0\\right) \\]\n\n通过以上计算，我们发现向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标完全相同，都是 \\( \\left(r, 0\\right) \\)。\n\n因此，我们可以得出结论：\n\n\\[ \\overrightarrow{OA} = \\overrightarrow{CB} \\]\n\n这个结论是通过坐标减法和分量比较得出的，不需要使用对称性或其他复杂的几何性质。\n\n【教材来源1】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第24页\n\n综上所述，我们已经证明了在正六边形中，向量 \\( \\overrightarrow{OA} \\) 等于向量 \\( \\overrightarrow{CB} \\)。"
+  ]
+ },
+ "demand": {
+  "question": "demand 的音标是什么",
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 5 LANGUAGES AROUND THE WORLD",
+    "section": "",
+    "pages": "69-69",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "105-106",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 5 LANGUAGES AROUND THE WORLD",
+    "section": "",
+    "pages": "69-69",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "112-112",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WELCOME UNIT",
+    "section": "",
+    "pages": "3-3",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "headerText": "【教材来源1】《人教版高中英语必修第一册》人教版高中英语必修第一册｜UNIT 5 LANGUAGES AROUND THE WORLD，第69页",
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nUNIT 5 LANGUAGES AROUND THE WORLD\n第69页示意图 word demand 词汇讲解：这张图展示了英语单词 demand 的词性、音标、英文释义及英文例句，采用结构化的方式呈现词汇信息。\n标注：word；meaning；example；demand；/dɪˈmænd; dɪˈmɑːnd/；pronunciation；grammar information；[C, U]\n关系：pronunciation 指向音标；grammar information 指向 [C, U] 语法信息",
+     "Here is an entry from a commonly used\ndemand /dɪˈmænd; dɪˈmɑːnd/\nn.1 [C] a firm request for something • a demand for equal pay\n 2 [pl.] (˜ of sth) things required that are usually difficult\n and/or tiring • the demands of the new job 3 [C, U] the request of\n customers for goods or services • There is an increasing demand\n on English translators these days. IDM by popular demand; in\nv. 1 to ask for something strongly • I demand to know what’s going on.\n • The boss demanded that all workers arrive in time. 2 to need\n one’s effort, time, skill, etc. • Many sports demand speed and\n2 \tChoose the words that are most difficult/useful to you and put them into your\n1\t Decide how to organise the words."
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 2,
+    "headerText": "【教材来源2】《人教版高中英语必修第一册》人教版高中英语必修第一册｜WORKBOOK，第105-106页",
+    "bodyParts": [
+     "We should care for them in every way possible. 对\n残疾人来说，生活有时会有困难。我们应该尽可能地关心他们。\n【思考】 你还能举出类似the dead、the young、the old的例子吗？\n5 \t In Sri Lanka, some 1,600 kilometres west of the quake centre, the number of deaths\nstood at 2,498 ... 在斯里兰卡，震中以西约1,600 千米处，死亡人数高达2,498 人⋯⋯\nstand at sth表示“达特定水平（或数量、高度等）”。如：\nIt is said that the highest death toll caused by a lightning strike stands at 91, when a plane was\nstruck and crashed into the Amazon rainforest in 1971. 据说，被雷电击中造成死亡的最高纪录为91人。\n那是1971年，一架飞机被击中并坠毁于亚马孙雨林。\nNotes\n 4 three fourths 2 5\n 6 two and ﬁve sixths\n\t Unit 5\n1\t It dates back several thousand years to the use of longgu ... 它可以追溯到数千年前使用龙\n骨的时期……\ndate back常和to搭配，意为“追溯到……”，相当于date from。如：\nHis family history dates back to the 1700s. 他的家族历史可以追溯到18世纪。\n"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 3,
+    "headerText": "【教材来源3】《人教版高中英语必修第二册》人教版高中英语必修第二册｜WORKBOOK，第112页",
+    "bodyParts": [
+     "sacred /ˈseɪkrɪd/ adj. 神圣的；受尊敬的\n△techno /ˈteknəʊ/ n. 泰克诺音乐（一种节奏快、\n△Saint Basil’s Cathedral /ˈsənt ˌbæzlz kəˈθiːdrəl/\n(5)\n通常无歌声相伴的音乐）\n(1)\n圣瓦西里大教堂\n(1)\ntemple /ˈtempl/ n. 庙；寺\nsatisfaction /ˌsætɪsˈfækʃn/ n. 满足；满意；欣慰\t (5)\n△the Emerald Isle /ˈemərəld ˌaɪl/\n(4)\nscent /sent/ n. 气味；气息\n(4)\n绿宝石岛（爱尔兰的别称）\n(4)\n△Scotland /ˈskɒtˌlənd/ 苏格兰（英国）\n(1)\n△the Forbidden /fəˈbɪdn/ City 紫禁城\n(2)\nsearch for 搜索；查找\n(1)\n△the Kremlin /ˈkremlɪn/ 克里姆林( 宫)\n(4)\nsensory /ˈsensəri/ adj. 感觉的；感官的\n(1)\n△the Nile /naɪl/ 尼罗河\n(5)\n(4)\nset sth up 安装好（设备或机器）\n△the Normans /ˈnɔːmənz/ 诺曼人\n(2)\nshark /ʃɑːk/ n. 鲨鱼\n△the World Wide Web abbr."
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 4,
+    "headerText": "【教材来源4】《人教版高中英语必修第一册》人教版高中英语必修第一册｜WELCOME UNIT，第3页",
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nWELCOME UNIT\n第3页其他：这张图展示了英语元音字母 A, E, I, O, U 及其对应的国际音标发音。\n标注：A /eɪ/；E /iː/；I /aɪ/；O /əʊ/；U /juː/"
+    ],
+    "extraHeaderTexts": []
+   },
+   {
+    "sourceNo": 5,
+    "headerText": "【教材来源5】《人教版高中英语必修第三册》人教版高中英语必修第三册｜WORKBOOK，第92-93页",
+    "bodyParts": [
+     "如果有哪位看到我的眼镜了，麻烦告诉我好吗？\nNotes\n2 These words of Dr Lin Qiaozhi give us a look into the heart of this amazing woman,\nand what carried her through a life of hard choices. 林巧稚医生这一席话使我们得以窥见这\n位非凡女性的内心世界，并了解是什么支撑她度过充满艰难抉择的一生。\n林巧稚（1901—1983），中国著名医学家，我国妇产科学的先驱。1929年，林巧稚毕业于私立北\n平协和医学院（后更名为北京协和医学院），被聘为协和医院妇产科大夫，为该院第一位毕业留院的中\n国女医生。新中国成立后，她曾担任中华医学会副主席等职务，是中国科学院首届学部委员，在妇产医\n学和妇幼保健领域作出了杰出贡献。\ncarry sb through为短语动词，表示“帮助或使得某人勇闯难关、战胜病魔等”。如：\nMy confidence, together with the skills you taught me, carried me through the exams. 我的信心，加\n上您教给我的技巧，帮助我通过了考试。\nIt was your words that carried her through. 是你的话支撑着她渡过了难关。\n3 At times she was even seen riding a donkey to faraway villages to provide medical\ncare. 有时人们甚至会看到她骑着毛驴到遥远的村庄给人看病。\n与see 类似的表示感觉和心理状态的动词，如hear、feel、smell、watch、find等，其后都可接“宾\n"
+    ],
+    "extraHeaderTexts": []
+   }
+  ],
+  "topDistance": 0.483502730235539,
+  "finishReason": "stop",
+  "answers": [
+   "demand 的音标是 /dɪˈmænd; dɪˈmɑːnd/。\n\n【教材来源1】《人教版高中英语必修第一册》人教版高中英语必修第一册｜UNIT 5 LANGUAGES AROUND THE WORLD，第69页：\nUNIT 5 LANGUAGES AROUND THE WORLD\n第69页示意图 word demand 词汇讲解：这张图展示了英语单词 demand 的词性、音标、英文释义及英文例句，采用结构化的方式呈现词汇信息。\n标注：word；meaning；example；demand；/dɪˈmænd; dɪˈmɑːnd/；pronunciation；grammar information；[C, U]\n关系：pronunciation 指向音标；grammar information 指向 [C, U] 语法信息",
+   "demand 的音标是 /dɪˈmænd; dɪˈmɑːnd/。\n\n【教材来源1】《人教版高中英语必修第一册》人教版高中英语必修第一册｜UNIT 5 LANGUAGES AROUND THE WORLD，第69页：\nUNIT 5 LANGUAGES AROUND THE WORLD\n第69页示意图 word demand 词汇讲解：这张图展示了英语单词 demand 的词性、音标、英文释义及英文例句，采用结构化的方式呈现词汇信息。\n标注：word；meaning；example；demand；/dɪˈmænd; dɪˈmɑːnd/；pronunciation；grammar information；[C, U]\n关系：pronunciation 指向音标；grammar information 指向 [C, U] 语法信息",
+   "demand 的音标是 /dɪˈmænd; dɪˈmɑːnd/。\n\n【教材来源1】《人教版高中英语必修第一册》人教版高中英语必修第一册｜UNIT 5 LANGUAGES AROUND THE WORLD，第69页：\nUNIT 5 LANGUAGES AROUND THE WORLD\n第69页示意图 word demand 词汇讲解：这张图展示了英语单词 demand 的词性、音标、英文释义及英文例句，采用结构化的方式呈现词汇信息。\n标注：word；meaning；example；demand；/dɪˈmænd; dɪˈmɑːnd/；pronunciation；grammar information；[C, U]\n关系：pronunciation 指向音标；grammar information 指向 [C, U] 语法信息"
+  ]
+ },
+ "_note": "真实 fixture（2026-12-10 第五轮验收）：Q12 内置线 3 份原答来自 /tmp/acc-q12-main-{1,2,3}.log，demand 倾倒原答 3 份来自 /tmp/diag5-runs/demand-r4-{0,1,2}.log，均为逐字原文；sentSources/refs/topDistance 来自同条件真实检索（embedding-3＋只读 SQL，阈值未动）；Q12 refs 的 page_start/page_end 由 pages 串解析。旧 round4-acceptance/search_Q12.json 缺来源编号，不得冒充。"
+}
