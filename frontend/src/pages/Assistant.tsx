@@ -5,6 +5,7 @@ import Briefing from './Briefing'
 import Shantou from './Shantou'
 import PdfViewer from './PdfViewer'
 import { cleanLatex } from '../latex'
+import { replaceSourceIds } from '../sourceRefs'
 import { renderInlineMath as renderUserText, mathNode, SUPERSCRIPT_SPLIT, collapseSeparators, splitWebSources, SEPARATOR_LINE } from '../richText'
 import { mathInline } from '../inlineMath'
 import PhysicsDiagram, { splitPhysicsDiagrams } from '../PhysicsDiagram'
@@ -190,33 +191,6 @@ function hasAnswerProse(answer: string): boolean {
 // 不暗示都被采用，也不谎称“本次未引用课本原文”。
 // 剥掉正文里的来源编号标记（U+3010/U+3011 是【】，写转义防工具吞标记）：
 // 同一份引用信息已在底下卡片里结构化展示，行内标记只是重复。
-// 项 4：按本轮核验结果把标记替换成书名，只对该编号已核验通过的来源替换；
-// 越界、未核验、缺少映射的旧存档保留“教材来源N（未核验）”可读占位，
-// 绝不能删成语法空洞，也不能拿候选材料冒充核验结果；多来源及 N–M 区间逐号处理；
-// 书名保留版本、学科和册次（后端 book 原样）；句末引用与正文之间加分隔，
-// 避免变成“结论《某书》”（标记前不是句末标点时包成“（参考《书名》）”）。
-// verifiedRefs 未传（流式输出中、核验结果还没到）时原文不动，等核验结果到了再替换。
-// 复制、分享、存错题本用原始 text，不受替换影响。
-function replaceSourceIds(text: string, verifiedRefs?: KbRef[]): string {
-  if (!verifiedRefs) return text
-  const byNo = new Map<number, KbRef>()
-  verifiedRefs.forEach((r) => { if (r.sourceNo) byNo.set(r.sourceNo, r) })
-  const renderNo = (n: number): string => {
-    const r = byNo.get(n)
-    return r ? `《${r.book}》` : `教材来源${n}（未核验）`
-  }
-  return text.replace(/\u3010教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?\u3011/g, (_m, a: string, b: string | undefined, offset: number, str: string) => {
-    const start = parseInt(a, 10)
-    const end = b ? parseInt(b, 10) : start
-    const parts: string[] = []
-    for (let n = start; n <= end && n <= start + 20; n++) parts.push(renderNo(n))
-    const books = parts.join('、')
-    const prev = offset > 0 ? str[offset - 1] : ''
-    if (!prev || /[。！？；：、，,\s（(]/.test(prev)) return books
-    return `（参考${books}）`
-  })
-}
-
 // 引用卡片展示去重（第五轮 GPT C2）：只对渲染数组去重，身份口径与后端一致
 // book/chapter/section/page_start/page_end；字符串 NFC＋空白规范化，
 // 页码转数值、缺失结束页按起始页算。[24,24] 与 [24,25] 是不同范围，不合并。
