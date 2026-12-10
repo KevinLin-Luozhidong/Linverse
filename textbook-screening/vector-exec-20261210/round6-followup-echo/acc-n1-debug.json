@@ -1,0 +1,88 @@
+[
+ {
+  "key": "n1a2",
+  "question": "106 号以后有没有写价层电子排布",
+  "note": "N1 原问重跑，抓主线路原文",
+  "stream": false,
+  "httpStatus": 200,
+  "handlerError": null,
+  "done": {
+   "model": "workers",
+   "fallback": true,
+   "citationStatus": "unverified",
+   "gate": "retrieval",
+   "conversationId": 9101,
+   "kbRefs": [],
+   "kbCandidates": [
+    {
+     "book": "人教版高中化学必修第二册",
+     "chapter": "附录",
+     "section": "",
+     "page_start": 133,
+     "page_end": 133,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中化学必修第一册",
+     "chapter": "附录",
+     "section": "",
+     "page_start": 133,
+     "page_end": 133,
+     "sourceNo": 2,
+     "faq": true
+    }
+   ]
+  },
+  "answer": "106 号以后有没有写价层电子排布，答案是：没有。",
+  "hasEchoTail": false,
+  "hasLimitedWording": false,
+  "hasExpandedWording": false,
+  "retrievals": [
+   {
+    "query": "106 号以后有没有写价层电子排布",
+    "topDistance": 0.423871636390686,
+    "faqDistances": [
+     0.00000163912777972897,
+     0.363277792930603
+    ],
+    "faq": {
+     "q": "106 号以后有没有写价层电子排布",
+     "book": "人教版高中化学必修第一册",
+     "page": 133,
+     "sourceNo": 2
+    },
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中化学必修第二册",
+      "chapter": "附录",
+      "pages": "133-133",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中化学必修第一册",
+      "chapter": "附录",
+      "pages": "133-133",
+      "faq": true
+     }
+    ]
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": false,
+    "ok": true,
+    "finish_reason": "length",
+    "error": null,
+    "chars": 1287
+   }
+  ]
+ }
+]

@@ -1118,10 +1118,156 @@ function attachMarkers(text, units) {
   return res;
 }
 
+// ---------- 第六轮跟进：格式 5 来源级受保护范围（GPT 裁决，2026-12-10） ----------
+// “来源头”不是单个 headerText 字段，而是来源级受保护范围：headerText、全部
+// extraHeaderTexts 在 bodyPart 开头的精确匹配、各 bodyPart 开头的身份引导前缀、
+// 以及“标注：”标签本身（不含其后事实）。生产图片块把书名＋页码以正文形态写进
+// bodyParts 开头（【教材插图】…第89页…：），旧注释“来源头不在 bodyParts 里”
+// 与此不符，已随本次改动修正（见 verifyCitations 格式 5 段）。
+// 判定一律按 Unicode 码点（Array.from），不用 UTF-16 .length；归一化统一
+// NFC＋去空白（normNoSpace）。
+// 码点数组上的子串查找（从 from 起，返回码点下标，未找到 -1）。
+function cpIndexOf(hayCP, needleCP, from = 0) {
+  if (!needleCP.length || !hayCP.length) return -1;
+  outer: for (let i = Math.max(0, from); i + needleCP.length <= hayCP.length; i++) {
+    for (let j = 0; j < needleCP.length; j++) {
+      if (hayCP[i + j] !== needleCP[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+function cpStartsWith(hayCP, needleCP) {
+  return needleCP.length > 0 && cpIndexOf(hayCP, needleCP, 0) === 0;
+}
+// 从 headerText 解析身份标识：书名取《》内文字；页码取“第X页”／“第X-Y页”
+// （另备仅起始页形式）或“前言”。headerText 无《》或无页码／前言时返回 null，
+// 调用方即不猜身份前缀。
+function parseIdentityFromHeader(headerText) {
+  const h = normNoSpace(headerText);
+  if (!h) return null;
+  const bookMatch = h.match(/《([^》]+)》/);
+  if (!bookMatch || !bookMatch[1]) return null;
+  const pageTokens = [];
+  const pageMatch = h.match(/第(\d+)(?:[–—-](\d+))?页/);
+  if (pageMatch) {
+    if (pageMatch[2]) {
+      for (const dash of ['-', '–', '—']) pageTokens.push(`第${pageMatch[1]}${dash}${pageMatch[2]}页`);
+    }
+    pageTokens.push(`第${pageMatch[1]}页`);
+  }
+  if (h.includes('前言')) pageTokens.push('前言');
+  if (!pageTokens.length) return null;
+  return { book: bookMatch[1], pageTokens };
+}
+// bodyPart 开头的身份引导前缀（确定性规则）：起点须是【教材插图】或正文开头
+// 直接是来源书名；从起点到页码／前言标识之后的第一个：或 : 为受保护范围，
+// 且该范围内须同时含书名 token 与页码／前言 token。任一条件不满足即不猜前缀，
+// 正文中间出现的书名／页码不受保护。
+function findLeadingIdentityPrefix(partCP, identity) {
+  if (!identity) return null;
+  const figCP = codePoints('【教材插图】');
+  const bookCP = codePoints(identity.book);
+  if (!cpStartsWith(partCP, figCP) && !cpStartsWith(partCP, bookCP)) return null;
+  let pageEnd = -1;
+  for (const tok of identity.pageTokens) {
+    const tokCP = codePoints(tok);
+    const idx = cpIndexOf(partCP, tokCP, 0);
+    if (idx >= 0 && (pageEnd < 0 || idx + tokCP.length < pageEnd)) {
+      pageEnd = idx + tokCP.length;
+    }
+  }
+  if (pageEnd < 0) return null;
+  let colonEnd = -1;
+  for (let i = pageEnd; i < partCP.length; i++) {
+    if (partCP[i] === '：' || partCP[i] === ':') { colonEnd = i + 1; break; }
+  }
+  if (colonEnd < 0) return null;
+  const prefixCP = partCP.slice(0, colonEnd);
+  if (cpIndexOf(prefixCP, bookCP, 0) < 0) return null;
+  const hasPage = identity.pageTokens.some((tok) => cpIndexOf(prefixCP, codePoints(tok), 0) >= 0);
+  if (!hasPage) return null;
+  return { startCP: 0, endCP: colonEnd };
+}
+// 合并重叠／相邻区间（输入 [startCP, endCP) 数组，返回已排序合并后的数组）。
+function mergeRanges(ranges) {
+  if (!ranges.length) return [];
+  const sorted = ranges.map((r) => [r[0], r[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out = [sorted[0]];
+  for (let k = 1; k < sorted.length; k++) {
+    const last = out[out.length - 1];
+    if (sorted[k][0] <= last[1]) last[1] = Math.max(last[1], sorted[k][1]);
+    else out.push(sorted[k]);
+  }
+  return out;
+}
+// 某 bodyPart 内的来源级受保护范围（码点区间 [start, end)）：headerText／
+// extraHeaderTexts 的开头精确匹配、开头的身份引导前缀、全部“标注：”标签本身。
+function buildProtectedHeaderRanges(source, partCP) {
+  const ranges = [];
+  const headers = [source && source.headerText];
+  if (source && Array.isArray(source.extraHeaderTexts)) headers.push(...source.extraHeaderTexts);
+  for (const header of headers) {
+    const hCP = codePoints(normNoSpace(header));
+    if (hCP.length && cpStartsWith(partCP, hCP)) ranges.push([0, hCP.length]);
+  }
+  const prefix = findLeadingIdentityPrefix(partCP, parseIdentityFromHeader(source && source.headerText));
+  if (prefix) ranges.push([prefix.startCP, prefix.endCP]);
+  for (const marker of ['标注：', '标注:']) {
+    const mCP = codePoints(marker);
+    let from = 0;
+    for (;;) {
+      const idx = cpIndexOf(partCP, mCP, from);
+      if (idx < 0) break;
+      ranges.push([idx, idx + mCP.length]);
+      from = idx + mCP.length;
+    }
+  }
+  return mergeRanges(ranges);
+}
+// needle 在 partCP 中的全部完整正文 occurrence（[startCP, endCP) 数组）：
+// 每次命中须整体落在受保护范围之外；一端在头内、一端伸入正文的跨边界命中不计。
+function fullBodyOccurrences(partCP, needleCP, protectedRanges) {
+  const out = [];
+  if (!needleCP.length) return out;
+  let from = 0;
+  for (;;) {
+    const start = cpIndexOf(partCP, needleCP, from);
+    if (start < 0) return out;
+    const end = start + needleCP.length;
+    const overlaps = (protectedRanges || []).some(([a, b]) => start < b && end > a);
+    if (!overlaps) out.push([start, end]);
+    from = start + 1;
+  }
+}
+function hasFullBodyOccurrence(partCP, needleCP, protectedRanges) {
+  return fullBodyOccurrences(partCP, needleCP, protectedRanges).length > 0;
+}
+// run 是否在其来源的 bodyParts 里至少有一次完整正文 occurrence（≥16 码点）。
+// findVerbatimRuns 已过滤后的 run 恒为真；本谓词供 format5RunCoversClaims 作
+// 防御性复核——来源头-only run 即使被直接传入也不得通过。
+function runHasEligibleBodyOccurrence(run, sentSources) {
+  if (!run || typeof run.runStr !== 'string' || !Array.isArray(sentSources)) return false;
+  const src = sentSources[run.sourceIdx];
+  if (!src || !Array.isArray(src.bodyParts)) return false;
+  const needleCP = codePoints(normNoSpace(run.runStr));
+  if (needleCP.length < 16) return false;
+  for (const part of src.bodyParts) {
+    const partCP = codePoints(normNoSpace(part));
+    if (!partCP.length) continue;
+    if (hasFullBodyOccurrence(partCP, needleCP, buildProtectedHeaderRanges(src, partCP))) return true;
+  }
+  return false;
+}
+
 // ---------- 第六轮 GPT-A 裁决 3/4：登记前 veto、格式 5 关键主张覆盖、独立事实认领 ----------
 // Veto 顺序：元素守卫最先（入口已处理）；新检查在首次登记前完成，包住 add()，
 // 使格式 1–5 及新增绑定均不得把被禁编号重新加回。
 // 格式 5 的原文命中循环原样抽出为 findVerbatimRuns（只产候选 run，不登记）。
+// 第六轮跟进 GPT 裁决：探针、扩展、最终来源判定三阶段一律用“完整正文 occurrence”
+// （hasFullBodyOccurrence）判断——来源级受保护范围内的命中不算正文命中，
+// 跨头／正文边界的命中不计；来源头-only run 不进入 runs，也就进不了 veto
+// 替代路径与独立事实认领。
 function findVerbatimRuns(text, sentSources, opts) {
   const runs = [];
   if (!Array.isArray(sentSources) || !sentSources.length) return runs;
@@ -1133,38 +1279,48 @@ function findVerbatimRuns(text, sentSources, opts) {
     opts.question, opts.topicQuestion, opts.faqQuestion,
     ...VERBATIM_MASK_TEMPLATES,
   ]);
+  // 每来源每 bodyPart 的码点数组＋来源级受保护范围（只算一次，供三阶段复用）。
   const partsBySource = sentSources.map((s, si) => ({
     si,
-    parts: (Array.isArray(s.bodyParts) ? s.bodyParts : []).map((p) => normNoSpace(p)).filter(Boolean),
+    parts: (Array.isArray(s.bodyParts) ? s.bodyParts : []).map((p) => normNoSpace(p)).filter(Boolean)
+      .map((p) => {
+        const cp = codePoints(p);
+        return { text: p, cp, protected: buildProtectedHeaderRanges(s, cp) };
+      }),
   }));
+  const bodyHit = (si, needleCP) => partsBySource[si].parts.some((part) =>
+    hasFullBodyOccurrence(part.cp, needleCP, part.protected));
   let i = 0;
   while (i + 16 <= ansCP.length) {
     if (masked[i]) { i++; continue; }
     let probeOk = true;
     for (let j = i; j < i + 16; j++) if (masked[j]) { probeOk = false; break; }
     if (!probeOk) { i++; continue; }
-    const probe = ansCP.slice(i, i + 16).join('');
+    const probeCP = ansCP.slice(i, i + 16);
     const hitSources = new Set();
-    for (const { si, parts } of partsBySource) {
-      if (parts.some((p) => p.includes(probe))) hitSources.add(si);
-    }
+    for (const { si } of partsBySource) if (bodyHit(si, probeCP)) hitSources.add(si);
     if (!hitSources.size) { i++; continue; }
     let end = i + 16;
     while (end < ansCP.length && !masked[end]) {
-      const cand = ansCP.slice(i, end + 1).join('');
-      const stillHit = [...hitSources].some((si) =>
-        partsBySource[si].parts.some((p) => p.includes(cand)));
+      const candCP = ansCP.slice(i, end + 1);
+      const stillHit = [...hitSources].some((si) => bodyHit(si, candCP));
       if (!stillHit) break;
       end++;
     }
     const runCP = ansCP.slice(i, end);
     const runStr = runCP.join('');
     const runSources = new Set();
+    const bodyOccurrences = [];
     for (const { si, parts } of partsBySource) {
-      if (parts.some((p) => p.includes(runStr))) runSources.add(si);
+      for (let pi = 0; pi < parts.length; pi++) {
+        for (const [startCP, endCP] of fullBodyOccurrences(parts[pi].cp, runCP, parts[pi].protected)) {
+          runSources.add(si);
+          bodyOccurrences.push({ sourceIdx: si, partIdx: pi, startCP, endCP });
+        }
+      }
     }
     if (runSources.size === 1 && verbatimRunQualifies(runCP)) {
-      runs.push({ sourceIdx: [...runSources][0], runCP, runStart: i, runEnd: end, runStr });
+      runs.push({ sourceIdx: [...runSources][0], runCP, runStart: i, runEnd: end, runStr, bodyOccurrences });
     }
     i = end;
   }
@@ -1283,7 +1439,10 @@ function runCoversAssertion(run, a, sentSources, qInfo) {
 
 // 格式 5 关键主张覆盖（确定性规则）：只在能确定槽位时收紧；无任何模板匹配
 // 的问题保留既有格式 5 行为（返回 true）。
+// 第六轮跟进 GPT 裁决：先防御性复核——来源头-only run（无完整正文 occurrence）
+// 即使被直接传入也不得通过；之后再保留无模板放行规则。
 function format5RunCoversClaims(run, text, sentSources, opts, qInfo, slots) {
+  if (!runHasEligibleBodyOccurrence(run, sentSources)) return false;
   if (!slots.length) return true;
   const assertions = parseSlotAssertions(text, slots, qInfo);
   for (const slot of slots) {
@@ -1516,11 +1675,14 @@ function verifyCitations(answer, refs, opts = {}) {
       if (hits.length && books.size === 1) hits.forEach(({ i }) => add(i));
     }
   }
-  // 格式 5：原文命中（第五轮 GPT-A 裁决 1）——答案中连续 ≥16 码点与某条候选
-  // chunk 正文逐字重合，即认领该 sourceNo。归一化只做 NFC 和去空白；长度按
-  // 码点算；来源头、书名页码、FAQ 问句、系统指令、证明指导不在 bodyParts 里，
-  // 天然不作正文证据；代码围栏、图示协议 JSON 先剔除；不得跨原始 chunk 拼凑；
-  // 一个片段同时命中多个来源身份时不擅自选 top-1，保留为候选。
+  // 格式 5：原文命中（第五轮 GPT-A 裁决 1；第六轮跟进 GPT 裁决：来源级受保护范围）
+  // ——答案中连续 ≥16 码点与某条候选 chunk 正文逐字重合，即认领该 sourceNo。
+  // 归一化只做 NFC 和去空白；长度按码点算。来源头字段、FAQ 来源头以及 bodyParts
+  // 中可识别的身份引导前缀不作正文证据；格式 5 只接受完整落在正文区域内的原文
+  // 命中。不得假设所有来源头都位于 bodyParts 之外——生产图片块把书名＋页码以正文
+  // 形态写进 bodyParts 开头（【教材插图】…第89页…：）；代码围栏、图示协议 JSON
+  // 先剔除；不得跨原始 chunk 拼凑；一个片段同时命中多个来源身份时不擅自选 top-1，
+  // 保留为候选。
   // （元素名守卫已在函数入口先行处理：veto 与适用通过都已返回，此处不再重复判断。）
   // 第六轮 GPT-A 裁决 3：run 须通过关键主张覆盖检查（所问槽位模板＋答案断言
   // 解析＋合格 run 须覆盖对应主张＋单一来源覆盖全部所问主张）；无任何模板
@@ -1557,6 +1719,29 @@ const CITATION_ARM_B_SENTENCE = '若实际采用了本轮教材材料，即使�
 // 须说明依据是教材图片描述，不得声称看到了图片。
 const IMAGE_MATERIAL_WORDING = '教材库中的图片描述文字不等于实际图片。仅当模型实际收到对应图片内容时，才能声称看到了该图片；只有描述文字时，应说明依据是教材图片描述。问题未指明册、页或题号时，不得声称已确定用户所指；可以先澄清，也可以明确以最相关且材料足够的一题为例，注明书名、WORKBOOK 页码及‘如指另一册或另一页请说明’。找词时，只列能在所引矩阵中逐字定位、且符合该题题干要求的词；不得把整行字母、词表范围标签当成单词。无法核实时说明不确定。';
 
+// Q10 目录课次（第六轮跟进小修，2026-12-10）：问“第几课”且材料含目录时，
+// 让模型按目录条目直接给出课次。标记字面量用 \u 转义写（编辑器会吞教材来源
+// 标记字面量，见第六轮教训）。
+const Q10_LESSON_NOTE = '若用户问的是第几课、哪一课，且上述材料中含有目录，请按目录中的课名条目直接给出课次（例如“第1课”），并在该句末写\u3010\u6559\u6750\u6765\u6e90N\u3011；目录中没有该课时，不得编造课次。';
+const LESSON_QUESTION_RE = /哪一课|第几课|课次/;
+// 材料是否含目录结构：与 kb.parseDirectoryBlock 同口径，但直接作用于已拼好
+// 的 context 字符串（目录块以“前言”头＋目录正文进场，无行级 page_start 可查）。
+// 要求独立“目录”标题行＋单元标题＋至少两条不同编号的课名条目；纯数字行是
+// 页码噪声，不算条目。
+function contextHasDirectoryBlock(context) {
+  const lines = String(context || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const hasTitle = lines.some((l) => l.replace(/\s+/g, '') === '目录');
+  if (!hasTitle) return false;
+  const hasUnit = lines.some((l) => /第[一二三四五六七八九十百]+单元/.test(l));
+  if (!hasUnit) return false;
+  const nums = new Set();
+  for (const l of lines) {
+    const m = l.match(/^(\d+)\s+\S/);
+    if (m) nums.add(Number(m[1]));
+  }
+  return nums.size >= 2;
+}
+
 function buildFinalQuestion(question, faq, context, opts = {}) {
   const q = (question || '').trim();
   // 候选标准问答（2026-12-10 第二轮修复，GPT 终审裁决 P1）：改称候选，不再保证
@@ -1577,6 +1762,15 @@ function buildFinalQuestion(question, faq, context, opts = {}) {
   // QA_CITATION_ARM=B 才启用（路由层传入 opts.citationArm）。
   let intro = `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的\u3010\u6559\u6750\u6765\u6e90N\u3011就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；采用教材内容时，在相应句末写\u3010\u6559\u6750\u6765\u6e90N\u3011。用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n`;
   if (opts && opts.citationArm === 'B') intro = intro.replace('用户要求摘抄时可以逐字摘抄教材正文：', `${CITATION_ARM_B_SENTENCE}用户要求摘抄时可以逐字摘抄教材正文：`);
+  // Q10 目录课次（第六轮跟进小修，2026-12-10）：目录块已进上下文、模型仍不写
+  // 课次——补一句只在“问课次＋材料含目录”时触发的说明。代码层双条件把关：
+  // 问题须问“哪一课／第几课／课次”，材料须含目录结构（独立“目录”标题行＋
+  // 单元标题＋至少两条不同编号的课名条目，与 kb.parseDirectoryBlock 同口径）；
+  // 两个条件缺一都不追加该句，模型在无目录材料时收不到这句、不得编造课次。
+  // 句内再留一道口子：目录里没有该课时同样不得编造（例如拿上册目录问下册的课）。
+  const lessonNote = (LESSON_QUESTION_RE.test(q) && contextHasDirectoryBlock(context))
+    ? `\n${Q10_LESSON_NOTE}\n`
+    : '';
   // Q13 图片材料说明（第六轮 GPT-B 裁决 3B）：仅当 context 含图片材料时追加，
   // 不进全局 system prompt。
   const imageNote = String(context || '').includes('【教材插图】')
@@ -1585,6 +1779,7 @@ function buildFinalQuestion(question, faq, context, opts = {}) {
   return (
     faqBlock +
     intro +
+    lessonNote +
     imageNote +
     `用户问题：${q}\n请直接作答，不回显上述问答模板。`
   );
@@ -2360,4 +2555,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, tryIndependentFactClaim };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges };

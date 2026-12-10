@@ -1228,12 +1228,21 @@ function planVerifiedEcho(text, context = {}) {
 //    “请直接作答，不回显上述问答模板。”（含句号）再给出答文（可紧随一个“答：/
 //    解答：”引导词）的，也可清除；分界只认该句全文，问句与答文条件与 Form A 相同，
 //    不统一引号、不补删符号、不改标点、不用语义相似度。
+//  - Form C（第六轮跟进小修，2026-12-10 真实 N1 样本 q7x-2）：正文结束后的
+//    伪造对话记录尾块——头行“以下是对话记录：”（可加粗/冒号/无“以下”/
+//    “聊天记录”变体）起，之后全是“用户/AI”轮次（首轮须为用户、严格交替、
+//    至少一对、直达文末）。用户轮不设内容条件（本轮问题/致谢/续写的新问题
+//    都是自造对话的一部分）；AI 轮须核实：紧跟本轮问题或致谢轮的，逐句须
+//    逐字在前缀/FAQ 内或是固定礼貌收尾句，否则抛 abnormal（与 Form A/B
+//    “答文不同不模糊截断”一致）；紧跟续写新问题的（明显续写的另一组问答），
+//    整轮随尾块一并清除。用户明确要求对话/对话记录时不裁剪；围栏内头行与
+//    轮次行不认；只有问句没有回答（不足一对）不是完整尾块，不裁剪。
 // 剪切前前缀须过 answerHasProse、剪后无正文走异常流程——这两步在
 // validateFinalAnswer 里做（answerHasProse 是异步的，本函数保持纯函数）。
 function stripTrailingEchoCore(answer, context = {}) {
   const { question, topicQuestion, faqQuestion, faqAnswer } = context;
   const qAll = [question, topicQuestion].filter(Boolean).join(' ');
-  if (/(问答格式|用问答|复述|翻译)/.test(qAll)) return { text: String(answer || ''), exemptRanges: [] };
+  if (/(问答格式|用问答|复述|翻译|对话)/.test(qAll)) return { text: String(answer || ''), exemptRanges: [] };
   const normQ = (s) => {
     let t = String(s || '').replace(/\s+/g, '');
     if (t.endsWith('?') || t.endsWith('？')) t = t.slice(0, -1);
@@ -1246,13 +1255,108 @@ function stripTrailingEchoCore(answer, context = {}) {
     .replace(/^(?:---+|\*\*\*+|___+)\s*$/gm, '')
     .replace(/\s+/g, '');
   const faqNorm = faqAnswer ? normA(faqAnswer) : '';
-  const a = String(answer || '');
+  let a = String(answer || '');
   // 顺序解析尾块序列：从序列起点到文末逐段核实，每块的答文只与序列前的
   // 基础前缀（或 FAQ 答案）比较——绝不能用另一待删除块的答文给当前块背书。
   // 未提交序列时遇“不是块”（无指令句、无“答：”、或问句不在白名单）就换下一
   // 个起点再试；一旦提交序列，后续每段都须核实通过，否则拒绝挽救。
   const ranges = fenceRangesOf(a);
   const inFence = (pos) => ranges.some(([s, e]) => pos >= s && pos < e);
+  // Form C：伪造对话记录尾块（第六轮跟进小修）。先于 Form A/B 执行：核实
+  // 通过则把 a 截到头行之前，再走既有 Form A/B 流程（豁免区间坐标仍在截后
+  // 文本内，仍有效）。头行无轮次、不足一对、首轮非用户时不是完整尾块，
+  // 不截不断、原样交给 Form A/B；轮次结构已认但 AI 轮核实失败时抛 abnormal。
+  const DIALOGUE_HEADER_RE = /^\s*\*{0,2}\s*(?:以下(?:是|为))?\s*(?:本次)?\s*(?:对话|聊天)(?:记录)?\s*[：:]?\s*\*{0,2}\s*$/;
+  const DIALOGUE_TURN_RE = /^\s*\*{0,2}\s*(用户|AI|助手|User|Assistant)\s*\*{0,2}\s*[：:]\s*(.*)$/;
+  const DIALOGUE_SEP_RE = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
+  const GENERIC_USER_CLOSINGS = new Set([
+    '谢谢', '谢谢！', '谢谢。', '非常感谢', '非常感谢！', '非常感谢。',
+    '谢谢你', '谢谢你！', '谢谢你的回答', '谢谢你的回答！',
+    '谢谢你的解答', '谢谢你的解答！', '好的', '好的！', '好的。',
+    '好的，谢谢', '好的，谢谢！', '好的，明白了', '好的，明白了！',
+    '明白了', '明白了！', '明白了。', '知道了', '知道了！', '知道了。',
+    '懂了', '懂了！', '了解了', '原来如此', '原来如此！',
+    '再见', '再见！', '拜拜', '拜拜！', '嗯', '辛苦了', '辛苦了！',
+  ]);
+  const GENERIC_AI_CLOSINGS = new Set([
+    '不客气', '不客气！', '不客气。', '不用谢', '不用谢！', '不用谢。',
+    '不用客气', '不用客气！', '不用客气。',
+    '如果有其他问题，欢迎随时问我。', '如果有其他问题，欢迎随时问我！',
+    '如果还有其他问题，欢迎随时提问。', '如果还有其他问题，欢迎随时问我。',
+    '如有疑问，欢迎继续提问。', '希望我的回答对你有帮助！',
+    '希望我的回答对你有帮助。', '希望对你有帮助！', '希望对你有帮助。',
+    '希望这对你有帮助！', '希望这对你有帮助。', '希望能帮到你！',
+    '希望能帮到你。', '很高兴能帮到你！', '很高兴能帮到你。',
+    '随时欢迎再来问我！', "You're welcome!", "You're welcome.",
+  ]);
+  const splitDialogueSentences = (text) => String(text || '')
+    .split(/(?<=[。！？])|[\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  // AI 轮逐句核实：仅剩来源标记的碎片不计；固定礼貌收尾句放行；其余须逐字
+  // 在前缀/FAQ 内（空白与来源标记已由 normA 去掉；单字不做包含匹配）。
+  const dialogueBaseHas = (sentence, base) => {
+    const n = normA(sentence);
+    if (!n) return true;
+    if (GENERIC_AI_CLOSINGS.has(n)) return true;
+    if (n.length < 2) return false;
+    if (faqNorm && faqNorm.includes(n)) return true;
+    return normA(base).includes(n);
+  };
+  {
+    const lineStarts = [0];
+    for (let i = 0; i < a.length; i++) if (a[i] === '\n') lineStarts.push(i + 1);
+    const lineText = (li) => {
+      const s = lineStarts[li];
+      const e = li + 1 < lineStarts.length ? lineStarts[li + 1] : a.length;
+      return a.slice(s, e).replace(/[\r\n]+$/, '');
+    };
+    let headerLi = -1;
+    for (let li = 0; li < lineStarts.length; li++) {
+      if (DIALOGUE_HEADER_RE.test(lineText(li)) && !inFence(lineStarts[li])) { headerLi = li; break; }
+    }
+    if (headerLi >= 0) {
+      const baseC = a.slice(0, lineStarts[headerLi]);
+      let li = headerLi + 1;
+      while (li < lineStarts.length && (lineText(li).trim() === '' || DIALOGUE_SEP_RE.test(lineText(li)))) li++;
+      const firstTurn = li < lineStarts.length ? DIALOGUE_TURN_RE.exec(lineText(li)) : null;
+      if (firstTurn && !inFence(lineStarts[li]) && (firstTurn[1] === '用户' || firstTurn[1] === 'User')) {
+        const turns = [];
+        let cur = null;
+        for (; li < lineStarts.length; li++) {
+          const txt = lineText(li);
+          const m = DIALOGUE_TURN_RE.exec(txt);
+          if (m && !inFence(lineStarts[li])) {
+            if (cur) turns.push(cur);
+            cur = { role: (m[1] === '用户' || m[1] === 'User') ? 'user' : 'ai', content: m[2] || '' };
+          } else if (cur) {
+            cur.content += (cur.content ? '\n' : '') + txt;
+          }
+        }
+        if (cur) turns.push(cur);
+        const alternating = turns.length >= 2
+          && turns.every((t, i) => t.role === (i % 2 === 0 ? 'user' : 'ai'));
+        if (alternating) {
+          const userKind = (turn) => {
+            const ss = splitDialogueSentences(turn.content);
+            if (ss.length && ss.every((s) => GENERIC_USER_CLOSINGS.has(normA(s)))) return 'generic';
+            if (ss.some((s) => whitelist.includes(normQ(s))) || whitelist.includes(normQ(turn.content))) return 'current';
+            return 'continuation';
+          };
+          for (let ti = 1; ti < turns.length; ti += 2) {
+            const prevKind = userKind(turns[ti - 1]);
+            if (prevKind === 'continuation') continue; // 续写问答整轮清除，不核对内容
+            const aiSentences = splitDialogueSentences(turns[ti].content);
+            if (!aiSentences.length && !hasProseText(baseC)) throw abnormalAnswerError();
+            for (const s of aiSentences) {
+              if (!dialogueBaseHas(s, baseC)) throw abnormalAnswerError();
+            }
+          }
+          a = baseC.replace(/\s+$/, '');
+        }
+      }
+    }
+  }
   const markers = [];
   {
     const re = /(^|\n|。|！|？|!|\?)\s*(用户问题：|问：)/g;
