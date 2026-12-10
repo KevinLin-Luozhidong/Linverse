@@ -15,19 +15,23 @@ stripTrailingPromptEcho, validateFinalAnswer, stripTrailingSeparators,
 planVerifiedEcho,
 } = realProviders._test;
 
-const RESULTS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'textbook-screening', 'vector-exec-20261210', 'round6-acceptance', 'results.json'), 'utf8'));
-const N1 = RESULTS.find((r) => r.key === 'q7x-2');
-const N1_RAW = N1.answer;
+const resultsPath = path.join(__dirname, '..', '..', 'textbook-screening', 'vector-exec-20261210', 'round6-acceptance', 'results.json');
+// 验收数据只在本地有、没进仓库：CI 干净检出时缺数据，相关用例跳过，不让加载崩掉整个 CI。
+const hasRealData = fs.existsSync(resultsPath);
+const RESULTS = hasRealData ? JSON.parse(fs.readFileSync(resultsPath, 'utf8')) : [];
+const realDescribe = hasRealData ? describe : describe.skip;
+const N1 = hasRealData ? RESULTS.find((r) => r.key === 'q7x-2') : undefined;
+const N1_RAW = N1 ? N1.answer : '';
 const N1_Q = '106 号以后有没有写价层电子排布';
 const N1_FAQ_A = '本教材该周期表：1～105 号元素格含价层电子排布，106 Sg 至 118 Og 格未列出价层电子排布。';
 const CTX_N1 = { question: N1_Q, topicQuestion: '', faqQuestion: N1_Q, faqAnswer: N1_FAQ_A};
 const N1_PREFIX = '根据提供的教材内容，106号以后的元素（即Sg至Og）的价层电子排布并未列出。【教材来源2】';
 // sentSources：results.json 的 retrievals 只存 bodyParts，headerText 按
 // routes/kb.js:515/530 格式还原（来源 1 为普通来源头，来源 2 为 FAQ 头）。
-const N1_HEADS = [
+const N1_HEADS = N1 ? [
 { headerText: '【教材来源1】《人教版高中化学必修第二册》人教版高中化学必修第二册｜附录，第133页', bodyParts: N1.retrievals[N1.retrievals.length - 1].sentSources[0].bodyParts},
 { headerText: '【候选教材资料｜教材来源2】\n出处：《人教版高中化学必修第一册》第133页', bodyParts: N1.retrievals[N1.retrievals.length - 1].sentSources[1].bodyParts},
-];
+] : [];
 
 const CTX = {
 question: '集合有哪些表示方法？', topicQuestion: '',
@@ -52,7 +56,7 @@ assert.throws(fn, (e) => e.code === 'abnormal_answer');
 };
 
 // ---------- 1. 真实 N1 样本 q7x-2 ----------
-describe('真实 N1 样本 q7x-2：伪造对话记录尾块可清除', () => {
+realDescribe('真实 N1 样本 q7x-2：伪造对话记录尾块可清除', () => {
 it('原文确含对话记录尾巴（fixture 自检）', () => {
 assert.ok(N1_RAW.includes('**以下是对话记录：**'));
 assert.ok(N1_RAW.includes('**用户**: 106 号以后有没有写价层电子排布？'));

@@ -16,8 +16,13 @@ stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE,
 } = realProviders._test;
 
 const FIXDIR = path.join(__dirname, '..', '..', 'textbook-screening', 'q7-faq-acceptance');
-const validated = JSON.parse(fs.readFileSync(path.join(FIXDIR, 'validated.json'), 'utf8'));
-const retrieval = JSON.parse(fs.readFileSync(path.join(FIXDIR, 'retrieval.json'), 'utf8'));
+const validatedPath = path.join(FIXDIR, 'validated.json');
+const retrievalPath = path.join(FIXDIR, 'retrieval.json');
+// 验收数据只在本地有、没进仓库：CI 干净检出时缺数据，相关用例跳过，不让加载崩掉整个 CI。
+const hasRealData = fs.existsSync(validatedPath) && fs.existsSync(retrievalPath);
+const validated = hasRealData ? JSON.parse(fs.readFileSync(validatedPath, 'utf8')) : [];
+const retrieval = hasRealData ? JSON.parse(fs.readFileSync(retrievalPath, 'utf8')) : {};
+const realDescribe = hasRealData ? describe : describe.skip;
 const rawOf = (probe, line, rep) =>
 validated.find((r) => r.probe === probe && r.line === line && r.rep === rep).raw;
 const ctxOf = (probe) => {
@@ -30,7 +35,7 @@ faqQuestion: p.faq? p.faq.question: '', faqAnswer: p.faq? p.faq.answer: '',
 const headsOf = (probe) => retrieval[probe].sentSources;
 
 const Q7 = '106、107、108 号元素的中文名分别是什么';
-const CTX_Q7 = ctxOf('P0');
+const CTX_Q7 = hasRealData ? ctxOf('P0') : { question: Q7, topicQuestion: '', faqQuestion: Q7, faqAnswer: '' };
 const TAIL = '请直接作答，不回显上述问答模板。';
 const P0_PREFIX1 = '106 号元素的中文名是 𬭳（Sg），107 号元素的中文名是 𬭛（Bh），108 号元素的中文名是 𬭶（Hs）。【教材来源3】';
 const P0_PREFIX3 = '106 号元素的中文名是 𬭳 (Sg)，107 号元素的中文名是 𬭛 (Bh)，108 号元素的中文名是 𬭶 (Hs)。【教材来源3】';
@@ -48,7 +53,7 @@ assert.throws(fn, (e) => e.code === 'abnormal_answer');
 };
 
 // ---------- 1. 真实 P0 rep1、rep3 ----------
-describe('真实 P0 rep1、rep3：Form B 尾块可清除', () => {
+realDescribe('真实 P0 rep1、rep3：Form B 尾块可清除', () => {
 it('rep1：消费模板句号，只删尾块及尾部分隔符，保留前缀与来源 3', async () => {
 const out = await validateFinalAnswer(rawOf('P0', 'zhipu', 1), 'stop', {
 diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
@@ -70,7 +75,7 @@ assert.equal(cleaned, `${P0_PREFIX1}\n\n---`);
 });
 
 // ---------- 2. 真实 P0 rep2 ----------
-describe('真实 P0 rep2：直弯引号及符号差异不得误判相等', () => {
+realDescribe('真实 P0 rep2：直弯引号及符号差异不得误判相等', () => {
 it('继续 abnormal_answer，不做引号统一或符号补删', async () => {
 await rejectsAbnormal(validateFinalAnswer(rawOf('P0', 'zhipu', 2), 'stop', {
 diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
@@ -80,7 +85,7 @@ throwsAbnormal(() => stripTrailingPromptEcho(rawOf('P0', 'zhipu', 2), CTX_Q7));
 });
 
 // ---------- 3. 真实 P4 三份、P3 rep1 ----------
-describe('真实 P4 三份、P3 rep1：不扩展白名单，不做部分裁剪', () => {
+realDescribe('真实 P4 三份、P3 rep1：不扩展白名单，不做部分裁剪', () => {
 it('P4 rep1–3：子问 108 不在白名单，继续 abnormal', async () => {
 for (const rep of [1, 2, 3]) {
 await rejectsAbnormal(validateFinalAnswer(rawOf('P4', 'zhipu', rep), 'stop', {
@@ -96,7 +101,7 @@ diagrams: false, echoContext: ctxOf('P3'), sentSources: headsOf('P3'),
 });
 
 // ---------- 4. 真实 P2 rep1 ----------
-describe('真实 P2 rep1：无指令、无答文引导词的原答保持不变', () => {
+realDescribe('真实 P2 rep1：无指令、无答文引导词的原答保持不变', () => {
 it('尾问含“分别”，原样通过', async () => {
 const raw = rawOf('P2', 'zhipu', 1);
 assert.ok(raw.includes('第106、107、108号元素的中文名分别是什么'));
@@ -370,7 +375,7 @@ diagrams: false, echoContext: CTX, sentSources: multiHeads,
 });
 
 // ---------- 12. 清理与核验一致性 ----------
-describe('清理与核验一致性', () => {
+realDescribe('清理与核验一致性', () => {
 it('清理幂等：二次清理结果不变', async () => {
 const raw = rawOf('P0', 'zhipu', 1);
 const once = await validateFinalAnswer(raw, 'stop', {
