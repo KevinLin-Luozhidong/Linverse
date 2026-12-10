@@ -1144,6 +1144,60 @@ function stripHeaderDumpLines(answer, sentSources) {
   return { text: cleaned, stripped: true };
 }
 
+// ---------- Form B 尾部回显（第五轮第二跟进 GPT 裁决，受限扩展） ----------
+// 只认实际 user 尾句全文（含末尾句号）作 Form B 分界，不拿
+// INJECTED_INSTRUCTION_SENTENCES 任意一句当分界；分界须有模板结构边界
+// （白名单问句之后的独立指令行，或仅空白/换行变化的等效行组）；Form B 后
+// 可消费紧随的一个“答：/解答：”引导词，不全局删除这些字样。
+const FORM_B_TAIL_SENTENCE = '请直接作答，不回显上述问答模板。';
+const FORM_B_MAX_BLOCKS = 5; // 与既有 Form A 循环上限一致；超限拒绝挽救
+function escapeRegExpChar(ch) { return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+// 逐字句的空白不敏感匹配：字符之间只允许空白/换行变化，不改标点、不统一引号。
+function sentencePattern(sentence) {
+  return new RegExp([...String(sentence)].map(escapeRegExpChar).join('\\s*'), 'g');
+}
+function fenceRangesOf(text) {
+  const a = String(text || '');
+  const idx = [];
+  const re = /```/g;
+  let m;
+  while ((m = re.exec(a)) !== null) idx.push(m.index);
+  const ranges = [];
+  for (let i = 0; i + 1 < idx.length; i += 2) ranges.push([idx[i], idx[i + 1] + 3]);
+  if (idx.length % 2 === 1) ranges.push([idx[idx.length - 1], a.length]);
+  return ranges;
+}
+// 指令泄漏检查（位置感知版，isAbnormalAnswer 本身保持原语义）：
+// 只豁免已核实 Form B 模板分界句的对应位置；前缀、问句、尾答及其他位置的
+// 任何注入句仍判泄漏。exemptRanges 是原文坐标区间 [start, end)。
+function hasInstructionLeak(text, exemptRanges = []) {
+  const a = String(text || '');
+  for (const s of INJECTED_INSTRUCTION_SENTENCES) {
+    const re = sentencePattern(s);
+    let m;
+    while ((m = re.exec(a)) !== null) {
+      if (!m[0]) break;
+      const st = m.index;
+      const en = st + m[0].length;
+      const exempt = (exemptRanges || []).some(([x, y]) => st >= x && en <= y);
+      if (!exempt) return true;
+    }
+  }
+  return false;
+}
+// 预识别 Form B（validateFinalAnswer 第 3 步）：在尚未剥头、尚未裁剪 echo 的
+// 文本上核实完整尾块、问句、答文及有效前缀；核实失败不给豁免。
+// 返回 { verified, exemptRanges }；verified 为 false 时调用方不豁免任何位置。
+function planVerifiedEcho(text, context = {}) {
+  try {
+    const r = stripTrailingEchoCore(String(text || ''), context);
+    if (!hasProseText(r.text)) return { verified: false, exemptRanges: [] };
+    return { verified: true, exemptRanges: r.exemptRanges };
+  } catch {
+    return { verified: false, exemptRanges: [] };
+  }
+}
+
 // 尾部问答回显清理（第五轮 GPT-A 裁决 C5，纯函数）：切掉正文结束后的完整尾块。
 //  - context 显式传入原问题/主题问题/FAQ 问答，不从 finalQuestion 反解析；
 //  - 仅识别尾块：以独立行或句末边界后的“用户问题：/问：”开始，随后有“答：/解答：”，
@@ -1153,84 +1207,142 @@ function stripHeaderDumpLines(answer, sentSources) {
 //    合法来源标记和尾部分隔符）；末尾多个块时每个块都须满足条件；
 //  - 精确命中本轮问句、答文不同时，不做模糊截断，抛 abnormal_answer 走异常生成流程；
 //  - 用户明确要求问答格式、复述或翻译问答时不裁剪。
+//  - Form B（第五轮第二跟进裁决，受限扩展）：尾块在问句后另起独立行复写 user 尾句
+//    “请直接作答，不回显上述问答模板。”（含句号）再给出答文（可紧随一个“答：/
+//    解答：”引导词）的，也可清除；分界只认该句全文，问句与答文条件与 Form A 相同，
+//    不统一引号、不补删符号、不改标点、不用语义相似度。
 // 剪切前前缀须过 answerHasProse、剪后无正文走异常流程——这两步在
 // validateFinalAnswer 里做（answerHasProse 是异步的，本函数保持纯函数）。
-function stripTrailingPromptEcho(answer, context = {}) {
+function stripTrailingEchoCore(answer, context = {}) {
   const { question, topicQuestion, faqQuestion, faqAnswer } = context;
   const qAll = [question, topicQuestion].filter(Boolean).join(' ');
-  if (/(问答格式|用问答|复述|翻译)/.test(qAll)) return answer;
+  if (/(问答格式|用问答|复述|翻译)/.test(qAll)) return { text: String(answer || ''), exemptRanges: [] };
   const normQ = (s) => {
     let t = String(s || '').replace(/\s+/g, '');
     if (t.endsWith('?') || t.endsWith('？')) t = t.slice(0, -1);
     return t;
   };
   const whitelist = [question, topicQuestion, faqQuestion].map(normQ).filter(Boolean);
-  if (!whitelist.length) return answer;
+  if (!whitelist.length) return { text: String(answer || ''), exemptRanges: [] };
   const normA = (s) => String(s || '')
     .replace(/【教材来源\s*\d+\s*(?:[–—-]\s*\d+)?】/g, '')
     .replace(/^(?:---+|\*\*\*+|___+)\s*$/gm, '')
     .replace(/\s+/g, '');
-  let a = String(answer || '');
-  // 代码围栏范围：围栏内的“用户问题：/问：”字样不参与；未闭合围栏算到文末。
-  const fenceIdx = [];
+  const faqNorm = faqAnswer ? normA(faqAnswer) : '';
+  const a = String(answer || '');
+  // 顺序解析尾块序列：从序列起点到文末逐段核实，每块的答文只与序列前的
+  // 基础前缀（或 FAQ 答案）比较——绝不能用另一待删除块的答文给当前块背书。
+  // 未提交序列时遇“不是块”（无指令句、无“答：”、或问句不在白名单）就换下一
+  // 个起点再试；一旦提交序列，后续每段都须核实通过，否则拒绝挽救。
+  const ranges = fenceRangesOf(a);
+  const inFence = (pos) => ranges.some(([s, e]) => pos >= s && pos < e);
+  const markers = [];
   {
-    const re = /```/g;
-    let m;
-    while ((m = re.exec(a)) !== null) fenceIdx.push(m.index);
-  }
-  const fenceRanges = [];
-  for (let i = 0; i + 1 < fenceIdx.length; i += 2) fenceRanges.push([fenceIdx[i], fenceIdx[i + 1] + 3]);
-  if (fenceIdx.length % 2 === 1) fenceRanges.push([fenceIdx[fenceIdx.length - 1], a.length]);
-  const inFence = (pos) => fenceRanges.some(([s, e]) => pos >= s && pos < e);
-  for (let guard = 0; guard < 5; guard++) {
     const re = /(^|\n|。|！|？|!|\?)\s*(用户问题：|问：)/g;
-    let last = null;
     let m;
     while ((m = re.exec(a)) !== null) {
       const afterBoundary = m.index + m[1].length;
       const ws = (a.slice(afterBoundary).match(/^\s*/) || [''])[0].length;
       const start = afterBoundary + ws;
-      if (!inFence(start)) last = { start, marker: m[2] };
+      if (!inFence(start)) markers.push({ start, marker: m[2] });
     }
-    if (!last) break;
-    const block = a.slice(last.start);
+  }
+  if (!markers.length) return { text: a, exemptRanges: [] };
+  const answerMatches = (echoA, base) => {
+    const normEcho = normA(echoA);
+    // 空答延续现有处理，但必须保留独立、有效的前缀正文。
+    if (normEcho === '') return hasProseText(base);
+    const baseParas = base.split(/\n+/).map(normA).filter(Boolean);
+    const wholeBase = normA(base);
+    return (faqNorm && normEcho === faqNorm)
+      || baseParas.includes(normEcho)
+      || (wholeBase && normEcho === wholeBase);
+  };
+  // 解析一段（block 从 marker 起，到下一 marker 或文末）：
+  // 返回 { kind, instructionRange }，'not-a-block' 表示根本不是回显块，
+  // 核实失败直接抛 abnormal（不做模糊截断、不返回部分清理结果）。
+  const parseOneBlock = (block, blockStart, marker, base) => {
+    const markerLen = marker.length;
     const i1 = block.indexOf('答：');
     const i2 = block.indexOf('解答：');
     let ansIdx = -1;
     let ansLen = 0;
     if (i1 >= 0 && (i2 < 0 || i1 <= i2)) { ansIdx = i1; ansLen = 2; }
     else if (i2 >= 0) { ansIdx = i2; ansLen = 3; }
-    if (ansIdx < 0) break; // 没有“答：/解答：”就不是完整尾块
-    const echoQ = block.slice(last.marker.length, ansIdx);
-    if (!whitelist.includes(normQ(echoQ))) break; // 问句不在白名单：不是本轮回显
-    // block 取自文末，答文即 答：之后到文末的全部内容；尾随空白/分隔符在比较时忽略。
+    // Form B：分界句在“答：”之前（或无“答：”）的模板位置才算；落在答文等
+    // 非模板位置的指令句不可豁免，直接拒绝挽救。
+    const instr = sentencePattern(FORM_B_TAIL_SENTENCE).exec(block);
+    if (instr && (ansIdx < 0 || instr.index < ansIdx)) {
+      if (inFence(blockStart + instr.index)) throw abnormalAnswerError();
+      const qRaw = block.slice(markerLen, instr.index);
+      const qTrim = qRaw.replace(/\s+$/, '');
+      // 模板结构边界：问句与指令之间须换行（指令是独立行/等效行组），
+      // 问句须在白名单；消费完整模板句（含末尾句号）。
+      if (!qTrim || !/[\n\r]\s*$/.test(qRaw) || !whitelist.includes(normQ(qTrim))) throw abnormalAnswerError();
+      let rest = block.slice(instr.index + instr[0].length).replace(/^\s+/, '');
+      if (rest.startsWith('答：')) rest = rest.slice(2);
+      else if (rest.startsWith('解答：')) rest = rest.slice(3);
+      if (!answerMatches(rest, base)) throw abnormalAnswerError();
+      return { kind: 'B', instructionRange: [blockStart + instr.index, blockStart + instr.index + instr[0].length] };
+    }
+    if (instr) throw abnormalAnswerError();
+    if (ansIdx < 0) return 'not-a-block'; // 没有“答：/解答：”就不是完整尾块
+    const echoQ = block.slice(markerLen, ansIdx);
+    if (!whitelist.includes(normQ(echoQ))) return 'not-a-block'; // 问句不在白名单：不是本轮回显
     const echoA = block.slice(ansIdx + ansLen);
-    const prefix = a.slice(0, last.start);
-    const normEcho = normA(echoA);
-    const faqNorm = faqAnswer ? normA(faqAnswer) : '';
-    const prefixParas = prefix.split(/\n+/).map(normA).filter(Boolean);
-    const wholePrefix = normA(prefix);
-    const matches = normEcho === ''
-      || (faqNorm && normEcho === faqNorm)
-      || prefixParas.includes(normEcho)
-      || (wholePrefix && normEcho === wholePrefix);
-    if (!matches) throw abnormalAnswerError();
-    a = prefix.replace(/\s+$/, '');
+    if (!answerMatches(echoA, base)) throw abnormalAnswerError();
+    return { kind: 'A' };
+  };
+  for (let si = 0; si < markers.length; si++) {
+    const base = a.slice(0, markers[si].start);
+    const exemptRanges = [];
+    let committed = false;
+    let idx = si;
+    let ok = false;
+    while (idx < markers.length) {
+      const cur = markers[idx];
+      const nextStart = idx + 1 < markers.length ? markers[idx + 1].start : a.length;
+      const parsed = parseOneBlock(a.slice(cur.start, nextStart), cur.start, cur.marker, base);
+      if (parsed === 'not-a-block') {
+        if (committed) throw abnormalAnswerError(); // 序列中夹有不合格段：整体拒绝
+        break; // 该起点不是序列起点，换下一个起点再试
+      }
+      committed = true;
+      if (parsed.kind === 'B') exemptRanges.push(parsed.instructionRange);
+      idx++;
+      if (idx - si > FORM_B_MAX_BLOCKS) throw abnormalAnswerError(); // 超过循环上限：拒绝挽救
+      if (idx >= markers.length) ok = true;
+    }
+    if (ok) return { text: base.replace(/\s+$/, ''), exemptRanges };
+    if (committed) throw abnormalAnswerError();
   }
-  return a;
+  return { text: a, exemptRanges: [] };
+}
+function stripTrailingPromptEcho(answer, context = {}) {
+  return stripTrailingEchoCore(answer, context).text;
 }
 
-// 输出端统一校验（2026-12-10 第四轮 GPT 裁决 P0-3）：ask/askStream 共用最终校验。
-// 顺序：新闻先渲染 → 图示清洗 → 非物理题去图 → 复写/length 校验 → 资料头有条件
-// 剥头（可独立删除的元数据行才剥，其他倾倒仍异常） → 尾部问答回显清理 → 分隔符处理 → 有效正文检查。
-// 异常（复写了本次注入的指令长句，或 finish_reason=length）抛 abnormal_answer
-// 错误，调用方据此走 Workers 备用线（最多一次，不带异常输出、不统一追加
-// 150 字压缩证明题）；备用结果同样过这一关，仍失败就报“本次回答生成异常，请重试”。
+// 输出端统一校验（2026-12-10 第四轮 GPT 裁决 P0-3；第五轮第二跟进 GPT 裁决
+// Form B 受限例外）：ask/askStream 共用最终校验。顺序（裁决第 2 节 8 步）：
+// 1. 新闻先渲染、图示清洗、非物理题去图 → 2. length 立即异常 → 3. 未剥头、
+// 未裁剪文本上预识别 Form B 并核实完整尾块/问句/答文/有效前缀 → 4. 原文泄漏
+// 检查，仅豁免已核实模板分界句的对应位置 → 5. 未裁剪文本上执行资料头护栏 →
+// 6. 执行 Form A/B 清理（剥头改变匹配依据时须重新确认）→ 7. 分隔符清理，
+// 对最终文本再查泄漏＋有效正文 → 8. 返回最终答案，再由路由核验引用、存档及响应。
+// isAbnormalAnswer 本身及历史卫生检查保持原语义。
 async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, diagrams, echoContext, headerTexts, skipHeaderGuard } = {}) {
   let a = newsMode ? renderNewsAnswer(raw, newsResults) : raw;
   a = await sanitizeDiagramAnswer(a);
   if (!diagrams) a = await dropDiagramFences(a);
-  if (isAbnormalAnswer(a, finishReason)) throw abnormalAnswerError();
+  // 2. length 始终立即异常。
+  if (finishReason === 'length') throw abnormalAnswerError();
+  // 3. 预识别 Form B（未剥头、未裁剪的文本上核实）。
+  let formBPlan = null;
+  if (echoContext) formBPlan = planVerifiedEcho(a, echoContext);
+  // 4. 原文泄漏检查：只豁免已核实模板分界句的对应位置；前缀、问句、尾答及
+  // 其他位置的任何注入句仍立即异常。未能证明尾块可删时不给豁免。
+  if (hasInstructionLeak(a, formBPlan && formBPlan.verified ? formBPlan.exemptRanges : [])) throw abnormalAnswerError();
+  // 5. 资料头护栏（未裁剪 echo 的文本上执行，保留正文倾倒、混合行等否决条件）。
   // 有条件剥头（第五轮跟进 GPT 裁决：方案 (a) 受限 (a1)）：完整来源头复写仅构成
   // 可独立删除的元数据行、且不伴随来源正文倾倒时，删行保留其余答案；其他情形
   // 仍走 abnormal_answer（最多一次 Workers 恢复）。引用核验仍在清理完成后、
@@ -1244,10 +1356,14 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
     // 剥后仍有完整来源头 → 异常拦截；剥后无正文 → 异常流程（备用线恢复）。
     if (hasHeaderDump(a, heads)) throw abnormalAnswerError();
     if (!(await answerHasProse(a))) throw abnormalAnswerError();
+    // 6 前置：剥头若改变了匹配依据，必须重新确认尾块满足条件。
+    if (formBPlan && formBPlan.verified && echoContext) {
+      const replan = planVerifiedEcho(a, echoContext);
+      if (!replan.verified) throw abnormalAnswerError();
+      formBPlan = replan;
+    }
   }
-  // 尾部问答回显清理（第五轮 GPT-A 裁决 C5）：清理后再跑分隔符处理和
-  // answerHasProse；引用核验必须在清理完成后进行（调用方在 validateFinalAnswer
-  // 返回后才核验）。剪后无正文走异常流程（备用线恢复）。
+  // 6. 执行 Form A／Form B 清理；剪后无正文走异常流程（备用线恢复）。
   if (echoContext) {
     const cleaned = stripTrailingPromptEcho(a, echoContext);
     if (cleaned !== a) {
@@ -1255,7 +1371,9 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
       if (!(await answerHasProse(a))) throw abnormalAnswerError();
     }
   }
+  // 7. 分隔符清理；对最终文本再次检查指令泄漏和有效正文。
   a = stripTrailingSeparators(a);
+  if (isAbnormalAnswer(a, null)) throw abnormalAnswerError();
   if (!(await answerHasProse(a))) throw new Error('模型返回了空回答');
   return a;
 }
@@ -1720,4 +1838,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };

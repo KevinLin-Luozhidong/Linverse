@@ -191,50 +191,83 @@ function verbatimRunQualifies(runCP) {
   }
   return alnum >= 8 && letters >= 1;
 }
-// Q7 结构化兜底用的元素三元组解析：答案里“序号＋符号＋中文名”三种写法都认
-// （106 Sg 𬭳 / 106 号𬭳（Sg）/ 106 号 Sg 𬭳），中文名限 1 个汉字（含补充平面）。
+// Q7 元素三元组解析（第五轮跟进二 GPT 裁决，B1＋补全后 B2 合成方案；
+// 本轮明确批准的窄范围规则变更，只适用于元素名问答，不推广到一般枚举）：
+// 答案里“序号＋中文名＋可选符号”四种写法都认——
+// 紧凑“106 Sg 𬭳” / “106 号𬭳（Sg）” / 自然语言“106号元素是𬭳（Sg）”
+// （含“106号元素的中文名是“𬭳”（Sg）”、无符号写法“106号元素𬭳”）/
+// 括号内“106号元素（Sg，𬭳）”。中文名单字按 Unicode 码点处理（/u 下
+// [\p{Script=Han}] 匹配 1 个码点，𬭳 U+2CB73 算 1 个）。
+// 自然语言与紧凑写法都要求名字后跟分隔符/括号/句末（“106号元素周期表”
+// 不误认、“106 Sg 至 118 Og 格”不产生假事实项）；符号只认紧贴名字的，
+// 跨句拼字段不认。同一 (序号, 符号, 中文名) 去重，冲突重复保留待 veto。
 const ELEMENT_TRIPLE_RES = [
-  /(\d{1,3})\s*号?\s*([A-Z][a-z]?)\s*([\p{Script=Han}])/gu,
+  /(\d{1,3})\s*([A-Z][a-z]?)\s*([\p{Script=Han}])(?=(?:\s*\*?\s*(?:[、，。；：！？）)】」』（(\[]|$))|(?:\s*\d[spdf]))/gu,
   /(\d{1,3})\s*号?\s*([\p{Script=Han}])\s*[（(]\s*([A-Z][a-z]?)\s*[)）]/gu,
+  /(\d{1,3})\s*号\s*(?:元素\s*)?(?:的?中文名\s*)?(?:是|为|叫|叫做)?\s*[“"「『]?\s*([\p{Script=Han}])\s*[”"」』]?\s*(?:[（(]\s*([A-Z][a-z]?)\s*[)）])?(?=[、，。；：！？）)】」』\s和与及\d]|$)/gu,
+  /(\d{1,3})\s*号\s*(?:元素\s*)?[（(]\s*([A-Z][a-z]?)\s*[，,]\s*([\p{Script=Han}])\s*[)）]/gu,
 ];
 function parseElementTriples(answer) {
   const out = [];
+  const seen = new Set();
   const text = String(answer || '');
-  for (const re of ELEMENT_TRIPLE_RES) {
+  for (let ri = 0; ri < ELEMENT_TRIPLE_RES.length; ri++) {
+    const re = ELEMENT_TRIPLE_RES[ri];
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(text)) !== null) {
       const num = Number(m[1]);
-      // 两种正则的捕获组顺序不同：第一种是 (num, symbol, name)，第二种是 (num, name, symbol)
-      const sym = re === ELEMENT_TRIPLE_RES[0] ? m[2] : m[3];
-      const name = re === ELEMENT_TRIPLE_RES[0] ? m[3] : m[2];
-      if (num >= 1 && num <= 118 && sym && name) out.push({ num, sym, name });
+      // 四条正则的捕获组顺序不同：0 是 (num, symbol, name)，1 是 (num, name, symbol)，
+      // 2 是 (num, name, symbol?)，3 是 (num, symbol, name)
+      let sym; let name;
+      if (ri === 0 || ri === 3) { sym = m[2]; name = m[3]; }
+      else if (ri === 1) { name = m[2]; sym = m[3]; }
+      else { name = m[2]; sym = m[3] || null; }
+      if (num >= 1 && num <= 118 && name) {
+        const key = `${num}|${sym || ''}|${name}`;
+        if (!seen.has(key)) { seen.add(key); out.push({ num, sym: sym || null, name }); }
+      }
     }
   }
   return out;
 }
-// 事实行检查：chunk 正文的同一行里同时出现序号（独立数字）、符号与中文名。
-function factRowHasTriple(bodyParts, triple) {
-  const numRe = new RegExp(`(^|\\D)${triple.num}(\\D|$)`);
-  const symRe = new RegExp(`(^|[^A-Za-z])${triple.sym}([^A-Za-z]|$)`);
+// 事实项绑定：chunk 正文里解析出的每一条“序号＋符号＋中文名”就是一个
+// 事实项；答案断言须与同一个事实项逐项绑定——同行其他元素的字段拼过来
+// 不算（“106 Bh 𬭛、107 Hs 𬭶、108 Sg 𬭳”不能支持“106 Sg 𬭳”）。
+// 答案输出了符号就必须核对符号（事实项没写符号时不能替它背书）；只写
+// 名字时只核对名字。
+function parseFactItems(bodyParts) {
+  const items = [];
   for (const part of bodyParts || []) {
-    for (const line of String(part || '').normalize('NFC').split('\n')) {
-      if (line.includes(triple.name) && numRe.test(line) && symRe.test(line)) return true;
-    }
+    for (const t of parseElementTriples(part)) items.push(t);
   }
-  return false;
+  return items;
 }
-// Q7 结构化检查（第五轮 GPT-A 裁决 1）：仅当问题在问“几号元素的中文名”时适用。
+function factItemBinds(item, triple) {
+  if (!item || item.num !== triple.num || item.name !== triple.name) return false;
+  if (triple.sym != null) return item.sym === triple.sym;
+  return true;
+}
+// Q7 元素名守卫（第五轮跟进二 GPT 裁决，B1＋补全后 B2）：
 // 返回 { applicable, veto, claimSourceNo }：
-//  - 任一所问序号的答案三元组与本轮 chunk 事实行不符 → veto=true，禁止自动认领
-//    （原文命中与结构化认领都停，只剩显式编号等格式 1–4 的核验）；
-//  - 全部所问项逐项一致、且同一来源覆盖全部所问项 → claimSourceNo；
-//  - 多个来源都覆盖全部所问项 → 歧义，不认领；
-//  - 答案里没写三元组 → 不适用，不 veto 也不认领。
+//  - 适用：原问题或已确认主题在问“几号元素的中文名”（“中文名”或同义问法
+//    “叫什么名字”；“106、107、108号元素分别叫什么名字”亦适用）。只按原问题＋
+//    已确认主题判断所问序号与适用性，不用可能错配的 FAQ 问句（opts.faqQuestion
+//    绝不参与）。
+//  - veto：任一答案断言与事实项不符（错位、符号错误、冲突重复）；多项问题漏项
+//    （已开始给元素名事实但未覆盖全部所问项）；已识别为元素名枚举却无法完整
+//    解析。veto 先于任何认领生效——verifyCitations 在首次登记前即返回空结果，
+//    格式 1、2/3、4、5 与结构化兜底全部堵住。
+//  - 认领：全部所问项逐项绑定到同一个事实项、且同一来源覆盖全部所问项时认领
+//    该来源；多个来源都全覆盖时，有且仅有一个被显式编号【教材来源N】指中才
+//    认领它，否则判歧义不认领；单事实项不跨记录拼字段，不同来源不拼“同源全覆盖”。
+//  - 单项问题（P3/P4/P5）不适用“多项枚举缺证”规则，但解析出错误映射时仍 veto。
+//  - 答案里没写元素名事实、且没提到所问序号 → 不适用，不 veto 也不认领。
 function checkElementTriples(answer, opts) {
   const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
   const qText = [opts.question, opts.topicQuestion].filter(Boolean).join(' ');
-  if (!/号元素/.test(qText) || !/中文名/.test(qText)) return { applicable: false, veto: false, claimSourceNo: null };
+  const nameAsked = /号元素/.test(qText) && /(中文名|叫什么名字|叫什么|名字|名称)/.test(qText);
+  if (!nameAsked) return { applicable: false, veto: false, claimSourceNo: null };
   const asked = [];
   // 问句常写序号列表（106、107、108号……）：整段列表都要抽全，不能只认紧贴“号”的末项。
   for (const m of qText.matchAll(/((?:\d{1,3}\s*[、,，]\s*)*\d{1,3})\s*号/g)) {
@@ -245,18 +278,48 @@ function checkElementTriples(answer, opts) {
   }
   if (!asked.length || !sentSources.length) return { applicable: false, veto: false, claimSourceNo: null };
   const triples = parseElementTriples(answer);
-  const byNum = new Map();
-  for (const t of triples) if (!byNum.has(t.num)) byNum.set(t.num, t);
-  const answered = asked.filter((n) => byNum.has(n));
-  if (!answered.length) return { applicable: false, veto: false, claimSourceNo: null };
-  for (const n of answered) {
-    const ok = sentSources.some((s) => factRowHasTriple(s.bodyParts, byNum.get(n)));
+  const text = String(answer || '');
+  const mentioned = new Set();
+  for (const m of text.matchAll(/(\d{1,3})\s*(?:号|元素)/g)) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 118) mentioned.add(n);
+  }
+  const parsedNums = new Set(triples.map((t) => t.num));
+  // 已识别为元素名枚举、但无法完整解析：提到所问序号却一个都解析不出
+  // （如“106、107、108号元素的中文名分别是𬭳、𬭛、𬭶”），保持未确认，
+  // 不得退回裸标记通过。
+  if (!triples.length) {
+    if (asked.some((n) => mentioned.has(n))) return { applicable: true, veto: true, claimSourceNo: null };
+    return { applicable: false, veto: false, claimSourceNo: null };
+  }
+  // 事实项绑定：每条断言（含多写的）都须在某个来源的某个事实项里对上；
+  // 任一条对不上即 veto。
+  const itemsBySource = sentSources.map((s) => ({
+    sourceNo: s.sourceNo,
+    items: parseFactItems(s.bodyParts),
+  }));
+  for (const t of triples) {
+    const ok = itemsBySource.some((s) => s.items.some((it) => factItemBinds(it, t)));
     if (!ok) return { applicable: true, veto: true, claimSourceNo: null };
   }
-  const covering = sentSources
-    .filter((s) => answered.every((n) => factRowHasTriple(s.bodyParts, byNum.get(n))))
+  // 完整覆盖：全部所问项都须已断言；多项漏项不得借“实际只输出一项”取单项豁免。
+  if (!asked.every((n) => parsedNums.has(n))) return { applicable: true, veto: true, claimSourceNo: null };
+  // 同源全覆盖：同一来源的事实项覆盖全部所问项。
+  const covering = itemsBySource
+    .filter((s) => asked.every((n) =>
+      triples.filter((t) => t.num === n).every((t) => s.items.some((it) => factItemBinds(it, t)))))
     .map((s) => s.sourceNo);
   if (covering.length === 1) return { applicable: true, veto: false, claimSourceNo: covering[0] };
+  if (covering.length > 1) {
+    // 多来源全覆盖判歧义；显式编号有且仅指中一个全覆盖来源时据此认领。
+    const markerNums = new Set();
+    for (const m of text.matchAll(/【教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?】/g)) {
+      const a = Number(m[1]); const b = m[2] ? Number(m[2]) : a;
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) markerNums.add(i);
+    }
+    const picked = covering.filter((n) => markerNums.has(n));
+    if (picked.length === 1) return { applicable: true, veto: false, claimSourceNo: picked[0] };
+  }
   return { applicable: true, veto: false, claimSourceNo: null };
 }
 
@@ -274,6 +337,23 @@ function verifyCitations(answer, refs, opts = {}) {
     const re = r.page_end > rs ? r.page_end : rs;
     return ps <= re && pe >= rs;
   };
+  // Q7 元素名守卫先行（第五轮跟进二 GPT 裁决 B1）：veto 在首次登记前即返回
+  // 空核验结果，格式 1、2/3、4、5 与结构化兜底全部堵住；守卫适用且通过时，
+  // 只认领守卫确定的同源全覆盖来源，不因来源甲全覆盖就认领答案写出的来源乙，
+  // 无关长句的格式 5 命中也不能替枚举背书。
+  const elemCheck = checkElementTriples(text, opts);
+  if (elemCheck.veto) return { verified: [], status: 'unverified' };
+  if (elemCheck.applicable) {
+    if (elemCheck.claimSourceNo != null) {
+      const idx = sent.findIndex((r, i) => (r.sourceNo != null ? r.sourceNo : i + 1) === elemCheck.claimSourceNo);
+      if (idx >= 0) {
+        add(idx);
+        const verifiedList = [...verified.values()];
+        return { verified: verifiedList, status: 'verified' };
+      }
+    }
+    return { verified: [], status: 'unverified' };
+  }
   let m;
   // 格式 1：【教材来源N】/【教材来源N–M】
   const srcRe = /【教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?】/g;
@@ -294,9 +374,12 @@ function verifyCitations(answer, refs, opts = {}) {
     });
   }
   // 格式 4：只有页码的简写——命中多本书时判歧义，不收
+  // （第五轮跟进二 GPT 裁决 A：第一条必须消费“页”，“分隔符＋结束页”作为
+  // 整体出现；第二条前后界防词内子串与数字截短/残缺区间/“号/题/章/节”尾缀，
+  // “p107至118号”不得回退成 p107；“第107至118号元素第108页”只认后面的第108页）
   const pageRes = [
-    /(?:必修[一二三上下]|教材|课本|第)\s*(?:p\.?|pp\.?|第)?\s*(\d+)\s*(?:[–—-]|至\s*)?\s*(\d+)?\s*(?:页)?/g,
-    /(?:p\.?|pp\.?)\s*(\d+)\s*(?:[–—-]\s*(\d+))?/g,
+    /(?:必修[一二三上下]|教材|课本|第)\s*(?:pp?\.?|第)?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?\s*页/g,
+    /(?<![A-Za-z0-9_])pp?\.?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?(?![A-Za-z0-9_]|\s*(?:\d|[–—-]|至|号|题|章|节))/g,
   ];
   for (const pageRe of pageRes) {
     while ((m = pageRe.exec(text)) !== null) {
@@ -312,11 +395,9 @@ function verifyCitations(answer, refs, opts = {}) {
   // 码点算；来源头、书名页码、FAQ 问句、系统指令、证明指导不在 bodyParts 里，
   // 天然不作正文证据；代码围栏、图示协议 JSON 先剔除；不得跨原始 chunk 拼凑；
   // 一个片段同时命中多个来源身份时不擅自选 top-1，保留为候选。
-  // Q7 错位时先 veto：元素三元组任一项与事实行不符，就停掉原文命中与结构化
-  // 认领（GPT 裁决：错位中文名不能因其他文字重合而自动确认）。
+  // （元素名守卫已在函数入口先行处理：veto 与适用通过都已返回，此处不再重复判断。）
   const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
-  const elemCheck = checkElementTriples(text, opts);
-  if (!elemCheck.veto && sentSources.length) {
+  if (sentSources.length) {
     const noFence = String(text).replace(/```[\s\S]*?```/g, ' ');
     const ansNorm = normNoSpace(noFence);
     const ansCP = codePoints(ansNorm);
@@ -362,11 +443,6 @@ function verifyCitations(answer, refs, opts = {}) {
       }
       i = end;
     }
-  }
-  // Q7 结构化兜底：全部所问项逐项一致、同一来源全覆盖时认领该来源。
-  if (!elemCheck.veto && elemCheck.claimSourceNo != null) {
-    const idx = sent.findIndex((r, i) => (r.sourceNo != null ? r.sourceNo : i + 1) === elemCheck.claimSourceNo);
-    if (idx >= 0) add(idx);
   }
   const verifiedList = [...verified.values()];
   return { verified: verifiedList, status: verifiedList.length > 0 ? 'verified' : 'unverified' };
@@ -1172,4 +1248,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples };
+module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples };
