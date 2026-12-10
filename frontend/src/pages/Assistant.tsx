@@ -217,6 +217,24 @@ function replaceSourceIds(text: string, verifiedRefs?: KbRef[]): string {
   })
 }
 
+// 引用卡片展示去重（第五轮 GPT C2）：只对渲染数组去重，身份口径与后端一致
+// book/chapter/section/page_start/page_end；字符串 NFC＋空白规范化，
+// 页码转数值、缺失结束页按起始页算。[24,24] 与 [24,25] 是不同范围，不合并。
+// replaceSourceIds 继续用完整原始 kbRefs，绝不能因去重改核验映射——
+// 旧答案同时出现来源 1、3 时，两个行内编号都要保持已核验映射。
+function dedupeKbRefs(refs: KbRef[]): KbRef[] {
+  const normStr = (s: string | undefined) => (s || '').normalize('NFC').replace(/\s+/g, ' ').trim()
+  const seen = new Set<string>()
+  return refs.filter((r) => {
+    const start = Number(r.page_start) || 0
+    const end = r.page_end ? Number(r.page_end) : start
+    const key = JSON.stringify([normStr(r.book), normStr(r.chapter), normStr(r.section), start, end])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 // 错题本科目推断（GPT 终审项 6）：检查全部已核验引用的书名；
 // 能识别的科目只有一种时作为默认建议，不能让第一条来源决定多科回答的分类；
 // 无引用、无法识别或多科冲突时返回 null（显示“请选择科目”，保存前要求选择，
@@ -245,7 +263,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   thinkText: string; typing: boolean; onSkip: () => void; onToast: (m: string) => void;
   showActions?: boolean; showSkip?: boolean; kbRefs?: KbRef[];
   kbCandidates?: KbRef[]; citationStatus?: string;
-  onOpenRef?: (url: string, page: number, title: string) => void;
+  // 打开原书 PDF：url/page 是 PDF 地址与实际页码，title 只传书名（第五轮 GPT C4，
+  // 页码由查看器分页器双口径显示）；off 是书页→PDF 页偏移，bookPage 是引用
+  // 的书页码（<=0 为前言引用），lastBookPage 是该书最后有印刷页码的书页（尾页
+  // 后记/空白页/封底没有书页码，查看器据此不机械减偏移）。
+  onOpenRef?: (url: string, page: number, title: string, off: number, bookPage: number, lastBookPage?: number) => void;
 }) {
   const [favTick, setFavTick] = useState(0)
   // 无 PDF 的引用详情：点开后就地显示该条出处信息（第四轮 GPT 裁决缺陷 3 P0）
@@ -266,7 +288,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // kbRefs 是后端核验通过的引用（见文件头注释），直接放进“参考课本”卡片；
   // 行内引用（参考：……）与来源编号标记只在卡片有内容可对应时才剥掉，
   // 卡片没有引用时保留行内那句，不丢信息。
-  const citedKbRefs = kbRefs || []
+  // 展示去重（第五轮 GPT C2）：同身份重复卡只显示一张；行内编号映射仍用
+  // 完整 kbRefs（见下面 body 的 replaceSourceIds），不动核验结果。
+  const citedKbRefs = dedupeKbRefs(kbRefs || [])
+  // 候选栏同样只对渲染数组去重（第五轮 GPT C2）。
+  const shownCandidates = dedupeKbRefs(kbCandidates || [])
   // 项 6 默认科目：全部已核验引用的书名只认出一种科目时才作默认，多科/无引用/无法识别 → “请选择科目”
   const mistakeSubject = manualSubject || inferMistakeSubject(citedKbRefs) || '请选择科目'
   const body = kbRefs ? replaceSourceIds(stripInlineRefs(bodyRaw), kbRefs) : bodyRaw
@@ -328,8 +354,9 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
     const pdf = KB_PDF[r.book]
     if (!pdf) { setRefDetail(r); return }
     const pdfPage = r.page_start > 0 ? r.page_start + pdf.off : 1
-    const title = `${r.book} · 第${r.page_start > 0 ? r.page_start : '前言'}页`
-    if (onOpenRef) { onOpenRef(`/kb-pdfs/${pdf.file}`, pdfPage, title); return }
+    // 外层标题只传书名（第五轮 GPT C4）：页码由查看器分页器双口径显示、随翻页同步，
+    // 不再把首次引用的页码拼进标题（翻页后标题会与当前页矛盾）；前言引用也不再拼“第前言页”。
+    if (onOpenRef) { onOpenRef(`/kb-pdfs/${pdf.file}`, pdfPage, r.book, pdf.off, r.page_start, pdf.lastBookPage); return }
     window.open(`/kb-pdfs/${pdf.file}#page=${pdfPage}`, '_blank')
   }
 
@@ -361,11 +388,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
       )}
       {/* 未核验候选：后端没从正文里识别到可核验的引用时，全部候选材料折叠展示，
           标题写明“未确认引用”，不暗示都被答案采用，也不再谎称“本次未引用课本原文”。 */}
-      {!typing && showActions && citedKbRefs.length === 0 && citationStatus === 'unverified' && (kbCandidates || []).length > 0 && (
+      {!typing && showActions && citedKbRefs.length === 0 && citationStatus === 'unverified' && shownCandidates.length > 0 && (
         <div className="ans-refs fade-in">
           <details>
             <summary className="ans-refs-title"><I n="book" size={13} />检索候选材料（未确认引用）</summary>
-            {(kbCandidates || []).map((r, i) => (
+            {shownCandidates.map((r, i) => (
               <button key={i} className="ans-ref" onClick={() => openRef(r)}>
                 <span className="ans-ref-text">
                   <span className="ans-ref-book">{r.book}</span>
@@ -592,8 +619,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 原书 PDF 浮层：点“参考课本”后在应用内全屏打开，顶部有关闭 × 回聊天；
   // 用 pdf.js 渲染指定页（宽度贴合手机屏）——
   // 浏览器自带 PDF 阅读器在 iframe 里不认 #page= 跳页、也不做宽度适配，
-  // 在新标签里又没有明显退出键。page 是 PDF 实际页码（书页码 + 偏移）。
-  const [pdfView, setPdfView] = useState<{ url: string; page: number; title: string } | null>(null)
+  // 在新标签里又没有明显退出键。page 是 PDF 实际页码（书页码 + 偏移）；
+  // off/bookPage/lastBookPage 供查看器显示双口径页码（第五轮 GPT C4）。
+  const [pdfView, setPdfView] = useState<{ url: string; page: number; title: string; off: number; bookPage: number; lastBookPage?: number } | null>(null)
   const menuWrapRef = useRef<HTMLDivElement>(null)
   // 点菜单外任意处关闭：窗口级 mousedown + ref 判定（全屏遮罩层实测两次没接住点击，顶栏 sticky 层叠上下文可疑，改走这条最稳的路）
   useEffect(() => {
@@ -1375,7 +1403,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
-                onOpenRef={(url, page, title) => setPdfView({ url, page, title })}
+                onOpenRef={(url, page, title, off, bookPage, lastBookPage) => setPdfView({ url, page, title, off, bookPage, lastBookPage })}
               />
             ) : (
               <AnswerCard
@@ -1394,7 +1422,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
-                onOpenRef={(url, page, title) => setPdfView({ url, page, title })}
+                onOpenRef={(url, page, title, off, bookPage, lastBookPage) => setPdfView({ url, page, title, off, bookPage, lastBookPage })}
               />
             )}
           </div>
@@ -1489,7 +1517,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             <span className="pdf-title">{pdfView.title}</span>
             <span className="brief-nav-sp" />
           </div>
-          <PdfViewer url={pdfView.url} page={pdfView.page} title={pdfView.title} />
+          <PdfViewer url={pdfView.url} page={pdfView.page} title={pdfView.title} off={pdfView.off} bookPage={pdfView.bookPage} lastBookPage={pdfView.lastBookPage} />
         </div>
       )}
     </div>

@@ -303,6 +303,18 @@ async function createConversation(profileId, title) {
   return r.rows[0];
 }
 
+// C3 补标题（第五轮 GPT-B 裁决选 A）：只在标题仍为默认值/空值时更新；
+// WHERE 里同时校验会话 id、profileId 和默认标题条件，防止覆盖已有标题。
+// 命中 0 行（已有标题或会话不存在）时返回 null，调用方不报错。
+async function updateConversationTitle(id, profileId, title) {
+  const r = await query(
+    `UPDATE conversations SET title = $3 WHERE id = $1 AND "profileId" = $2
+     AND (title IS NULL OR title = '' OR title = '新的对话') RETURNING *`,
+    [id, profileId, title || '新的对话']
+  );
+  return r.rows[0] || null;
+}
+
 async function addMessage(profileId, conversationId, role, content, metadata) {
   // metadata 可选：assistant 消息存 { kbRefs: [...] }（引用块持久化，迁移 011），
   // 不传就是 '{}'（列默认值）；JSON.stringify 后存 JSONB 列。
@@ -771,7 +783,7 @@ module.exports = {
   today,
   listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
-  setConversationFavorite, deleteConversations,
+  setConversationFavorite, deleteConversations, updateConversationTitle,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,
   listNotes, createNote, updateNote, deleteNote, countNotes,
   listVocabulary, createVocabulary, setVocabularyMastered, reviewVocabulary, skipVocabulary, deleteVocabulary,

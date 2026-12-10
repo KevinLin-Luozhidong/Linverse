@@ -53,14 +53,52 @@ function rrfFuse(vecRows, kwRows, k = 60) {
     // 同页合并只留一行时，把各行正文都拼进代表文本，分数不再挂到只含其中
     // 一行正文的条目上——否则 2626 的列举法定义正文会被 2627 挤掉、2646 的
     // 关键词命中会被记到只含 2644 正文的条目上。相同正文去重，顺序按命中先后。
+    // bodyParts 保留合并前的正文边界（第五轮原文核验用：命中不得跨原始 chunk 拼凑）。
     const t = String(r.text || '');
     if (t && !e.texts.includes(t)) e.texts.push(t);
     map.set(key, e);
   });
   add(vecRows); add(kwRows);
   return [...map.values()].sort((a, b) => b.score - a.score).map((e) => (
-    e.texts.length > 1 ? { ...e.row, text: e.texts.join('\n') } : e.row
+    { ...e.row, text: e.texts.join('\n'), bodyParts: e.texts.slice() }
   ));
+}
+
+// 展示身份（第五轮 GPT-A 裁决 C2）：book/chapter/section/pageStart/pageEnd。
+// 字符串做 NFC、空白规范化；页码转数值，缺失结束页按起始页处理；保留版本和
+// 册次，不做书名模糊合并。JSON.stringify 后的字符串即身份键。
+function identityKeyOf(r) {
+  const s = (v) => String(v ?? '').normalize('NFC').replace(/\s+/g, '');
+  const ps = Number(r && r.page_start);
+  const pe = Number(r && r.page_end);
+  const start = Number.isFinite(ps) ? ps : 0;
+  const end = Number.isFinite(pe) ? pe : start;
+  return JSON.stringify([s(r && r.book), s(r && r.chapter), s(r && r.section), start, end]);
+}
+
+// 在 topK 截断前按展示身份归并（第五轮 GPT-A 裁决 C2 根治层）：同身份的
+// fig/txt、同页不同命中行合成一条，保留全部正文片段与片段边界（bodyParts），
+// 不得只留第一块正文。[24,24] 与 [24,25] 是不同范围，不能仅因同起页合并。
+// 返回归并后的行数组（顺序按首次出现）。
+function mergeSourcesByIdentity(rows) {
+  const map = new Map();
+  for (const r of rows || []) {
+    const key = identityKeyOf(r);
+    const parts = Array.isArray(r.bodyParts) && r.bodyParts.length
+      ? r.bodyParts.map((t) => String(t || '')).filter(Boolean)
+      : (String(r.text || '') ? [String(r.text)] : []);
+    const e = map.get(key);
+    if (!e) {
+      map.set(key, { row: r, texts: parts.slice() });
+    } else {
+      for (const t of parts) if (!e.texts.includes(t)) e.texts.push(t);
+    }
+  }
+  return [...map.values()].map(({ row, texts }) => ({
+    ...row,
+    text: texts.join('\n'),
+    bodyParts: texts.slice(),
+  }));
 }
 
 // 通用 2-gram：问题里常见、课本里到处都有的词，单靠它们匹配到的块不可信。
@@ -253,7 +291,7 @@ console.warn('[rag] 问答库检索失败：', e.message);
 // 判定为题外问题，整轮不拼课本上下文（关键词链的结果也一并丢弃），上层降级为普通问答。
 // 向量检索本身失败（vec 为空）时不走这条，仍保留纯关键词兜底。
 if (isOffTopic(vec, vecRowsRaw, vecRows, faq)) {
-return { context: '', refs: [], faq: null, topDistance, faqDistances };
+return { context: '', refs: [], faq: null, topDistance, faqDistances, sentSources: [] };
 }
 // 命中标准问答时只留 2 块教材佐证（2026-10-22 优化）：标准答案已人工校准，
 // 全量 5 块拼进去只是白烧 token、拖慢回答；没命中时保持 topK 不变
@@ -264,13 +302,19 @@ return { context: '', refs: [], faq: null, topDistance, faqDistances };
 // 无关块在这里被清掉，由向量路下一名补位；再进前言过滤和 topK 截断。
 const fused = filterKeywordOnlyBlocks(rrfFuse(vecRows, kwRows), vecRows, dao.extractKeywordGrams(question));
 const nonPreface = fused.filter((r) => r.page_start > 0);
-const uniq = (nonPreface.length ? nonPreface : fused).slice(0, faq ? 2 : topK);
-if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances };
+// 第五轮 GPT-A 裁决 C2：展示身份归并发生在 topK 截断前，避免重复身份占名额；
+// 合并保留全部正文片段（bodyParts），fig/txt 同身份合成一条。
+const merged = mergeSourcesByIdentity(nonPreface.length ? nonPreface : fused);
+const uniq = merged.slice(0, faq ? 2 : topK);
+if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances, sentSources: [] };
 const fmtPage = (r) => {
 if (r.page_start <= 0) return '前言'; // 前言/导引块（PDF 前 7 页，无书页码）
 return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}-${r.page_end}页`;
 };
 // 每块正文前都带上真实出处标签，让 AI 引用时直接照抄真实书名和页码，不许自己编
+// sentSources（第五轮 GPT-A 裁决 1）：实际发送给模型的核验材料——来源编号、
+// 来源头（不带正文分隔符）、保留 RRF 合并前正文边界的 bodyParts。公开引用信息
+// （refs）和存档候选仍用不带正文的 refs；FAQ 答案也作为其来源的一块正文证据。
 const context = uniq
 .map((r, i) => {
 const where = [r.book, r.chapter, r.section].filter(Boolean).join('｜');
@@ -285,22 +329,75 @@ page_start: r.page_start,
 page_end: r.page_end,
 sourceNo: i + 1, // 本轮原始来源编号：与 context 里【教材来源N】的 N 一致，核验与前端映射都靠它
 }));
+const sentSources = uniq.map((r, i) => {
+const where = [r.book, r.chapter, r.section].filter(Boolean).join('｜');
+const parts = Array.isArray(r.bodyParts) && r.bodyParts.length
+  ? r.bodyParts.slice()
+  : (String(r.text || '') ? [String(r.text)] : []);
+return {
+  sourceNo: i + 1,
+  headerText: `【教材来源${i + 1}】《${r.book}》${where}，${fmtPage(r)}`,
+  bodyParts: parts,
+  extraHeaderTexts: [],
+};
+});
 // FAQ 进同一来源登记表（2026-12-10 第二轮修复，GPT 终审裁决）：FAQ 有书名页码，
 // 却一直没进返回的 refs 白名单，引用它时无法核验、存档。给它分配同套
 // 【教材来源N】编号（排在教材块之后）并加入来源表；教材候选不能冒充 FAQ 的出处。
+// 第五轮 GPT-A 裁决 C2：FAQ 与教材身份一致时共用一个 sourceNo，同步 faq.sourceNo；
+// 章节或节为空时，仅在同书同范围存在唯一兼容条目时补齐归并；两个不同的非空章节不能强合。
 if (faq) {
-  faq.sourceNo = refs.length + 1;
-  refs.push({
-    book: faq.book,
-    chapter: faq.chapter || '',
-    section: '',
-    page_start: faq.page_start,
-    page_end: faq.page_end,
-    sourceNo: faq.sourceNo,
-    faq: true,
-  });
+  const faqPage = (r) => {
+    if (r.page_start <= 0) return '前言';
+    return r.page_start === r.page_end ? `第${r.page_start}页` : `第${r.page_start}-${r.page_end}页`;
+  };
+  const faqHeader = (no) => `【候选教材资料｜教材来源${no}】\n出处：《${faq.book}》${faqPage(faq)}`;
+  // 兼容条目：同书、同页码范围；章节/节任一为空时不强求该字段相等（FAQ 的
+  // section 恒为空），但两个不同的非空章节/节不能强合。仅当唯一兼容时归并。
+  const normStr = (v) => String(v ?? '').normalize('NFC').replace(/\s+/g, '');
+  const normPage = (r, which) => {
+    const v = Number(r[which]);
+    return Number.isFinite(v) ? v : Number(r.page_start);
+  };
+  const compatible = (r) => {
+    if (normStr(r.book) !== normStr(faq.book)) return false;
+    if (normPage(r, 'page_start') !== normPage(faq, 'page_start')) return false;
+    if (normPage(r, 'page_end') !== normPage(faq, 'page_end')) return false;
+    for (const f of ['chapter', 'section']) {
+      const a = normStr(r[f]);
+      const b = normStr(faq[f]);
+      if (a && b && a !== b) return false;
+    }
+    return true;
+  };
+  const cands = [];
+  uniq.forEach((r, i) => { if (compatible(r)) cands.push(i); });
+  const targetIdx = cands.length === 1 ? cands[0] : -1;
+  if (targetIdx >= 0) {
+    faq.sourceNo = refs[targetIdx].sourceNo;
+    refs[targetIdx].faq = true;
+    sentSources[targetIdx].bodyParts.push(String(faq.answer || ''));
+    sentSources[targetIdx].extraHeaderTexts.push(faqHeader(faq.sourceNo));
+  } else {
+    faq.sourceNo = refs.length + 1;
+    refs.push({
+      book: faq.book,
+      chapter: faq.chapter || '',
+      section: '',
+      page_start: faq.page_start,
+      page_end: faq.page_end,
+      sourceNo: faq.sourceNo,
+      faq: true,
+    });
+    sentSources.push({
+      sourceNo: faq.sourceNo,
+      headerText: faqHeader(faq.sourceNo),
+      bodyParts: [String(faq.answer || '')],
+      extraHeaderTexts: [],
+    });
+  }
 }
-return { context, refs, faq, topDistance, faqDistances };
+return { context, refs, faq, topDistance, faqDistances, sentSources };
 }
 
 router.get('/status', ah(async (req, res) => {
@@ -410,6 +507,8 @@ module.exports.isOffTopic = isOffTopic;
 module.exports.isSmallTalk = isSmallTalk;
 module.exports.rrfFuse = rrfFuse;
 module.exports.rrfKeyOf = rrfKeyOf;
+module.exports.identityKeyOf = identityKeyOf;
+module.exports.mergeSourcesByIdentity = mergeSourcesByIdentity;
 module.exports.matchedGrams = matchedGrams;
 module.exports.filterKeywordOnlyBlocks = filterKeywordOnlyBlocks;
 module.exports.GENERIC_GRAMS = GENERIC_GRAMS;

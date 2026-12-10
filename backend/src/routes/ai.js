@@ -101,7 +101,21 @@ function resolveImageForVision(imageUrl) {
 // 重进历史会话时前端从这里还原引用块；没有引用时不传，存 '{}'。
 // 存库前剥掉回答末尾连续的分隔行（模型偶发答完后反复输出 ---，2026-11-28
 // 实测一条回答后跟了 569 行）；正文原样保留，只清末尾那串。
-async function saveTurn(profileId, conversationId, question, answer, kbRefs, citationStatus) {
+// 会话标题派生（第五轮 GPT-B 裁决 C3 选 A 的顺手小修）：标点优先截断，
+// 12 字内遇句末标点就停在标点处；无标点且超长时截 12 字加省略号；
+// 12 字内无标点就用整句。不承诺按标点一定得到完整词语。
+function deriveConversationTitle(question) {
+  const q = String(question || '').trim();
+  if (!q) return '新的对话';
+  const cp = Array.from(q);
+  for (let i = 0; i < Math.min(cp.length, 12); i++) {
+    if ('。！？!?；;'.includes(cp[i])) return cp.slice(0, i + 1).join('') || '新的对话';
+  }
+  if (cp.length > 12) return cp.slice(0, 12).join('') + '…';
+  return q;
+}
+
+async function saveTurn(profileId, conversationId, question, answer, kbRefs, citationStatus, kbCandidates = []) {
   const cleanAnswer = stripTrailingSeparators(answer);
   // 最终有效正文检查（2026-12-10 GPT 方案 3 裁决）：stripTrailingSeparators()
   // 后、创建会话及写消息前再查一次——只有图示、协议碎片或被展示流程全部剥除
@@ -112,13 +126,22 @@ async function saveTurn(profileId, conversationId, question, answer, kbRefs, cit
     // 防止串到别人的对话：必须同时匹配 profileId
     const conv = await dao.getConversation(cid, profileId);
     if (!conv) return null;
+    // C3 补标题（第五轮 GPT-B 裁决选 A）：首个成功保存的用户轮次、标题仍为
+    // 默认值/空值时补标题（首问派生）；已有标题绝不覆盖。
+    if ((!conv.title || conv.title === '新的对话')
+      && !(conv.messages || []).some((m) => m.role === 'user')) {
+      await dao.updateConversationTitle(cid, profileId, deriveConversationTitle(question));
+    }
   } else {
-    const title = question.trim().slice(0, 12) || '新的对话';
+    const title = deriveConversationTitle(question);
     cid = (await dao.createConversation(profileId, title)).id;
   }
   await dao.addMessage(profileId, cid, 'user', question.trim());
+  // C1（第五轮 GPT-A 裁决）：metadata 统一写核验结果＋候选快照；kbCandidates
+  // 是核验前的完整公开 kbRefs（来源身份快照，绝不存全部 chunk 正文）。
+  // 旧消息没有候选快照，无法补救，只对新产生的消息生效。
   await dao.addMessage(profileId, cid, 'assistant', cleanAnswer,
-    kbRefs && kbRefs.length ? { kbRefs, citationStatus } : (citationStatus ? { kbRefs: [], citationStatus } : undefined));
+    citationStatus ? { kbRefs: kbRefs || [], kbCandidates: kbCandidates || [], citationStatus } : undefined);
   return cid;
 }
 
@@ -133,7 +156,111 @@ async function saveTurn(profileId, conversationId, question, answer, kbRefs, cit
 // 白名单核验只证明来源身份有效，不能证明模型实际使用过材料、也不能证明材料
 // 支持对应结论——“未识别到可核验引用”与“没有引用”必须区分：verified 为空时
 // 仍返回全部候选，前端折叠展示“检索候选材料（未确认引用）”，不暗示都被采用。
-function verifyCitations(answer, refs) {
+// 码点数组（第五轮原文核验用）：Array.from 按 Unicode 码点切分，生僻字
+// （如 𬭳 U+2CB73）算 1 个码点；绝不能用 UTF-16 的 .length（它算 2 个）。
+function codePoints(s) { return Array.from(String(s || '').normalize('NFC')); }
+function normNoSpace(s) { return String(s || '').normalize('NFC').replace(/\s+/gu, ''); }
+// 原文命中用的题干/通用句屏蔽集：答案中与原问题、已确认主题问题、FAQ 问句
+// 连续重合 ≥8 码点的片段，以及已知通用叙述模板，先屏蔽再查原文证据。
+const VERBATIM_MASK_TEMPLATES = [
+  '根据提供的教材内容', '由已知条件可知', '通过以上分析可以得到结论',
+];
+function buildVerbatimMask(answerCP, maskTexts) {
+  const masked = new Array(answerCP.length).fill(false);
+  const grams = new Set();
+  for (const t of maskTexts || []) {
+    const cp = codePoints(normNoSpace(t));
+    for (let i = 0; i + 8 <= cp.length; i++) grams.add(cp.slice(i, i + 8).join(''));
+  }
+  if (!grams.size) return masked;
+  for (let i = 0; i + 8 <= answerCP.length; i++) {
+    if (grams.has(answerCP.slice(i, i + 8).join(''))) {
+      for (let j = i; j < i + 8; j++) masked[j] = true;
+    }
+  }
+  return masked;
+}
+// 单条原文命中判定（纯函数）：run 为答案中连续未屏蔽的码点串；须 ≥16 码点、
+// 其中 ≥8 个字母/汉字/数字、至少含 1 个字母/汉字（纯数字、编号或符号串不算）。
+function verbatimRunQualifies(runCP) {
+  if (runCP.length < 16) return false;
+  let alnum = 0; let letters = 0;
+  for (const ch of runCP) {
+    if (/[\p{L}\p{N}]/u.test(ch)) alnum++;
+    if (/\p{L}/u.test(ch)) letters++;
+  }
+  return alnum >= 8 && letters >= 1;
+}
+// Q7 结构化兜底用的元素三元组解析：答案里“序号＋符号＋中文名”三种写法都认
+// （106 Sg 𬭳 / 106 号𬭳（Sg）/ 106 号 Sg 𬭳），中文名限 1 个汉字（含补充平面）。
+const ELEMENT_TRIPLE_RES = [
+  /(\d{1,3})\s*号?\s*([A-Z][a-z]?)\s*([\p{Script=Han}])/gu,
+  /(\d{1,3})\s*号?\s*([\p{Script=Han}])\s*[（(]\s*([A-Z][a-z]?)\s*[)）]/gu,
+];
+function parseElementTriples(answer) {
+  const out = [];
+  const text = String(answer || '');
+  for (const re of ELEMENT_TRIPLE_RES) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const num = Number(m[1]);
+      // 两种正则的捕获组顺序不同：第一种是 (num, symbol, name)，第二种是 (num, name, symbol)
+      const sym = re === ELEMENT_TRIPLE_RES[0] ? m[2] : m[3];
+      const name = re === ELEMENT_TRIPLE_RES[0] ? m[3] : m[2];
+      if (num >= 1 && num <= 118 && sym && name) out.push({ num, sym, name });
+    }
+  }
+  return out;
+}
+// 事实行检查：chunk 正文的同一行里同时出现序号（独立数字）、符号与中文名。
+function factRowHasTriple(bodyParts, triple) {
+  const numRe = new RegExp(`(^|\\D)${triple.num}(\\D|$)`);
+  const symRe = new RegExp(`(^|[^A-Za-z])${triple.sym}([^A-Za-z]|$)`);
+  for (const part of bodyParts || []) {
+    for (const line of String(part || '').normalize('NFC').split('\n')) {
+      if (line.includes(triple.name) && numRe.test(line) && symRe.test(line)) return true;
+    }
+  }
+  return false;
+}
+// Q7 结构化检查（第五轮 GPT-A 裁决 1）：仅当问题在问“几号元素的中文名”时适用。
+// 返回 { applicable, veto, claimSourceNo }：
+//  - 任一所问序号的答案三元组与本轮 chunk 事实行不符 → veto=true，禁止自动认领
+//    （原文命中与结构化认领都停，只剩显式编号等格式 1–4 的核验）；
+//  - 全部所问项逐项一致、且同一来源覆盖全部所问项 → claimSourceNo；
+//  - 多个来源都覆盖全部所问项 → 歧义，不认领；
+//  - 答案里没写三元组 → 不适用，不 veto 也不认领。
+function checkElementTriples(answer, opts) {
+  const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
+  const qText = [opts.question, opts.topicQuestion].filter(Boolean).join(' ');
+  if (!/号元素/.test(qText) || !/中文名/.test(qText)) return { applicable: false, veto: false, claimSourceNo: null };
+  const asked = [];
+  // 问句常写序号列表（106、107、108号……）：整段列表都要抽全，不能只认紧贴“号”的末项。
+  for (const m of qText.matchAll(/((?:\d{1,3}\s*[、,，]\s*)*\d{1,3})\s*号/g)) {
+    for (const d of m[1].matchAll(/\d+/g)) {
+      const n = Number(d[0]);
+      if (n >= 1 && n <= 118 && !asked.includes(n)) asked.push(n);
+    }
+  }
+  if (!asked.length || !sentSources.length) return { applicable: false, veto: false, claimSourceNo: null };
+  const triples = parseElementTriples(answer);
+  const byNum = new Map();
+  for (const t of triples) if (!byNum.has(t.num)) byNum.set(t.num, t);
+  const answered = asked.filter((n) => byNum.has(n));
+  if (!answered.length) return { applicable: false, veto: false, claimSourceNo: null };
+  for (const n of answered) {
+    const ok = sentSources.some((s) => factRowHasTriple(s.bodyParts, byNum.get(n)));
+    if (!ok) return { applicable: true, veto: true, claimSourceNo: null };
+  }
+  const covering = sentSources
+    .filter((s) => answered.every((n) => factRowHasTriple(s.bodyParts, byNum.get(n))))
+    .map((s) => s.sourceNo);
+  if (covering.length === 1) return { applicable: true, veto: false, claimSourceNo: covering[0] };
+  return { applicable: true, veto: false, claimSourceNo: null };
+}
+
+function verifyCitations(answer, refs, opts = {}) {
   const sent = Array.isArray(refs) ? refs : [];
   const verified = new Map();
   const text = String(answer || '');
@@ -180,6 +307,67 @@ function verifyCitations(answer, refs) {
       if (hits.length && books.size === 1) hits.forEach(({ i }) => add(i));
     }
   }
+  // 格式 5：原文命中（第五轮 GPT-A 裁决 1）——答案中连续 ≥16 码点与某条候选
+  // chunk 正文逐字重合，即认领该 sourceNo。归一化只做 NFC 和去空白；长度按
+  // 码点算；来源头、书名页码、FAQ 问句、系统指令、证明指导不在 bodyParts 里，
+  // 天然不作正文证据；代码围栏、图示协议 JSON 先剔除；不得跨原始 chunk 拼凑；
+  // 一个片段同时命中多个来源身份时不擅自选 top-1，保留为候选。
+  // Q7 错位时先 veto：元素三元组任一项与事实行不符，就停掉原文命中与结构化
+  // 认领（GPT 裁决：错位中文名不能因其他文字重合而自动确认）。
+  const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
+  const elemCheck = checkElementTriples(text, opts);
+  if (!elemCheck.veto && sentSources.length) {
+    const noFence = String(text).replace(/```[\s\S]*?```/g, ' ');
+    const ansNorm = normNoSpace(noFence);
+    const ansCP = codePoints(ansNorm);
+    const masked = buildVerbatimMask(ansCP, [
+      opts.question, opts.topicQuestion, opts.faqQuestion,
+      ...VERBATIM_MASK_TEMPLATES,
+    ]);
+    const partsBySource = sentSources.map((s, si) => ({
+      si,
+      parts: (Array.isArray(s.bodyParts) ? s.bodyParts : []).map((p) => normNoSpace(p)).filter(Boolean),
+    }));
+    let i = 0;
+    while (i + 16 <= ansCP.length) {
+      if (masked[i]) { i++; continue; }
+      // 取 16 码点探针：须全段未屏蔽
+      let probeOk = true;
+      for (let j = i; j < i + 16; j++) if (masked[j]) { probeOk = false; break; }
+      if (!probeOk) { i++; continue; }
+      const probe = ansCP.slice(i, i + 16).join('');
+      const hitSources = new Set();
+      for (const { si, parts } of partsBySource) {
+        if (parts.some((p) => p.includes(probe))) hitSources.add(si);
+      }
+      if (!hitSources.size) { i++; continue; }
+      // 扩展到最长连续未屏蔽重合（仍以单条 bodyPart 为证据单位）
+      let end = i + 16;
+      while (end < ansCP.length && !masked[end]) {
+        const cand = ansCP.slice(i, end + 1).join('');
+        const stillHit = [...hitSources].some((si) =>
+          partsBySource[si].parts.some((p) => p.includes(cand)));
+        if (!stillHit) break;
+        end++;
+      }
+      const runCP = ansCP.slice(i, end);
+      // 歧义重算：按最长 run 重新确定命中来源（扩展后可能只剩一个来源）
+      const runStr = runCP.join('');
+      const runSources = new Set();
+      for (const { si, parts } of partsBySource) {
+        if (parts.some((p) => p.includes(runStr))) runSources.add(si);
+      }
+      if (runSources.size === 1 && verbatimRunQualifies(runCP)) {
+        add([...runSources][0]);
+      }
+      i = end;
+    }
+  }
+  // Q7 结构化兜底：全部所问项逐项一致、同一来源全覆盖时认领该来源。
+  if (!elemCheck.veto && elemCheck.claimSourceNo != null) {
+    const idx = sent.findIndex((r, i) => (r.sourceNo != null ? r.sourceNo : i + 1) === elemCheck.claimSourceNo);
+    if (idx >= 0) add(idx);
+  }
   const verifiedList = [...verified.values()];
   return { verified: verifiedList, status: verifiedList.length > 0 ? 'verified' : 'unverified' };
 }
@@ -200,15 +388,19 @@ function buildFinalQuestion(question, faq, context) {
   // 已确认的上下文一致，不一致就忽略。采用时保留准确术语、数字和符号；本轮
   // 要求的解释或证明另段提供，FAQ 裸结论不能替代证明。撤掉整份回答“一字不许
   // 增删、不许扩写”的限制（原措辞会把错配的 FAQ 也锁死成答案）。
-  // FAQ 有自己的来源编号时（searchKbContext 已登记），块头带上它，引用可核验。
+  // 第五轮 GPT-A 裁决 C5：FAQ 改成资料形态（去掉可续写的“问：/答：”结构，
+  // 保留“适用问题”供相关性判断）；FAQ 有自己的来源编号时（searchKbContext
+  // 已登记），块头带上它，引用可核验。
   const faqNo = faq && faq.sourceNo ? `｜教材来源${faq.sourceNo}` : '';
+  const faqPage = !faq ? '' : (faq.page_end > faq.page_start
+    ? `第${faq.page_start}-${faq.page_end}页` : `第${faq.page_start}页`);
   const faqBlock = faq
-    ? `【候选标准问答${faqNo}】下面这道问答是候选标准答案，只在它与本轮问题及已确认的对话主题一致时才采用：问的对象、具体所问和适用条件都要对得上；对不上就忽略它、按对话主题回答。采用时保留答案里的准确术语、数字和符号；本轮如果还要求解释或证明，在另一段另行给出，单凭这条问答的裸结论不能代替证明或解释：\n问：${faq.question}\n答：${faq.answer}\n（参考：《${faq.book}》第${faq.page_start}页）\n\n---\n`
+    ? `【候选教材资料${faqNo}】\n适用问题：${faq.question}\n材料正文：${faq.answer}\n出处：《${faq.book}》${faqPage}\n采用条件：仅在适用问题与本轮问题及已确认的对话主题一致时采用；本轮要求解释或证明时另段给出，单凭材料正文不能代替证明或解释。\n\n---\n`
     : '';
   return (
     faqBlock +
-    `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n` +
-    `用户问题：${q}`
+    `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；采用教材内容时，在相应句末写【教材来源N】。用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n` +
+    `用户问题：${q}\n请直接作答，不回显上述问答模板。`
   );
 }
 
@@ -234,23 +426,29 @@ const Q12_HEXAGON_RE = /正六边形/;
 function isQ12Hexagon(text) {
   return Q12_HEXAGON_RE.test(text) && /OA/.test(text) && /CB/.test(text);
 }
-function buildProofGuidance(question, topicQuestion) {
+function buildProofGuidance(question, topicQuestion, sources = []) {
   const text = [(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean).join(' ');
   if (!PROOF_TRIGGER_RE.test(text)) return '';
+  // 第五轮 GPT-A 裁决 2：不用“统一在结论句末加引用”（Q12 的坐标证明来自
+  // 项目注入的指导，不一定是候选教材直接给出的结论，机械贴编号会错归属）。
+  // 只在实际发送了来源时加条件式落点；三个返回分支统一处理。
+  const citeNote = (sources && sources.length)
+    ? '\n若实际采用了本轮教材中的定义、定理或结论，请在相应依据句末写【教材来源N】，N 必须照抄本轮给定的来源编号；没有采用的来源不要标注。独立完成的推导不要冒充教材原文；没有可用来源编号时不写来源标记。'
+    : '';
   const steps = '证明步骤要求：先核对题目的标号与已知条件；再由已知建立坐标或几何关系；然后写出中间运算或完整几何推导；最后验证后下结论。结论不成立时指出问题，不得强行证明。不要只写“由对称性可知同向等长”就结束——若用对称性，必须写明是哪个对称变换、它把哪条有向线段对应到哪条，并据此比较方向与长度。';
-  if (!PROOF_VECTOR_RE.test(text)) return `【证明题要求】\n${steps}`;
+  if (!PROOF_VECTOR_RE.test(text)) return `【证明题要求】\n${steps}${citeNote}`;
   // Q12 本题：直接给本题标号的坐标证明（GPT 第三轮优先修法；B、C 纵坐标取正，
   // 与验收标准 A=(r,0)、B=(r/2,√3r/2)、C=(−r/2,√3r/2) 一致；课本例 2 已明言
   // OA→＝CB→），不再展示 PQRSTU 范式。
   if (isQ12Hexagon(text)) {
     const q12Proof = '【本题坐标证明（直接用本题的标号）】以中心 O 为原点、OA 方向为 x 轴正向，B、C 在上半平面。边长（半径）为 r＞0，相邻顶点与中心的夹角为 60°，得 O＝(0，0)，A＝(r，0)，B＝(r/2，√3·r/2)，C＝(−r/2，√3·r/2)。分别相减：OA→＝A−O＝(r，0)−(0，0)＝(r，0)；CB→＝B−C＝(r/2−(−r/2)，√3·r/2−√3·r/2)＝(r，0)。两向量坐标相同，故 OA→＝CB→。';
     const selfCheck = '完成坐标减法后，逐分量比较 OA→＝A−O 与 CB→＝B−C。若结果不一致，只复核一次顶点坐标、向量起终点顺序和减法符号；不得改动正确坐标或算术去迁就预期结论。复核后仍不一致，就如实报告结果及无法证明，不得硬下结论。';
-    return `【证明题要求】\n${steps}\n${q12Proof}\n${selfCheck}`;
+    return `【证明题要求】\n${steps}\n${q12Proof}\n${selfCheck}${citeNote}`;
   }
   const example = '【向量证明范式（供参考，不是本题答案）】正六边形 PQRSTU，中心为 M，边长（半径）为 r＞0。以 MP 方向为 x 轴正向，Q 在上半平面。相邻顶点与中心的夹角为 60°，得 P＝(r，0)，Q＝(r/2，√3·r/2)，R＝(−r/2，√3·r/2)。分别相减：RQ→＝Q−R＝(r/2−(−r/2)，√3·r/2−√3·r/2)＝(r，0)；MP→＝P−M＝(r，0)−(0，0)＝(r，0)。两向量坐标相同，故 RQ→＝MP→。';
   const mappingNote = '以下范式只示范坐标证明的组织方式，不是本题的标号或结论。须使用本题自己的标号，写出本题的坐标与运算，并最终明确写出本题要证的结论。不得用范式中的 RQ→＝MP→ 代替本题结论，也不得只复述对称性。';
   const selfCheck = '完成坐标减法后，逐分量比较要证相等的两个向量。若结果不一致，只复核一次顶点坐标、向量起终点顺序和减法符号；不得改动正确坐标或算术去迁就预期结论。复核后仍不一致，就如实报告结果及无法证明，不得硬下结论。';
-  return `【证明题要求】\n${steps}\n${example}\n${mappingNote}\n${selfCheck}`;
+  return `【证明题要求】\n${steps}\n${example}\n${mappingNote}\n${selfCheck}${citeNote}`;
 }
 
 
@@ -531,6 +729,10 @@ router.post('/ask', ah(async (req, res) => {
   // 知识库是空的 / 没配 ZHIPU_API_KEY / 检索失败 → 静默降级为普通问答，不炸。
   let kbRefs = [];
   let kbUsed = false;
+  // 第五轮：本轮 FAQ 与核验材料，供核验（verifyCitations）、回显清理
+  // （stripTrailingPromptEcho）与整段照抄护栏共用；检索失败/无材料时留空。
+  let kbFaq = null;
+  let kbSentSources = [];
   // 澄清流程（2026-12-10 GPT 方案 1 裁决）：关卡回“待澄清”时，主流程承担澄清——
   // 在发给模型的问题里加一句追问指示（覆盖所有线路及备用模型，走同一份 finalQuestion）；
   // 存档的用户问题仍是原问题，不带这句。
@@ -581,6 +783,8 @@ router.post('/ask', ah(async (req, res) => {
         if (faq || context) {
           kbUsed = true;
           kbRefs = refs;
+          kbFaq = faq || null;
+          kbSentSources = Array.isArray(kbResult.sentSources) ? kbResult.sentSources : [];
           finalQuestion = buildFinalQuestion(modelQuestion, faq, context);
         } else if (kbResult.resolvedTopic) {
           // 上下文检索失败：清空本次检索材料，保留已确认主题交给正常回答流程，
@@ -596,8 +800,24 @@ router.post('/ask', ah(async (req, res) => {
   // 证明指导（2026-12-10 第二轮修复，GPT 终审裁决）：RAG 构造结束、流式与非流式
   // 分支之前统一追加一次——KB 关闭、检索失败、主模型及备用线路都能收到同一份
   // 要求。只放进 buildFinalQuestion 不够（该函数只在存在 FAQ/context 时调用）。
-  const proofGuidance = buildProofGuidance(question.trim(), followUp.topicQuestion);
+  const proofGuidance = buildProofGuidance(question.trim(), followUp.topicQuestion, kbRefs);
   if (proofGuidance) finalQuestion += '\n\n' + proofGuidance;
+
+  // 第五轮：引用核验与回显清理的上下文（两路共用）。核验必须在清理完成后进行
+  // （清理在 providers.validateFinalAnswer 里、核验前完成），确保只出现在被删
+  // echo 中的来源不会留下卡片；最终引用只对最终返回和存档的答案核验。
+  const citationOpts = {
+    question: question.trim(),
+    topicQuestion: followUp.topicQuestion || '',
+    faqQuestion: kbFaq ? kbFaq.question : '',
+    sentSources: kbSentSources,
+  };
+  const echoContext = {
+    question: question.trim(),
+    topicQuestion: followUp.topicQuestion || '',
+    faqQuestion: kbFaq ? kbFaq.question : '',
+    faqAnswer: kbFaq ? kbFaq.answer : '',
+  };
 
   // 流式分支：RAG 已完，推词并存档
   if (isStream) {
@@ -619,6 +839,8 @@ router.post('/ask', ah(async (req, res) => {
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
         fallbackToWorkers: usedBuiltin,
         kbUsed,
+        echoContext,
+        sentSources: kbSentSources,
         onToken: (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -627,8 +849,10 @@ router.post('/ask', ah(async (req, res) => {
       });
       // 引用核验（2026-12-10 GPT 方案 2 裁决）：后端按实际发给模型的来源白名单核验，
       // 返回并存档核验结果；kbRefs 只放核验通过的，全部候选放 kbCandidates。
-      const citation = kbRefs.length ? verifyCitations(answer, kbRefs) : { verified: [], status: 'none' };
-      const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status);
+      // done.answer 是 askStream 清理后的最终答案（清理在 validateFinalAnswer 里、
+      // 核验前完成），与存档文本一致。
+      const citation = kbRefs.length ? verifyCitations(answer, kbRefs, citationOpts) : { verified: [], status: 'none' };
+      const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status, kbRefs);
       if (!cid) {
         sendEvent('error', { message: '对话不存在' });
         return res.end();
@@ -660,13 +884,15 @@ router.post('/ask', ah(async (req, res) => {
     searchKeySource: effSearchKeySource,
     fallbackToWorkers: usedBuiltin,
     kbUsed,
+    echoContext,
+    sentSources: kbSentSources,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });
 
   // 问答自动存档（与流式分支同一份逻辑）：引用先核验再存档
-  const citation = kbRefs.length ? verifyCitations(answer, kbRefs) : { verified: [], status: 'none' };
-  const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status);
+  const citation = kbRefs.length ? verifyCitations(answer, kbRefs, citationOpts) : { verified: [], status: 'none' };
+  const cid = await saveTurn(profileId, conversationId, question, answer, citation.verified, citation.status, kbRefs);
   if (!cid) return res.status(404).json({ error: '对话不存在' });
 
   // 额度超限（路由定的）优先于 providers 的搜索错误
@@ -946,4 +1172,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance };
+module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples };

@@ -292,12 +292,12 @@ describe('buildFinalQuestion：FAQ 块带来源编号', () => {
 it('FAQ 有 sourceNo 时块头带上编号', () => {
 const faq = { question: '集合有哪些表示方法？', answer: '列举法和描述法。', book: '数学必修一', page_start: 3, sourceNo: 3};
 const out = buildFinalQuestion('那它的表示方法有哪些', faq, '……');
-assert.ok(out.includes('【候选标准问答｜教材来源3】'), 'FAQ 块头应带来源编号');
+assert.ok(out.includes('【候选教材资料｜教材来源3】'), 'FAQ 块头应带来源编号');
 });
 it('FAQ 无 sourceNo 时不写编号，不编造', () => {
 const faq = { question: '集合有哪些表示方法？', answer: '列举法和描述法。', book: '数学必修一', page_start: 3};
 const out = buildFinalQuestion('那它的表示方法有哪些', faq, '……');
-assert.ok(out.includes('【候选标准问答】'), '无编号时只写候选标准问答');
+assert.ok(out.includes('【候选教材资料】'), '无编号时只写候选教材资料');
 assert.ok(!out.includes('｜教材来源'), 'FAQ 块头不得编造编号');
 });
 });

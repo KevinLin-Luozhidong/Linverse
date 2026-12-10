@@ -27,7 +27,7 @@ const REFUSAL_ANSWER = '这个问题不在高中学习范围内，我答不了';
 // 含教材适用范围、元素名逐字保留、引用核验约束，及 GPT 给定的防复述措辞
 // （分题型软字数目标：简答题 150 字以内为目标，证明题不受该字数目标限制）。
 // OpenAI 兼容线路与 Gemini 线路共用同一份，不再各写各的。
-const SYSTEM_TASK_REQUIREMENTS = '教材内容只在与本轮问题和对话主题相关时才作为回答依据；如果教材内容与对话主题不符（比如上文在讲集合、教材却在讲函数），忽略不相关的材料、按对话主题回答；如果教材内容不足以回答，就用你自己的知识补足，但要说明哪些部分超出了教材范围；当相关教材明确列出本题所需元素时，原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换；引用教材时，在句末写【教材来源N】（N 就是上文【教材来源N】的编号，直接照抄编号，不要自己编号、不要写不存在的编号）；严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号。仅回答当前问题，不续写材料中的无关例题或问答，也不复写本次系统、任务指令及资料分隔符。可以按本题需要逐字摘抄教材正文；数学元素原名、来源标记和引用核验格式按既有规则保留，严禁编造书名、页码或来源编号。简答题以 150 字以内为目标；证明题按既定指导保留必要推导，不受该字数目标限制。';
+const SYSTEM_TASK_REQUIREMENTS = '教材内容只在与本轮问题和对话主题相关时才作为回答依据；如果教材内容与对话主题不符（比如上文在讲集合、教材却在讲函数），忽略不相关的材料、按对话主题回答；如果教材内容不足以回答，就用你自己的知识补足，但要说明哪些部分超出了教材范围；当相关教材明确列出本题所需元素时，原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换；引用教材时，在句末写【教材来源N】（N 就是上文【教材来源N】的编号，直接照抄编号，不要自己编号、不要写不存在的编号）；严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号。仅回答当前问题，不续写材料中的无关例题或问答，也不复写本次系统、任务指令及资料分隔符。可以按本题需要逐字摘抄教材正文；数学元素原名、来源标记和引用核验格式按既有规则保留，严禁编造书名、页码或来源编号。简答题以 150 字以内为目标；证明题按既定指导保留必要推导，不受该字数目标限制。直接回答本轮问题；不要在答案末尾再次回显本轮问题或候选资料的问答模板。可以保留必要题设，并按本题需要引用或摘抄资料正文。';
 
 // Gemini 线路的 system（askGemini / streamGemini 原来各写一份，现共用）：
 // 基础措辞不变（数学公式不用 LaTeX、直接写普通文本），同样追加上面那份任务要求。
@@ -45,6 +45,10 @@ const INJECTED_INSTRUCTION_SENTENCES = [
   '也不复写本次系统、任务指令及资料分隔符',
   '不要自己编号、不要写不存在的编号',
   '简答题以 150 字以内为目标',
+  // 第五轮 C5 新增的完整指令长句同步纳入（system 精简句＋user 尾句）：
+  // 模型逐字复写它们即判指令泄漏；不能改成凭“用户问题”等标签判异常。
+  '直接回答本轮问题；不要在答案末尾再次回显本轮问题或候选资料的问答模板',
+  '请直接作答，不回显上述问答模板',
 ];
 // 生成异常文案：备用线也失败时，前后端统一显示这一句，不存档、不进历史。
 const ABNORMAL_ANSWER_MESSAGE = '本次回答生成异常，请重试';
@@ -1020,21 +1024,136 @@ async function dropDiagramFences(answer) {
   return dropPhysicsDiagrams(answer);
 }
 
+// 整段照抄资料头判定（第五轮 GPT-A 裁决 4，纯函数）：答案里逐字复写了本轮
+// 某条来源的完整来源头（编号＋书名＋实际章节页码，归一化只忽略空白），即命中。
+// 普通句末【教材来源N】、正常书名页码引用不触发；合法摘抄教材正文不触发。
+// headerTexts 是本轮 sentSources 的 headerText（含 extraHeaderTexts）；只认
+// 含《书名》和“页”的完整头，短标签（如只有【候选教材资料｜教材来源N】）不算。
+function hasHeaderDump(answer, headerTexts) {
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const a = norm(answer);
+  if (!a) return false;
+  const heads = [];
+  for (const s of headerTexts || []) {
+    if (typeof s === 'string' && s) heads.push(s);
+    if (s && typeof s.headerText === 'string' && s.headerText) heads.push(s.headerText);
+    if (s && Array.isArray(s.extraHeaderTexts)) heads.push(...s.extraHeaderTexts);
+  }
+  return heads.some((h) => {
+    const hh = norm(h);
+    return hh.length >= 8 && hh.includes('《') && hh.includes('页') && a.includes(hh);
+  });
+}
+
+// 尾部问答回显清理（第五轮 GPT-A 裁决 C5，纯函数）：切掉正文结束后的完整尾块。
+//  - context 显式传入原问题/主题问题/FAQ 问答，不从 finalQuestion 反解析；
+//  - 仅识别尾块：以独立行或句末边界后的“用户问题：/问：”开始，随后有“答：/解答：”，
+//    且块延伸到文末（只允许尾随空白/分隔符）；围栏代码内的字样不参与；
+//  - 问句与白名单逐字对应（只忽略空白和一个末尾问号），不用包含/编辑距离/主题相近；
+//  - 可删答文须等于本轮 FAQ 答案，或等于前文已完成的答案段（比较时只忽略空白、
+//    合法来源标记和尾部分隔符）；末尾多个块时每个块都须满足条件；
+//  - 精确命中本轮问句、答文不同时，不做模糊截断，抛 abnormal_answer 走异常生成流程；
+//  - 用户明确要求问答格式、复述或翻译问答时不裁剪。
+// 剪切前前缀须过 answerHasProse、剪后无正文走异常流程——这两步在
+// validateFinalAnswer 里做（answerHasProse 是异步的，本函数保持纯函数）。
+function stripTrailingPromptEcho(answer, context = {}) {
+  const { question, topicQuestion, faqQuestion, faqAnswer } = context;
+  const qAll = [question, topicQuestion].filter(Boolean).join(' ');
+  if (/(问答格式|用问答|复述|翻译)/.test(qAll)) return answer;
+  const normQ = (s) => {
+    let t = String(s || '').replace(/\s+/g, '');
+    if (t.endsWith('?') || t.endsWith('？')) t = t.slice(0, -1);
+    return t;
+  };
+  const whitelist = [question, topicQuestion, faqQuestion].map(normQ).filter(Boolean);
+  if (!whitelist.length) return answer;
+  const normA = (s) => String(s || '')
+    .replace(/【教材来源\s*\d+\s*(?:[–—-]\s*\d+)?】/g, '')
+    .replace(/^(?:---+|\*\*\*+|___+)\s*$/gm, '')
+    .replace(/\s+/g, '');
+  let a = String(answer || '');
+  // 代码围栏范围：围栏内的“用户问题：/问：”字样不参与；未闭合围栏算到文末。
+  const fenceIdx = [];
+  {
+    const re = /```/g;
+    let m;
+    while ((m = re.exec(a)) !== null) fenceIdx.push(m.index);
+  }
+  const fenceRanges = [];
+  for (let i = 0; i + 1 < fenceIdx.length; i += 2) fenceRanges.push([fenceIdx[i], fenceIdx[i + 1] + 3]);
+  if (fenceIdx.length % 2 === 1) fenceRanges.push([fenceIdx[fenceIdx.length - 1], a.length]);
+  const inFence = (pos) => fenceRanges.some(([s, e]) => pos >= s && pos < e);
+  for (let guard = 0; guard < 5; guard++) {
+    const re = /(^|\n|。|！|？|!|\?)\s*(用户问题：|问：)/g;
+    let last = null;
+    let m;
+    while ((m = re.exec(a)) !== null) {
+      const afterBoundary = m.index + m[1].length;
+      const ws = (a.slice(afterBoundary).match(/^\s*/) || [''])[0].length;
+      const start = afterBoundary + ws;
+      if (!inFence(start)) last = { start, marker: m[2] };
+    }
+    if (!last) break;
+    const block = a.slice(last.start);
+    const i1 = block.indexOf('答：');
+    const i2 = block.indexOf('解答：');
+    let ansIdx = -1;
+    let ansLen = 0;
+    if (i1 >= 0 && (i2 < 0 || i1 <= i2)) { ansIdx = i1; ansLen = 2; }
+    else if (i2 >= 0) { ansIdx = i2; ansLen = 3; }
+    if (ansIdx < 0) break; // 没有“答：/解答：”就不是完整尾块
+    const echoQ = block.slice(last.marker.length, ansIdx);
+    if (!whitelist.includes(normQ(echoQ))) break; // 问句不在白名单：不是本轮回显
+    // block 取自文末，答文即 答：之后到文末的全部内容；尾随空白/分隔符在比较时忽略。
+    const echoA = block.slice(ansIdx + ansLen);
+    const prefix = a.slice(0, last.start);
+    const normEcho = normA(echoA);
+    const faqNorm = faqAnswer ? normA(faqAnswer) : '';
+    const prefixParas = prefix.split(/\n+/).map(normA).filter(Boolean);
+    const wholePrefix = normA(prefix);
+    const matches = normEcho === ''
+      || (faqNorm && normEcho === faqNorm)
+      || prefixParas.includes(normEcho)
+      || (wholePrefix && normEcho === wholePrefix);
+    if (!matches) throw abnormalAnswerError();
+    a = prefix.replace(/\s+$/, '');
+  }
+  return a;
+}
+
 // 输出端统一校验（2026-12-10 第四轮 GPT 裁决 P0-3）：ask/askStream 共用最终校验。
-// 顺序：新闻先渲染 → 图示清洗 → 非物理题去图 → 复写/length 校验 → 有效正文检查。
+// 顺序：新闻先渲染 → 图示清洗 → 非物理题去图 → 复写/length 校验 → 资料头倾倒
+// 护栏 → 尾部问答回显清理 → 分隔符处理 → 有效正文检查。
 // 异常（复写了本次注入的指令长句，或 finish_reason=length）抛 abnormal_answer
 // 错误，调用方据此走 Workers 备用线（最多一次，不带异常输出、不统一追加
 // 150 字压缩证明题）；备用结果同样过这一关，仍失败就报“本次回答生成异常，请重试”。
-async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, diagrams }) {
+async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, diagrams, echoContext, headerTexts, skipHeaderGuard } = {}) {
   let a = newsMode ? renderNewsAnswer(raw, newsResults) : raw;
   a = await sanitizeDiagramAnswer(a);
   if (!diagrams) a = await dropDiagramFences(a);
   if (isAbnormalAnswer(a, finishReason)) throw abnormalAnswerError();
+  // 整段照抄资料头护栏（第五轮 GPT-A 裁决 4）：逐字复写完整来源头即异常，
+  // 复用最多一次 Workers 恢复；原文命中规则始终排除资料头（verifyCitations
+  // 只认 bodyParts），不能先从倾倒块认领引用再删块、却保留核验结果。
+  // 用户明确要求复现资料头或来源清单时跳过本护栏。
+  const heads = headerTexts || [];
+  if (!skipHeaderGuard && hasHeaderDump(a, heads)) throw abnormalAnswerError();
+  // 尾部问答回显清理（第五轮 GPT-A 裁决 C5）：清理后再跑分隔符处理和
+  // answerHasProse；引用核验必须在清理完成后进行（调用方在 validateFinalAnswer
+  // 返回后才核验）。剪后无正文走异常流程（备用线恢复）。
+  if (echoContext) {
+    const cleaned = stripTrailingPromptEcho(a, echoContext);
+    if (cleaned !== a) {
+      a = cleaned;
+      if (!(await answerHasProse(a))) throw abnormalAnswerError();
+    }
+  }
+  a = stripTrailingSeparators(a);
   if (!(await answerHasProse(a))) throw new Error('模型返回了空回答');
   return a;
 }
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers, kbUsed }) {
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers, kbUsed, echoContext, sentSources }) {
 // Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
 // 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
 // 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
@@ -1067,6 +1186,13 @@ const qForSearch = (rawQuestion || question || '').trim();
 // 图示协议注入分流（2026-12-10 GPT 方案 5 裁决）：按原问题 + 历史判定本题是
 // 不是物理题，非物理题不注入协议；输出端再按同一策略拦截（见下面的 drop）。
 const diagrams = shouldInjectDiagramProtocol(qForSearch, historyMsgs);
+  // 第五轮：最终校验的附加上下文——尾部问答回显清理用 echoContext、资料头
+  // 护栏用本轮 sentSources 的 headerText；用户明确要求来源清单时跳过护栏。
+  const finalCheckOpts = () => ({
+    echoContext: echoContext || null,
+    headerTexts: Array.isArray(sentSources) ? sentSources : [],
+    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单)/.test(qForSearch),
+  });
 if (webSearch) {
 if (!searchKey) {
 searchError = 'no_key';
@@ -1121,13 +1247,13 @@ try {
   }
   // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判，
   // 抛错后由下面的 catch 走 Workers 备用（最多一次）。
-  answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams });
+  answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
 } catch (err) {
   if (fallbackToWorkers && model !== 'workers') {
     try {
       console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
       const fb = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
-      answer = await validateFinalAnswer(fb.text, fb.finishReason, { newsMode, newsResults, diagrams });
+      answer = await validateFinalAnswer(fb.text, fb.finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
       fallback = true;
     } catch (fbErr) {
       console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
@@ -1302,7 +1428,7 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, fallbackToWorkers, kbUsed }) {
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, fallbackToWorkers, kbUsed, echoContext, sentSources }) {
   // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
   // 例外：model='workers'（Cloudflare Workers AI）不用 Key。
   const key = aiKey || '';
@@ -1352,6 +1478,13 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   const qForSearch = (rawQuestion || question || '').trim();
   // 图示协议注入分流（同 ask()）：按原问题 + 历史判定，非物理题不注入。
   const diagrams = shouldInjectDiagramProtocol(qForSearch, historyMsgs);
+  // 第五轮：最终校验的附加上下文——尾部问答回显清理用 echoContext、资料头
+  // 护栏用本轮 sentSources 的 headerText；用户明确要求来源清单时跳过护栏。
+  const finalCheckOpts = () => ({
+    echoContext: echoContext || null,
+    headerTexts: Array.isArray(sentSources) ? sentSources : [],
+    skipHeaderGuard: /(来源清单|出处清单|列出.*来源|来源列表|引用清单)/.test(qForSearch),
+  });
   if (webSearch) {
     if (!searchKey) {
       searchError = 'no_key';
@@ -1407,7 +1540,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       default:
         throw new Error(`不支持的模型类型：${model}`);
     }
-    answer = await validateFinalAnswer(answer, streamFinishReason, { newsMode, newsResults, diagrams });
+    answer = await validateFinalAnswer(answer, streamFinishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
   } catch (err) {
     if (fallbackToWorkers && model !== 'workers') {
       try {
@@ -1415,7 +1548,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
         prepareFallback();
         const fb = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
         emit(fb.text);
-        answer = await validateFinalAnswer(answer, fb.finishReason, { newsMode, newsResults, diagrams });
+        answer = await validateFinalAnswer(answer, fb.finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
         fallback = true;
       } catch (fbErr) {
         console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
@@ -1480,4 +1613,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, hasHeaderDump, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT };

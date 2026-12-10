@@ -88,7 +88,7 @@ const putAsProfile = <T>(id: string, p: string, body: unknown) =>
 
 // ---- 类型定义（与契约字段一一对应） ----
 export interface ConversationMeta { id: string; title: string; createdAt: string; favorite?: boolean }
-export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; fallback?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[]; citationStatus?: string } }
+export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; fallback?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string } }
 export interface Conversation extends ConversationMeta { messages: ChatMsg[] }
 
 export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; fallback?: boolean; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: 'verified' | 'unverified' | 'none'; gate?: string }

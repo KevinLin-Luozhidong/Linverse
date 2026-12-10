@@ -6,10 +6,15 @@ import { kbBooks, kbDeleteBook, kbBookChunks, type KbBook, type KbChunk } from '
 // 书名 → 文件名映射：新书入库后把 PDF 放进 frontend/public/kb-pdfs/ 并在这里加一行。
 // off 是"书页码 → PDF 页码"的偏移（数学 book=pdf-7、生物 book=pdf-9，前言记 0）：
 // 引用行点开 PDF 要跳对页，书第 p 页 = PDF 第 p+off 页；前言（p<=0）跳 PDF 第 1 页。
-export const KB_PDF: Record<string, { file: string; size: string; off: number }> = {
-  '人教A版高中数学必修第一册': { file: 'math-b1.pdf', size: '24.9MB', off: 7 },
-  '人教版高中生物学必修1 分子与细胞': { file: 'bio-b1.pdf', size: '18.9MB', off: 9 },
-  '人教版高中生物学必修2 遗传与进化': { file: 'bio-b2.pdf', size: '27.5MB', off: 9 },
+// lastBookPage 是该书最后有印刷页码的书页（实测核对：math-b1 物理第 266 页仍标
+// 印刷页 259，第 267 页为后记，268–269 空白、270 封底；bio-b1 物理第 140 页标 131、
+// 141 封底；bio-b2 物理第 135 页标 126、136–137 空白、138 封底）：
+// 尾页的后记/空白页/封底没有书页码，查看器据此不机械减偏移（第五轮 GPT C4）。
+// 新书入库时先用 pdftotext 核对尾页再填 lastBookPage。
+export const KB_PDF: Record<string, { file: string; size: string; off: number; lastBookPage?: number }> = {
+  '人教A版高中数学必修第一册': { file: 'math-b1.pdf', size: '24.9MB', off: 7, lastBookPage: 259 },
+  '人教版高中生物学必修1 分子与细胞': { file: 'bio-b1.pdf', size: '18.9MB', off: 9, lastBookPage: 131 },
+  '人教版高中生物学必修2 遗传与进化': { file: 'bio-b2.pdf', size: '27.5MB', off: 9, lastBookPage: 126 },
 }
 
 // 知识库管理页：查课本的数据来源一览

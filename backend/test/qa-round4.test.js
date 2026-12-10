@@ -75,7 +75,7 @@ describe('P0-1 buildFinalQuestion：user 消息不再带“要求：”尾段', 
     assert.ok(!out.includes('严禁用"第X页"'), '指令长句不得再出现在 user 消息里');
     assert.ok(!out.includes('只在与本轮问题和对话主题相关时才作为回答依据'), '适用范围约束已迁入 system');
     assert.ok(out.includes('用户问题：' + Q18), '应保留原始用户问题');
-    assert.ok(out.includes('【候选标准问答｜教材来源3】'), 'FAQ 块与来源编号保留');
+    assert.ok(out.includes('【候选教材资料｜教材来源3】'), 'FAQ 块与来源编号保留');
     assert.ok(out.includes('【教材来源1】'), '教材上下文保留');
     assert.ok(out.includes('引用编号仅放在相关句末'), '引用约束的资料头保留');
   });

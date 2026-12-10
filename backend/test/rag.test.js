@@ -84,13 +84,16 @@ describe('buildFinalQuestion：教材采用改为有条件', () => {
     assert.ok(sys.includes('仅回答当前问题，不续写材料中的无关例题或问答'), 'system 应有防复述约束');
     assert.ok(sys.includes('简答题以 150 字以内为目标；证明题按既定指导保留必要推导，不受该字数目标限制'), 'system 应有分题型软字数目标');
   });
-  it('命中 FAQ 时：改称候选标准问答，只在与本轮问题及已确认上下文一致时采用', () => {
+  it('命中 FAQ 时：改成候选教材资料形态，只在与本轮问题及已确认上下文一致时采用', () => {
     const faq = { question: '集合的表示方法有哪些？', answer: '列举法和描述法。', book: '人教A版高中数学必修第一册', page_start: 3 };
     const out = buildFinalQuestion(R2_Q, faq, ctx);
-    assert.ok(out.includes('【候选标准问答】'), 'FAQ 应改称候选标准问答');
-    assert.ok(out.includes('只在它与本轮问题及已确认的对话主题一致时才采用'), 'FAQ 应改为有条件采用');
-    assert.ok(out.includes('对不上就忽略它'), '主题不一致时应忽略 FAQ');
-    assert.ok(out.includes('单凭这条问答的裸结论不能代替证明或解释'), 'FAQ 裸结论不能替代证明');
+    assert.ok(out.includes('【候选教材资料】'), 'FAQ 应改成候选教材资料形态');
+    assert.ok(!out.includes('问：集合的表示方法有哪些？'), 'FAQ 块不得再有可续写的“问：”行');
+    assert.ok(!out.includes('答：列举法和描述法。'), 'FAQ 块不得再有可续写的“答：”行');
+    assert.ok(out.includes('适用问题：集合的表示方法有哪些？'), '应保留适用问题供相关性判断');
+    assert.ok(out.includes('材料正文：列举法和描述法。'), '应保留材料正文');
+    assert.ok(out.includes('仅在适用问题与本轮问题及已确认的对话主题一致时采用'), 'FAQ 应改为有条件采用');
+    assert.ok(out.includes('单凭材料正文不能代替证明或解释'), 'FAQ 裸结论不能替代证明');
     assert.ok(!out.includes('与用户问题高度相关'), '不得再保证“高度相关”');
     assert.ok(!out.includes('一字不许改写'), '应撤掉“一字不许增删、不许扩写”的限制');
     assert.ok(!out.includes('答案已经人工校准过，请优先采用'), '不应再有无条件优先 FAQ 的旧写法');

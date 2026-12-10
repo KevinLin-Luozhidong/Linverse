@@ -19,6 +19,7 @@ let lastAskQuestion = '';
 stubModule(require.resolve('../src/db/dao.js'), {
 getSettings: async () => ({}),
 getConversation: async () => ({ id: 1}),
+updateConversationTitle: async () => ({ id: 1 }),
 createConversation: async () => ({ id: 99}),
 addMessage: async () => ({}),
 });
