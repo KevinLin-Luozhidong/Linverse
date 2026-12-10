@@ -47,12 +47,20 @@ function rrfFuse(vecRows, kwRows, k = 60) {
   const map = new Map();
   const add = (rows) => rows.forEach((r, i) => {
     const key = rrfKeyOf(r);
-    const e = map.get(key) || { row: r, score: 0 };
+    const e = map.get(key) || { row: r, score: 0, texts: [] };
     e.score += 1 / (k + i + 1);
+    // 代表文本必须承载全部命中内容的正文（2026-12-10 第四轮 GPT 裁决 P0-2）：
+    // 同页合并只留一行时，把各行正文都拼进代表文本，分数不再挂到只含其中
+    // 一行正文的条目上——否则 2626 的列举法定义正文会被 2627 挤掉、2646 的
+    // 关键词命中会被记到只含 2644 正文的条目上。相同正文去重，顺序按命中先后。
+    const t = String(r.text || '');
+    if (t && !e.texts.includes(t)) e.texts.push(t);
     map.set(key, e);
   });
   add(vecRows); add(kwRows);
-  return [...map.values()].sort((a, b) => b.score - a.score).map((e) => e.row);
+  return [...map.values()].sort((a, b) => b.score - a.score).map((e) => (
+    e.texts.length > 1 ? { ...e.row, text: e.texts.join('\n') } : e.row
+  ));
 }
 
 // 通用 2-gram：问题里常见、课本里到处都有的词，单靠它们匹配到的块不可信。

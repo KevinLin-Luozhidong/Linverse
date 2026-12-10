@@ -215,6 +215,10 @@ export async function ask(p: AskParams): Promise<AskResult> {
 export const searchAvailability = () =>
   get<{ builtinAvailable: boolean; builtinProvider: string; searchSupported: boolean }>('/search/availability')
 
+// 生成异常文案（与后端 providers.js 的 ABNORMAL_ANSWER_MESSAGE 同款）：
+// 主线路与备用线都异常时，后端报这一句；前端收到后就地显示、不重问、不存档。
+export const ABNORMAL_ANSWER_MESSAGE = '本次回答生成异常，请重试'
+
 // ---- AI 问答（流式） ----
 // 流式：POST /api/ask 带 stream:true，后端按 SSE 推词；
 // onToken 每来一个词调一次，onStatus 收状态事件（正在查课本/正在回答）；

@@ -68,9 +68,21 @@ describe('buildFinalQuestion：教材采用改为有条件', () => {
   it('不再无条件“优先根据以上教材内容回答”', () => {
     const out = buildFinalQuestion(R2_Q, null, ctx);
     assert.ok(!out.includes('优先根据以上教材内容回答'), '不应再有无条件优先教材的指令');
-    assert.ok(out.includes('只在与本轮问题和对话主题相关时才作为回答依据'), '应改为有条件采用');
-    assert.ok(out.includes('忽略不相关的材料'), '应要求忽略不相关材料');
     assert.ok(out.includes('用户问题：' + R2_Q), '应保留原始用户问题');
+  });
+  it('第四轮：user 消息不再带“要求：”尾段，约束已原样迁入 system', () => {
+    const out = buildFinalQuestion(R2_Q, null, ctx);
+    assert.ok(!out.includes('要求：'), 'user 消息不得再带“要求：”尾段（Q18 复写模板）');
+    assert.ok(!out.includes('严禁用"第X页"'), '指令长句不得再出现在 user 消息里');
+    assert.ok(!out.includes('只在与本轮问题和对话主题相关时才作为回答依据'), '适用范围约束已迁入 system，不在 user 消息里重复');
+    assert.ok(!out.includes('原子序数、符号、中文名必须逐项对应并逐字保留'), '元素名约束已迁入 system，不在 user 消息里重复');
+    const sys = openAICompatibleBody({ modelName: 'glm-4v-flash', question: R2_Q, history: [] }).messages[0].content;
+    assert.ok(sys.includes('只在与本轮问题和对话主题相关时才作为回答依据'), 'system 应保留教材有条件采用');
+    assert.ok(sys.includes('忽略不相关的材料'), 'system 应要求忽略不相关材料');
+    assert.ok(sys.includes('原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换'), 'system 应保留元素逐字保留要求');
+    assert.ok(sys.includes('严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号'), 'system 应保留引用核验约束');
+    assert.ok(sys.includes('仅回答当前问题，不续写材料中的无关例题或问答'), 'system 应有防复述约束');
+    assert.ok(sys.includes('简答题以 150 字以内为目标；证明题按既定指导保留必要推导，不受该字数目标限制'), 'system 应有分题型软字数目标');
   });
   it('命中 FAQ 时：改称候选标准问答，只在与本轮问题及已确认上下文一致时采用', () => {
     const faq = { question: '集合的表示方法有哪些？', answer: '列举法和描述法。', book: '人教A版高中数学必修第一册', page_start: 3 };
@@ -83,9 +95,11 @@ describe('buildFinalQuestion：教材采用改为有条件', () => {
     assert.ok(!out.includes('一字不许改写'), '应撤掉“一字不许增删、不许扩写”的限制');
     assert.ok(!out.includes('答案已经人工校准过，请优先采用'), '不应再有无条件优先 FAQ 的旧写法');
   });
-  it('项 3 元素名：教材明确列出时逐项对应、逐字保留，生僻字不得凭记忆替换', () => {
+  it('项 3 元素名：逐字保留要求已迁入 system，user 消息不再重复', () => {
     const out = buildFinalQuestion(R2_Q, null, ctx);
-    assert.ok(out.includes('原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换'), '应有元素逐字保留要求');
+    assert.ok(!out.includes('原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换'), '元素名约束已迁入 system，不在 user 消息里重复');
+    const sys = openAICompatibleBody({ modelName: 'glm-4v-flash', question: R2_Q, history: [] }).messages[0].content;
+    assert.ok(sys.includes('原子序数、符号、中文名必须逐项对应并逐字保留；生僻字不得凭记忆替换'), 'system 应有元素逐字保留要求');
   });
   it('附带发现：来源头仅用于定位出处，不得整段输出来源头', () => {
     const out = buildFinalQuestion(R2_Q, null, ctx);

@@ -14,7 +14,7 @@ import {
   toggleConversationFavorite, batchDeleteConversations,
   getSettings, getAiKey, effectiveModelName, getCustomName, seedCustomModel, uploadImage, imgSrc, createMistake, getStats, listMistakes,
   getCurrentModel, setCurrentModel, hasManualModelChoice,
-  getLatestBriefing, getLatestShantouBoard, searchAvailability,
+  getLatestBriefing, getLatestShantouBoard, searchAvailability, ABNORMAL_ANSWER_MESSAGE,
   type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard,
 } from '@api'
 import { toggleFav, isFav } from '../favs'
@@ -248,6 +248,8 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   onOpenRef?: (url: string, page: number, title: string) => void;
 }) {
   const [favTick, setFavTick] = useState(0)
+  // 无 PDF 的引用详情：点开后就地显示该条出处信息（第四轮 GPT 裁决缺陷 3 P0）
+  const [refDetail, setRefDetail] = useState<KbRef | null>(null)
   // 错题本科目（项 6）：state 只保存用户手动选择；未手选时用当前引用推导出的科目
   // （后到的引用能更新默认值，用户手选也不会被覆盖）；手选状态存在本卡片实例里，
   // 按回答身份隔离——切会话后新卡片重新推导，不沿用上一张卡片的选择。
@@ -320,9 +322,11 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 走应用内 pdf.js 浮层（顶部有关闭 × 回聊天，页宽贴合手机屏），
   // 不再 window.open 新标签（手机上新标签的 PDF 阅读器没有明显退出键），
   // 也不用 iframe（iframe 里浏览器阅读器不认 #page=、总停在第 1 页且不贴合宽度）。
+  // 无 PDF 时不静默返回（第四轮 GPT 裁决缺陷 3 P0）：打开引用详情，显示
+  // “该书暂无原书 PDF”＋该条实际携带的书名/章节/节/页码。
   const openRef = (r: KbRef) => {
     const pdf = KB_PDF[r.book]
-    if (!pdf) return
+    if (!pdf) { setRefDetail(r); return }
     const pdfPage = r.page_start > 0 ? r.page_start + pdf.off : 1
     const title = `${r.book} · 第${r.page_start > 0 ? r.page_start : '前言'}页`
     if (onOpenRef) { onOpenRef(`/kb-pdfs/${pdf.file}`, pdfPage, title); return }
@@ -348,6 +352,8 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
                 <span className="ans-ref-book">{r.book}</span>
                 <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
               </span>
+              {/* 无 PDF 的书先标出来，点开看引用详情而不是原书 PDF（第四轮 GPT 裁决缺陷 3 P2） */}
+              {!KB_PDF[r.book] && <span className="ans-ref-nopdf">暂无 PDF</span>}
               <I n="chev" size={18} />
             </button>
           ))}
@@ -365,10 +371,29 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
                   <span className="ans-ref-book">{r.book}</span>
                   <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
                 </span>
+                {!KB_PDF[r.book] && <span className="ans-ref-nopdf">暂无 PDF</span>}
                 <I n="chev" size={18} />
               </button>
             ))}
           </details>
+        </div>
+      )}
+      {/* 引用详情：无 PDF 的引用点开后显示（第四轮 GPT 裁决缺陷 3 P0）——
+          “该书暂无原书 PDF”＋该条实际携带的书名/章节/节/页码；缺失字段不补造，
+          不把章节页码包装成引用原文；KbRef 不带原文摘录字段，所以这里不显示摘录。 */}
+      {refDetail && (
+        <div className="ans-ref-detail fade-in">
+          <div className="ans-ref-detail-head">
+            <span className="ans-ref-detail-title">引用详情</span>
+            <button className="mini-btn" onClick={() => setRefDetail(null)}>关闭</button>
+          </div>
+          <div className="ans-ref-detail-note">该书暂无原书 PDF</div>
+          <div className="ans-ref-detail-rows">
+            <div>书名：{refDetail.book}</div>
+            {refDetail.chapter ? <div>章节：{refDetail.chapter}</div> : null}
+            {refDetail.section ? <div>节：{refDetail.section}</div> : null}
+            <div>页码：{refDetail.page_start > 0 ? `第${refDetail.page_start}${refDetail.page_end > refDetail.page_start ? `–${refDetail.page_end}` : ''}页` : '前言'}</div>
+          </div>
         </div>
       )}
       {/* 联网来源块：和"参考课本"同一个卡片样式，正文末尾的"信息来源"链接剥出来放这里；
@@ -480,6 +505,25 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const [sending, setSending] = useState(false)
   const sendReqIdRef = useRef<string>('') // 发送请求时的唯一ID，防止切会话后消息串台
   const openSeqRef = useRef(0) // 打开会话的序号，只让最后一次点击的响应写状态，防止后发先至
+  // 会话切换统一代次（2026-12-10 第四轮 GPT 裁决缺陷 4 P0）：openSeqRef 不再只归
+  // openConv 所有——newConv、openConv 及删除后触发的切换共用这一个代次，
+  // 每个异步操作捕获启动时代次，过期回包不得改变当前选择和消息。
+  // convIdRef：当前会话 ID 的同步镜像（setConvId 是排队更新，旧闭包读不到最新值）；
+  // switchingRef：建会话锁（同步），建会话期间禁发；sendingReqIdRef：正在发送那一轮的
+  // 请求 ID，旧请求 finally 不能解除新一轮的 sending。
+  const convIdRef = useRef<string | null>(null)
+  const switchingRef = useRef(false)
+  const sendingReqIdRef = useRef('')
+  const [switching, setSwitching] = useState(false)
+  // 同步写会话 ID：ref 立刻生效（send/newConv 读它），state 随后刷新界面
+  const applyConvId = (id: string | null) => {
+    convIdRef.current = id
+    setConvId(id)
+  }
+  const setSwitchingLocked = (v: boolean) => {
+    switchingRef.current = v
+    setSwitching(v)
+  }
   // 默认供应商：启动兜底 'custom'（GPT 终审项 5），最终默认以后端 s.aiProvider 为准
   // （下边 effect 首次载入当前账号时从后端设置读）；旧的 'demo' 自动迁过来
   const [model, setModel] = useState(() => {
@@ -669,12 +713,17 @@ export default function Assistant({ profileId, active = true }: { profileId: str
     if (!profileId) return
     // 切会话先作废在途的旧提问回包（旧序号对不上就丢弃，不再追加进新会话），
     // 再记一次打开序号：连点两个会话时，只有最后一次的响应能写状态。
+    // 第四轮 GPT 裁决缺陷 4 P0：与 newConv 共用统一切换代次 openSeqRef，
+    // 不能各自维护互不相关的序号；同时作废旧发送的 sending 状态，旧流的
+    // catch/finally 不得再动新界面（send 内用代次＋请求 ID 双重校验）。
     sendReqIdRef.current = ''
+    sendingReqIdRef.current = ''
+    setSending(false)
     const seq = ++openSeqRef.current
     try {
       const c = await getConversation(id, profileId)
       if (seq !== openSeqRef.current) return // 已被更新的点击超车，丢弃过期响应
-      setConvId(id)
+      applyConvId(id)
       // 引用块持久化（迁移 011）：历史消息的 kbRefs 存在 metadata 里，读出来还原；
       // 必须是数组才认（防脏数据），老数据没有 metadata，自然没有引用块。
       setMsgs(c.messages.map((m) => ({
@@ -684,6 +733,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         citationStatus: typeof m.metadata?.citationStatus === 'string' ? m.metadata!.citationStatus : undefined,
       })))
       setTypingFor(-1)
+      setStreamingFor(-1)
       setDrawerOpen(false)
     } catch (e) {
       if (seq !== openSeqRef.current) return
@@ -693,21 +743,34 @@ export default function Assistant({ profileId, active = true }: { profileId: str
 
   // 新建会话：立刻在服务端建一条并切过去，列表马上能看到（以前只清本地，列表里不出新会话，
   // 用户会以为“点了没反应”）；已在空白会话上时只关抽屉，不重复建空行。
+  // 第四轮 GPT 裁决缺陷 4 P0：开头、任何 await 之前同步完成——递增统一切换代次、
+  // 立即失效旧发送请求、同步清空当前会话 ID 的 ref 并更新 convId、msgs、typingFor、
+  // 同步设置建会话锁；建会话成功先同步写当前会话 ID 的 ref 再更新状态解除锁，
+  // 列表按 ID 去重插入；失败保留新空白界面并提示，不恢复旧 ID。
   const newConv = async () => {
-    sendReqIdRef.current = '' // 同 openConv：作废在途的旧提问回包
+    const seq = ++openSeqRef.current
+    sendReqIdRef.current = '' // 作废在途的旧提问回包
+    sendingReqIdRef.current = ''
+    setSending(false)
+    applyConvId(null)
+    setMsgs([])
+    setTypingFor(-1)
+    setStreamingFor(-1)
     setDrawerOpen(false)
-    if (msgs.length === 0) { setTypingFor(-1); return }
-    if (!profileId) { setConvId(null); setMsgs([]); setTypingFor(-1); return }
+    if (!profileId) return
+    if (msgs.length === 0) return // 已在空白会话上：不再重复建空行
+    setSwitchingLocked(true)
     try {
       const c = await createConversation(profileId)
-      setConvId(String(c.id))
-      setMsgs([])
-      setTypingFor(-1)
+      if (seq !== openSeqRef.current) return // 已被更新的切换超车，丢弃过期回包
+      applyConvId(String(c.id))
       setConvs((v) => [c, ...v.filter((x) => String(x.id) !== String(c.id))])
+      if (seq === openSeqRef.current) setSwitchingLocked(false)
     } catch (e) {
-      // 建失败也不卡住：先本地切到空白会话，失败原因弹出来，不静默
-      setConvId(null); setMsgs([]); setTypingFor(-1)
-      setToast(e instanceof Error ? e.message : '新建会话失败')
+      if (seq !== openSeqRef.current) return
+      // 建失败也不卡住：保留新空白界面、不恢复旧 ID，失败原因弹出来，不静默
+      setToast('新会话创建失败，请重试')
+      setSwitchingLocked(false)
     }
   }
 
@@ -833,7 +896,9 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 发送问题（presetQ：复习提醒等程序发起的提问直接传问题，不读输入框）
   const send = async (presetQ?: string) => {
     const q = (presetQ ?? input).trim()
-    if ((!q && !imgUrl) || sending || !profileId) return
+    // 第四轮 GPT 裁决缺陷 4 P0：建会话锁是同步 ref，send() 入口先查它——
+    // 光靠按钮禁用不够，回车及其他调用入口一样拦；建会话期间禁发。
+    if ((!q && !imgUrl) || sending || switchingRef.current || !profileId) return
     const question = q || '请讲讲这张图里的题目'
     const userMsg: ChatMsg = {
       role: 'user', content: question,
@@ -849,6 +914,12 @@ export default function Assistant({ profileId, active = true }: { profileId: str
     // typingFor 先设为一个临时占位，实际 index 在收到回答后再设
     const reqId = crypto.randomUUID()
     sendReqIdRef.current = reqId // 唯一请求ID，防止多次请求串台
+    sendingReqIdRef.current = reqId
+    // 本轮发送的归属：启动时代次＋目标会话（显式目标会话有值时，返回 ID 不能
+    // 无条件覆盖它——发送期间可能新建/切走了别的会话）。
+    const seq = openSeqRef.current
+    const targetConvId = convIdRef.current
+    const isCurrent = () => sendReqIdRef.current === reqId && openSeqRef.current === seq
     const savedImgUrl = userMsg.imageUrl // 失败时恢复图片用
     setImgUrl('')
     setImgSize({ w: 0, h: 0 })
@@ -860,7 +931,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       const historyMsgs = msgs.slice(-8).map((m) => ({ role: m.role, content: m.content }))
       const params = {
         profileId,
-        conversationId: convId || undefined,
+        conversationId: convIdRef.current || undefined, // 用同步镜像：旧闭包里的 convId 可能是切会话前的值
         question,
         imageUrl: userMsg.imageUrl,
         model,
@@ -876,7 +947,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       let full = ''
       let flushTimer: number | null = null
       const updatePlaceholder = () => {
-        if (sendReqIdRef.current !== reqId) return
+        if (!isCurrent()) return
         setMsgs((v) => v.map((m, i) => (i === aiIdx ? { ...m, content: full } : m)))
       }
       const stopFlush = () => {
@@ -891,18 +962,19 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         flushTimer = window.setInterval(updatePlaceholder, 120)
         const r = await askStream(params,
           (t) => { full += t },
-          (text) => { if (sendReqIdRef.current === reqId) setStreamStatus(text) },
+          (text) => { if (isCurrent()) setStreamStatus(text) },
           // 新闻逐条渲染：partial 是当前完整全文，整体替换（不是追加）；
           // 普通问答不走 partial，full 仍由 onToken 追加。
-          (text) => { if (sendReqIdRef.current === reqId) full = text },
+          (text) => { if (isCurrent()) full = text },
           // 切备用前：清空已推的半截主线路内容（full 和占位消息），再推备用答案
-          () => { if (sendReqIdRef.current === reqId) { full = ''; setMsgs((v) => v.map((m, i) => (i === aiIdx ? { ...m, content: '' } : m))) } },
+          () => { if (isCurrent()) { full = ''; setMsgs((v) => v.map((m, i) => (i === aiIdx ? { ...m, content: '' } : m))) } },
         )
         stopFlush()
         updatePlaceholder()
         // 只有还在同一个会话里，才落库信息（防止切会话后串台）
-        if (sendReqIdRef.current === reqId) {
-          setConvId(r.conversationId)
+        if (isCurrent()) {
+          // 有明确目标会话时不无条件用返回 ID 覆盖（本轮就是它才认；没目标时才收下返回的新 ID）
+          if (!targetConvId || r.conversationId === targetConvId) applyConvId(r.conversationId)
           setMsgs((v) => v.map((m, i) => (i === aiIdx ? {
             ...m, content: (r.answer && hasAnswerProse(r.answer)) ? r.answer : '刚才没收到回答，点重试',
             webSearched: !!r.webSearched, kbUsed: !!r.kbUsed, kbRefs: r.kbRefs,
@@ -916,13 +988,25 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         reloadConvs()
       } catch (streamErr) {
         stopFlush()
+        // 生成异常（主线路＋备用线都复写了同一条指令/截断）：不回落整段 ask()，
+        // 不重问；删掉占位消息，就地留一句“本次回答生成异常，请重试”，不存档
+        // （第四轮 GPT 裁决缺陷 1 P0：异常不进历史；后端已排除了该文本进历史，
+        // 前端这里同样不把它当作正常回答归档）。
+        if (streamErr instanceof Error && streamErr.message === ABNORMAL_ANSWER_MESSAGE && isCurrent()) {
+          setMsgs((v) => v.filter((_, i) => i !== aiIdx))
+          setStreamingFor(-1)
+          setMsgs((v) => [...v, {
+            role: 'assistant' as const, content: ABNORMAL_ANSWER_MESSAGE, createdAt: new Date().toISOString(),
+          }])
+          return
+        }
         // 还没收到词：删掉占位消息，回落到整段返回的老路
-        if (full === '' && sendReqIdRef.current === reqId) {
+        if (full === '' && isCurrent()) {
           setMsgs((v) => v.filter((_, i) => i !== aiIdx))
           setStreamingFor(-1)
           const r = await ask(params)
-          if (sendReqIdRef.current === reqId) {
-            setConvId(r.conversationId)
+          if (isCurrent()) {
+            if (!targetConvId || r.conversationId === targetConvId) applyConvId(r.conversationId)
             setMsgs((v) => {
               const next: ChatMsg[] = [...v, {
                 role: 'assistant' as const, content: (r.answer && hasAnswerProse(r.answer)) ? r.answer : '刚才没收到回答，点重试', createdAt: new Date().toISOString(),
@@ -937,19 +1021,28 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             if (params.webSearch) searchErrorToast(r)
           }
           reloadConvs()
-        } else if (sendReqIdRef.current === reqId) {
+        } else if (isCurrent()) {
           // 已收到一部分：留着已收到的词，告诉用户中断了（不再重问，避免重复扣费）
           updatePlaceholder()
           setToast('回答中断了，只收到一部分，再问一次试试')
         }
       } finally {
         stopFlush()
-        setStreamingFor(-1)
+        // 只清除本轮自己的流式标记：旧请求 finally 不能动新一轮的 streamingFor
+        setStreamingFor((cur) => (cur === aiIdx ? -1 : cur))
       }
     } catch (e) {
       // 出错时：如果还在同一会话，移除用户消息并恢复图片、弹失败提示；已切走就不动也不弹（别在新会话里报旧会话的错）
-      if (sendReqIdRef.current === reqId) {
+      if (isCurrent()) {
         const msg = e instanceof Error ? e.message : '发送失败'
+        // 生成异常：问题留在对话里，留一句异常提示，不重问、不回落、不存档
+        if (msg === ABNORMAL_ANSWER_MESSAGE) {
+          setMsgs((v) => [...v, {
+            role: 'assistant' as const, content: ABNORMAL_ANSWER_MESSAGE, createdAt: new Date().toISOString(),
+          }])
+          setTypingFor(-1)
+          return
+        }
         // 没填 Key / 自定义接口地址没配好不一样：问题不能悄悄消失——留在对话里、下面跟一条常驻的
         // 报错，再把问题放回输入框（输入框空着才放，不抢用户正在打的字），
         // 填好设置点发送就能接着问（2026-11-28 快速开始实测：空号点入口
@@ -972,10 +1065,11 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         }
         // 只在用户没有在等待期间主动清除图片时才恢复（避免违背用户意图）
         setImgUrl((cur) => cur === '' && savedImgUrl ? savedImgUrl : cur)
+        setTypingFor(-1)
       }
-      setTypingFor(-1)
     } finally {
-      setSending(false)
+      // 旧请求 finally 不能解除新一轮的 sending：只清本轮自己的 sending
+      if (sendingReqIdRef.current === reqId) setSending(false)
     }
   }
 
@@ -1243,7 +1337,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             <div className="w-title">随时问问题</div>
             <div className="w-sub">打字问或拍照问，我会按考试的规矩一步步讲</div>
             {unmasteredCount > 0 && (
-              <button className="quiz-nudge" onClick={startQuiz} disabled={quizBusy || sending}>
+              <button className="quiz-nudge" onClick={startQuiz} disabled={quizBusy || sending || switching}>
                 <I n="target" size={16} sw={1.5} />你有 {unmasteredCount} 道未掌握错题，要让 AI 出题考你吗？
               </button>
             )}
@@ -1340,12 +1434,12 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           </button>
           <textarea ref={inputRef} className="chat-input" rows={1} value={input}
             placeholder="随时问问题"
-            readOnly={sending}
+            readOnly={sending || switching}
             style={sending ? { opacity: 0.6 } : undefined}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
           <button className="send-btn" onClick={() => send()}
-            disabled={sending || uploading || (!input.trim() && !imgUrl)} aria-label="发送">
+            disabled={sending || switching || uploading || (!input.trim() && !imgUrl)} aria-label="发送">
             <I n="send" size={18} />
           </button>
         </div>

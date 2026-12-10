@@ -474,6 +474,25 @@ body {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ans-ref-loc { font-size: calc(12px * var(--fss)); line-height: 1.4; color: var(--ink3); }
 .ans-ref svg { flex-shrink: 0; align-self: center; opacity: 0.8; }
+/* “暂无 PDF”角标（第四轮 GPT 裁决缺陷 3 P2）：只标状态，整条卡片仍可点开看引用详情 */
+.ans-ref-nopdf { flex-shrink: 0; font-size: calc(11px * var(--fss)); color: var(--ink3);
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+/* 引用详情（无 PDF 的引用点开后显示）：书名/章节/节/页码只写实际携带的字段，不补造 */
+.ans-ref-detail { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); font-size: calc(13px * var(--fss)); line-height: 1.6; color: var(--ink3); }
+.ans-ref-detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.ans-ref-detail-title { font-weight: 700; color: var(--ink); }
+.ans-ref-detail-note { color: var(--ink); margin-bottom: 6px; }
+.ans-ref-detail-rows { display: flex; flex-direction: column; gap: 2px; }
+/* 公式降级（第四轮 GPT 裁决缺陷 2 P0）：KaTeX 渲染失败时不铺源码进正文，
+   改显示提示＋“查看公式原文”展开项，原文完整保留在 code 里 */
+.math-fallback { display: inline-block; padding: 2px 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--card); color: var(--ink3);
+  font-size: calc(12px * var(--fss)); }
+.math-fallback details { display: inline; margin-left: 6px; }
+.math-fallback summary { display: inline; cursor: pointer; color: var(--blue-deep); }
+.math-fallback code { display: block; margin-top: 4px; white-space: pre-wrap; word-break: break-all;
+  font-size: calc(12px * var(--fss)); color: var(--ink); }
 /* 联网来源链接：长链接自动断行，不撑出屏幕；蓝色表示可点开 */
 .ans-ref-url { font-size: calc(13px * var(--fss)); line-height: 1.5; color: var(--blue-deep);
   overflow-wrap: break-word; word-break: break-all; }
