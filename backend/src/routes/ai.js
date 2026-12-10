@@ -3,7 +3,7 @@
 const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
-const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators } = require('../ai/providers');
+const { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators } = require('../ai/providers');
 const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
 const { isSmallTalk } = require('./kb');
@@ -145,26 +145,6 @@ router.post('/ask', ah(async (req, res) => {
   const { profileId, conversationId, question, imageUrl, model, deepThink, aiKey, webSearch, searchKey, useKb, historyMsgs, modelName: reqModelName } = req.body;
   if (need(res, profileId, 'profileId 必填')) return;
   if (need(res, question && question.trim(), 'question 不能为空')) return;
-  const started = Date.now();
-
-  // 流式 SSE 通道抽成 openStream（2026-12-10 相关性关卡用）：关卡在检索/搜索
-  // 之前就要能回拒答，流式请求也得先开 SSE 再发 done；正常路径仍在下面按
-  // doKb 发状态。只开一次，重复调用直接返回。
-  const isStream = !!req.body.stream;
-  let sendEvent = null;
-  const openStream = (statusText) => {
-    if (!isStream || sendEvent) return;
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no', // 让 Vercel/代理别缓冲，词到了就往下推
-    });
-    sendEvent = (type, data) => {
-      try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
-    };
-    sendEvent('status', { text: statusText });
-  };
 
   // 模型名：前端请求里带的为准（用户在设置里每个供应商自己选的，深度思考换推理模型也在前端算好）；
   // 自定义没带时才读设置表里的旧值（老版本兼容）；接口地址仍从设置表里取
@@ -200,58 +180,6 @@ router.post('/ask', ah(async (req, res) => {
       effAiKey = builtin.apiKey;
       usedBuiltin = true;
     }
-  }
-
-  // 相关性前置关卡（2026-12-10 验收 Q16 根因修法）：时效问题（"今天天气怎么样"）
-  // 会跳过课本检索直接搜网，全站又没有任何"课本外要拒绝"的指令，模型只能把
-  // 搜索结果列出来。关卡在检索/搜索之前（也在搜索额度扣除之前，拒答不烧额度），
-  // 用内置模型对原问题做一次二分类；判"否"且不是新闻问题时直接拒答，不调 KB、
-  // 不调联网搜索。失败放行：关卡调用失败、内置 Key 未配、答案不是明确的"否"
-  // 时都照常走现有流程。打招呼跳过（isSmallTalk），带图跳过（图片本身是题目），
-  // 新闻问题放行（isNewsQuestion，早报是独立功能）。
-  // 关卡只看原问题（rawQuestion），不看拼了教材的 finalQuestion。
-  // 提示词 V4（2026-12-10 探针结论）：V1 只问"是否能用课本知识回答"时模型
-  // 几乎全回"能"，题外 21 道只拒 3 道；V2 问"是否属于知识点"时又全回"否"，
-  // 真题 0/6 放行；V4 用 few-shot 锚定边界（课本里/教材人物年份→是，大学
-  // 内容/选修/时事天气/订票→否）＋ temperature 0 去随机性，探针 16 问：
-  // 真题 6/6 放行、题外 7/10 拒答。拒答匹配放宽到"不能/不可以"——模型回
-  // "不能"也是明确拒绝，不能只认"否/不是"。
-  const GATE_PROMPT = '判断下面的问题能不能用中国高中必修课本（语文、数学、英语、物理、化学、生物必修，14 本）里的知识回答。大学内容、选修内容、时事、天气、新闻、生活常识、购票订票都不算。只回一个字：是 或 否。\n\n例子：\n问题：牛顿第一定律的内容是什么？\n是\n问题：牛顿是哪一年出版《自然哲学的数学原理》的？\n是\n问题：课本里那台洗衣机的脱水转速是多少？\n是\n问题：今天天气怎么样？\n否\n问题：∫x²dx 等于多少？\n否\n问题：帮我订一张明天去北京的高铁票。\n否\n问题：什么是 SN2 反应机理？\n否\n问题：拉格朗日中值定理的内容是什么？\n否\n\n问题：';
-  const REFUSAL_ANSWER = '这个问题课本里没有，我答不了课本外的事';
-  let refusedOffTopic = false;
-  if (!imageUrl && !isSmallTalk(question.trim()) && !isNewsQuestion(question.trim())) {
-    try {
-      const builtin = getBuiltinLine();
-      if (builtin.apiKey) {
-        const { answer: gateAnswer } = await ask({
-          model: builtin.provider,
-          question: GATE_PROMPT + question.trim(),
-          aiKey: builtin.apiKey,
-          endpoint: builtin.endpoint,
-          modelName: builtin.model,
-          fallbackToWorkers: false,
-          temperature: 0,
-        });
-        const g = String(gateAnswer || '').trim();
-        if (/^否/.test(g) || /^不是/.test(g) || /^不能/.test(g) || /^不可以/.test(g)) refusedOffTopic = true;
-      }
-    } catch (e) {
-      console.warn('[relevance] 相关性关卡调用失败，放行：', e.message);
-    }
-  }
-  if (refusedOffTopic) {
-    const thinkSeconds = Number(((Date.now() - started) / 1000).toFixed(1));
-    const cid = await saveTurn(profileId, conversationId, question, REFUSAL_ANSWER, []);
-    if (!cid) {
-      if (isStream) { openStream('正在回答…'); sendEvent('error', { message: '对话不存在' }); return res.end(); }
-      return res.status(404).json({ error: '对话不存在' });
-    }
-    if (isStream) {
-      openStream('正在回答…');
-      sendEvent('done', { answer: REFUSAL_ANSWER, thinkSeconds, conversationId: cid, model: effModel, fallback: false, webSearched: false, searchError: null, kbUsed: false, kbRefs: [] });
-      return res.end();
-    }
-    return res.json({ answer: REFUSAL_ANSWER, thinkSeconds, conversationId: cid, model: effModel, fallback: false, webSearched: false, searchError: null, kbUsed: false, kbRefs: [] });
   }
 
   // 联网搜索有效 Key 解析（路由层做权限 + 额度，providers 只做搜索与错误分类）：
@@ -295,8 +223,20 @@ router.post('/ask', ah(async (req, res) => {
   // （图片本身是题目，检索 query 靠 OCR 文字）。
   const doKb = useKb && !(isSmallTalk(question.trim()) && !imageUrl) && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
   // 流式先开 SSE 通道：状态事件立刻发出去，RAG 检索那 1-3 秒界面也不黑屏
-  // （通道本身在 handler 顶部由 openStream 定义，关卡拒答时已可能开过）。
-  openStream(doKb ? '正在查课本…' : '正在思考…');
+  const isStream = !!req.body.stream;
+  let sendEvent = null;
+  if (isStream) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no', // 让 Vercel/代理别缓冲，词到了就往下推
+    });
+    sendEvent = (type, data) => {
+      try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+    };
+    sendEvent('status', { text: doKb ? '正在查课本…' : '正在思考…' });
+  }
 
   // RAG 查课本：开了开关就先做向量检索，把最相关的教材块拼进问题里。
   // 知识库是空的 / 没配 ZHIPU_API_KEY / 检索失败 → 静默降级为普通问答，不炸。
@@ -329,28 +269,10 @@ router.post('/ask', ah(async (req, res) => {
           console.warn('[rag] 图片 OCR 失败，用原问题检索：', e.message);
         }
       }
-      // 检索先干净查、上文只作兜底（2026-12-10 验收根因修法）：以前 retrievalQuery
-      // 直接拼上最近两条用户问题，中文提问几乎都 ≤12 字、几乎每道都被污染
-      // （demand 音标查出化学/数学引用、硫酸钡与元素周期表拿到同一套引用）。
-      // 现在先用原题查一次；只有查不到（无 refs 且无 faq）或头名距离很弱
-      // （top-1 distance > 0.55）时，才拼上文重查一次——真正的指代追问
-      // （M2 第二轮"那它的表示方法有哪些"）靠兜底找回主题。重查失败时
-      // 保留干净查的结果，不把整轮拖垮。回答用的仍是原始问题。
-      let kbResult = await searchKbContext(retrievalText, 5, profileId);
-      const cleanWeak = !kbResult.faq && (!kbResult.context ||
-        (kbResult.topDistance != null && kbResult.topDistance > 0.55));
-      if (cleanWeak) {
-        const retryQuery = buildRetrievalQuery(retrievalText, historyMsgs);
-        if (retryQuery !== retrievalText) {
-          try {
-            const retry = await searchKbContext(retryQuery, 5, profileId);
-            if (retry.faq || retry.context) kbResult = retry;
-          } catch (e) {
-            console.warn('[rag] 上文兜底重查失败，保留干净查结果：', e.message);
-          }
-        }
-      }
-      const { context, refs, faq } = kbResult;
+      // 检索 query 带上文（M2 根因修法 P0）：本轮问题可能是指代式追问，单看它不知
+      // 道指什么；检索 query 里带上最近的用户问题，主题才不会丢。回答用的仍是原始问题。
+      const retrievalQuery = buildRetrievalQuery(retrievalText, historyMsgs);
+      const { context, refs, faq } = await searchKbContext(retrievalQuery, 5, profileId);
       if (faq || context) {
         kbUsed = true;
         kbRefs = refs;
@@ -380,7 +302,6 @@ router.post('/ask', ah(async (req, res) => {
         searchKeySource: effSearchKeySource,
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
         fallbackToWorkers: usedBuiltin,
-        kbUsed,
         onToken: (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -416,7 +337,6 @@ router.post('/ask', ah(async (req, res) => {
     searchProvider: effSearchProvider,
     searchKeySource: effSearchKeySource,
     fallbackToWorkers: usedBuiltin,
-    kbUsed,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });

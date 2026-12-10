@@ -46,7 +46,7 @@ function sanitizeHistory(history) {
 // 构造 OpenAI 兼容格式的请求体（DeepSeek / OpenAI / custom 的 /chat/completions 都用它）
 // 有 imageUrl 时按各家的多模态（vision）格式把图塞进 messages
 // history：排在系统消息之后、本轮问题之前，模型才能接上文
-function openAICompatibleBody({ modelName, question, imageUrl, thinking, history, temperature }) {
+function openAICompatibleBody({ modelName, question, imageUrl, thinking, history }) {
 let userContent;
 if (imageUrl) {
 // OpenAI vision 格式：content 是数组，文字 + 图片混排
@@ -60,14 +60,12 @@ userContent = question;
 return withPhysicsDiagrams({
 model: modelName,
 messages: [
-{ role: 'system', content: '你是一位耐心的中国高中学习助手，用中文回答，分步骤讲解，语言通俗易懂。数学、物理、化学公式一律用 LaTeX 写（不用 \\(...\\) 或 \\[...\\] 包起来，直接写命令，如 \\frac、\\sqrt），前端会用 KaTeX 专业排版：分数写 \\frac{分子}{分母}，根号写 \\sqrt{被开方数}，上下标写 x_1、x^2、v_0、t^2。物理矢量写 \\vec{v}、\\vec{F}（画箭头）；物理单位用正体并在数值后留细空格，如 5\\,\\mathrm{m\\,s^{-1}}、2\\,\\mathrm{kg\\cdot m\\,s^{-2}}；化学式与反应方程式写 \\ce{H2O}、\\ce{2H2 + O2 -> 2H2O}。先结合对话历史确定本轮问题说的是什么（比如“它”指上文提到的东西），不要因为检索到的教材换了话题；教材内容与本轮问题或对话主题不相关时，忽略它；如果历史不足以确定所指，先问清楚再回答。如果本轮问题本身含糊、与上文主题明显不同，不要默认它在问上文；先问清楚再回答。'},
+{ role: 'system', content: '你是一位耐心的中国高中学习助手，用中文回答，分步骤讲解，语言通俗易懂。数学、物理、化学公式一律用 LaTeX 写（不用 \\(...\\) 或 \\[...\\] 包起来，直接写命令，如 \\frac、\\sqrt），前端会用 KaTeX 专业排版：分数写 \\frac{分子}{分母}，根号写 \\sqrt{被开方数}，上下标写 x_1、x^2、v_0、t^2。物理矢量写 \\vec{v}、\\vec{F}（画箭头）；物理单位用正体并在数值后留细空格，如 5\\,\\mathrm{m\\,s^{-1}}、2\\,\\mathrm{kg\\cdot m\\,s^{-2}}；化学式与反应方程式写 \\ce{H2O}、\\ce{2H2 + O2 -> 2H2O}。先结合对话历史确定本轮问题说的是什么（比如“它”指上文提到的东西），不要因为检索到的教材换了话题；教材内容与本轮问题或对话主题不相关时，忽略它；如果历史不足以确定所指，先问清楚再回答。'},
 ...sanitizeHistory(history),
 { role: 'user', content: userContent},
 ],
 // thinking：DeepSeek/智谱的思考开关（enabled/disabled）；不传就不加这个字段
 ...(thinking ? { thinking: { type: thinking } } : {}),
-// temperature：只在调用方显式传时才带（相关性关卡传 0，让二分类稳定）；不传就不加，正常问答行为不变
-...(temperature !== undefined ? { temperature } : {}),
 });
 }
 
@@ -367,7 +365,7 @@ async function ollamaMessages({ question, imageUrl, historyMsgs }) {
 
 // Custom：用户自己填的接口（兼容 Ollama 本地模型）
 // 中文注释：Ollama 的 /api/chat 和 OpenAI 的 /chat/completions 请求/响应格式不同，这里分别处理
-async function askCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs, temperature }) {
+async function askCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs }) {
 const { url, format} = await resolveCustomEndpoint(endpoint);
 const headers = { 'Content-Type': 'application/json'};
 if (aiKey) headers.Authorization = `Bearer ${aiKey}`; // Ollama 本地一般不需要 Key，有就带上
@@ -384,7 +382,7 @@ return data.message?.content || '';
 // OpenAI 兼容格式
 // 深度思考 + 智谱线路：加 thinking 开关（glm-4v-flash 实测接受，会多给分步推理过程）；
 // 其他自定义接口不加——不是每家都认这个字段
-const openAiBody = openAICompatibleBody({ modelName: modelName || 'custom', question, imageUrl, history: historyMsgs, temperature });
+const openAiBody = openAICompatibleBody({ modelName: modelName || 'custom', question, imageUrl, history: historyMsgs });
 if (deepThink && String(endpoint || '').includes('bigmodel.cn')) openAiBody.thinking = { type: 'enabled' };
 res = await fetchWithSafeRedirects(url, {
 method: 'POST',
@@ -920,7 +918,7 @@ function normalizeModelIds(kind, data) {
 
 // ---------- 统一入口 ----------
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers, kbUsed, temperature }) {
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers }) {
 // Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
 // 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
 // 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
@@ -991,7 +989,7 @@ try {
       answer = await askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs });
       break;
     case 'custom':
-      answer = await askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, temperature });
+      answer = await askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs });
       break;
     case 'workers':
       answer = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs });
@@ -999,10 +997,6 @@ try {
     default:
       throw new Error(`不支持的模型类型：${model}`);
   }
-  // 空回答当失败（2026-12-10 验收 Q7/Q9 白卷根因）：上游可能返回零 content
-  // 且不报错；空串不能当成功——这里抛错，catch 走 Workers 备用；备用也空时，
-  // 返回前的检查再抛，前端不再收到静默白卷。
-  if (!String(answer || '').trim()) throw new Error('模型返回了空回答');
 } catch (err) {
   if (fallbackToWorkers && model !== 'workers') {
     try {
@@ -1020,10 +1014,6 @@ try {
 // 新闻结构化：模型只出 JSON，后端校验渲染成 Markdown（见 renderNewsAnswer）
 if (newsMode) answer = renderNewsAnswer(answer, newsResults);
 answer = await sanitizeDiagramAnswer(answer);
-if (!String(answer || '').trim()) {
-  console.error('[ask] 模型返回了空回答', { question: qForSearch, model, webSearched, kbUsed: !!kbUsed });
-  throw new Error('模型返回了空回答');
-}
 return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
 }
 
@@ -1064,11 +1054,6 @@ async function pumpSseStream(res, extract, onToken) {
         if (payload === '[DONE]') return;
         let d;
         try { d = JSON.parse(payload); } catch { continue; } // 半行 JSON 等下一包拼全
-        // 记下每行的 finish_reason（2026-12-10 验收 Q7/Q9 定位用）：上游返回零
-        // content 且不报错时，只有这里能看到它是过滤、截断还是正常结束。
-        // 只有带 finish_reason 的行（一般是最后一行）才记，不逐词刷日志。
-        const fr = d && (d.choices?.[0]?.finish_reason || d.candidates?.[0]?.finishReason);
-        if (fr) console.error('[stream] finish_reason:', fr);
         const text = extract(d);
         if (text) onToken(text);
       }
@@ -1078,12 +1063,7 @@ async function pumpSseStream(res, extract, onToken) {
     if (tail && !tail.startsWith(':')) {
       const payload = tail.startsWith('data:') ? tail.slice(5).trim() : tail;
       if (payload && payload !== '[DONE]') {
-        try {
-          const d = JSON.parse(payload);
-          const fr = d?.choices?.[0]?.finish_reason || d?.candidates?.[0]?.finishReason;
-          if (fr) console.error('[stream] finish_reason:', fr);
-          const text = extract(d); if (text) onToken(text);
-        } catch {}
+        try { const text = extract(JSON.parse(payload)); if (text) onToken(text); } catch {}
       }
     }
   } finally {
@@ -1183,7 +1163,7 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, fallbackToWorkers, kbUsed }) {
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, fallbackToWorkers }) {
   // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
   // 例外：model='workers'（Cloudflare Workers AI）不用 Key。
   const key = aiKey || '';
@@ -1267,10 +1247,6 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       default:
         throw new Error(`不支持的模型类型：${model}`);
     }
-    // 空回答当失败（同 ask()，2026-12-10 验收 Q7/Q9 白卷根因）：流里零个
-    // content delta 且不报错时，answer 还是 ''；这里抛错，catch 走 Workers
-    // 备用（answer 为空时可切）；备用也空时，返回前的检查再抛。
-    if (!String(answer || '').trim()) throw new Error('模型返回了空回答');
   } catch (err) {
     if (fallbackToWorkers && model !== 'workers' && !answer) {
       try {
@@ -1292,13 +1268,9 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
     answer = renderNewsAnswer(answer, newsResults);
   }
   answer = await sanitizeDiagramAnswer(answer);
-  if (!String(answer || '').trim()) {
-    console.error('[askStream] 模型返回了空回答', { question: qForSearch, model, webSearched, kbUsed: !!kbUsed });
-    throw new Error('模型返回了空回答');
-  }
   return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
 }
 
-module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators };
+module.exports = { ask, askStream, listModels, isTimeSensitive, stripTrailingSeparators };
 // 导出纯函数供自动化测试
 module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI };

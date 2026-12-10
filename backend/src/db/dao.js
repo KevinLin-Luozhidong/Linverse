@@ -780,7 +780,7 @@ module.exports = {
   checkin, countCheckinDays, streakDays,
   getSettings, updateSettings,
   getSiteConfig, setSiteConfig, resetAll, recentCheckinDates,
-  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
+  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbKeywordSearch, kbBookStats, kbBookChunks, kbDeleteBook,
   kbFaqSearch, kbFaqInsertBatch,
   getLatestBriefing, getBriefingByDate,
   getLatestShantouBoard, getShantouBoardByDate,
@@ -976,9 +976,7 @@ async function kbFaqInsertBatch(items) {
 // 关键词检索：和向量检索互补。向量懂同义（如"定义"≈"含义"），关键词保精确
 // （如数学符号 card(A)、"韦恩图"这种生僻术语向量容易搜偏）。
 // 中文不分词，直接拆 2-gram 做 ILIKE 模糊匹配，按命中不同 gram 数排序。
-// 提取 2-gram（纯函数）：去标点后滑窗取 2 字，去重、最多 20 个；
-// kb.js 的关键词门槛复用它，保证两边算出来的 gram 完全一致。
-function extractKeywordGrams(question) {
+async function kbKeywordSearch(question, limit = 9, profileId) {
   const t = String(question || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '');
   const grams = [];
   const seen = new Set();
@@ -986,10 +984,6 @@ function extractKeywordGrams(question) {
     const g = t.slice(i, i + 2);
     if (!seen.has(g)) { seen.add(g); grams.push(g); }
   }
-  return grams;
-}
-async function kbKeywordSearch(question, limit = 9, profileId) {
-  const grams = extractKeywordGrams(question);
   if (!grams.length) return [];
   const n = grams.length;
   const where = grams.map((_, i) => `text ILIKE $${i + 1}`).join(' OR ');
