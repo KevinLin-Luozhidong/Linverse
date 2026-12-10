@@ -1,0 +1,239 @@
+{
+ "key": "q10r-立在地球边上放号",
+ "q": "q10r",
+ "rep": 1,
+ "stream": true,
+ "question": "立在地球边上放号是哪一课",
+ "session": "q10r-2",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "verified",
+  "gate": "retrieval",
+  "conversationId": 9037,
+  "kbRefs": [
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "page_start": -4,
+    "page_end": -2,
+    "sourceNo": 3
+   }
+  ],
+  "kbCandidates": [
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 11,
+    "page_end": 11,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 3,
+    "page_end": 4,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "page_start": -4,
+    "page_end": -2,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第八章 立体几何初步",
+    "section": "",
+    "page_start": 96,
+    "page_end": 97,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 30,
+    "page_end": 30,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 10
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "立在地球边上放号是哪一课",
+  "topDistance": 0.524081079716617,
+  "faqDistances": [
+   0.505657777021592,
+   0.528477637262484
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "11-11",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "3-4",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "pages": "-4--2",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第八章 立体几何初步",
+    "section": "",
+    "pages": "96-97",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "30-30",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "这就是鄙弃尘土的你啊你的艺术技巧。\n交给我一半，你的心\n 必定熟知的欢欣，\n和谐、炽热的激情\n 就会流出我的双唇，\n全世界就会像此刻的我——侧耳倾听。\n                                                                                                  1820年夏\n   学习提示\n郭沫若的诗集《女神》是中国新诗的代表性作品，它以崭新的内容和形式，表\n达了“五四”时期狂飙突进的时代精神。《立在地球边上放号》是《女神》中富有\n代表性的一首诗。诗人设想站在地球“边上”全方位俯瞰地球，放声呼唤，纵情高\n歌，想象着那怒涌的白云、壮丽的北冰洋和狂暴的太平洋，意在赞美摧毁旧世界、\n创造新生活的雄强之力，体现了“五四”所焕发的自由宏阔、雄奇奔放的气概。阅\n读时要注意联系“五四”特定的时代氛围来理解这首诗的内涵与形式特征。\n闻一多的《红烛》化用“蜡炬”这一古典意象，赋予它新的含义，赞美了红\n烛以“烧蜡成灰”来点亮世界的奉献精神。注意体会诗人如何借助与红烛的“对\n话”表达青春的困惑与希望，以及对理想的坚毅追求。洋溢在诗中的幻想和情绪\n渲染，感叹词的回环使用，诗句长短错落形成的节奏美，也是欣赏时要关注的。\n昌耀的《峨日朵雪峰之侧》内涵丰富，阅读时要注意发挥想象，体味“雪\n峰”“太阳”“蜘蛛”等意象营造出的凝重而又壮美的氛围，感受其中蕴含的谦卑\n而强劲的生命力量。"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "d 〔书生意气，挥斥方遒（qiú）〕同学们意气奔放，正\n强劲有力。挥斥，纵放、奔放。遒，强劲有力。\ne 〔指点江山，激扬文字〕评论国家大事，写出激浊\n扬清的文章。指点，评论。江山，指国家。激扬，\n激浊扬清，抨击恶浊，褒扬清明。\nf 〔粪土当年万户侯〕意思是把当时的军阀官僚看得\n同粪土一样。粪土，视……如粪土，表鄙视。万户\n侯，本指食邑万户的封侯者，这里借指大军阀、大\n官僚。\ng 〔中流〕江河水流中央。\nh 〔击水〕指游泳。\ni 〔遏（è）〕阻止。\n2\n立在地球边上放号a\n郭沫若\n无数的白云正在空中怒涌，\n啊啊！好幅壮丽的北冰洋的晴景哟！\n无限的太平洋提起他全身的力量来要把地球推倒。\n啊啊！我眼前来了的滚滚的洪涛哟！\n啊啊！不断的毁坏，不断的创造，不断的努力哟！\n啊啊！力哟！力哟！\n力的绘画，力的舞蹈，力的音乐，力的诗歌，力的律吕b哟！\n1919年9、10月间作\n红 烛c\n闻一多\n蜡炬成灰泪始干d\n——李商隐\n红烛啊！\n这样红的烛！\n诗人啊！\na 选自《郭沫若全集·文学编》第一卷（人民文学出\n版社1982年版）。\nb 〔律吕〕古代用竹管或金属管制成的校正乐律的器\n具，以管的长短来确定音的不同高度。后来用“律\n吕”作为音律的统称。\nc 选自《红烛》（人民文学出版社1981年版）。\nd 〔蜡炬成灰泪始干〕语出唐李商隐《无题》（相见时\n难别亦难）。"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "电话：×××-××××××××\n2\n目  录\n第一单元\n1 沁园春·长沙/毛泽东\n2 立在地球边上放号/郭沫若\n红烛/闻一多\n  * 峨日朵雪峰之侧/昌耀\n  * 致云雀/雪莱\n3 百合花/茹志鹃\n  * 哦，香雪/铁凝\n单元学习任务\n4 喜看稻菽千重浪\n  * 心有一团火，温暖众人心/ 林为民\n  *“探界者”钟扬/叶雨婷\n5 以工匠精神雕琢时代品质/李斌\n6 芣苢/ 《诗经·周南》\n插秧歌/杨万里\n单元学习任务\n第三单元\n7 短歌行/曹操\n  * 归园田居（其一）/陶渊明\n第二单元                                                   31\n    ——记首届国家最高科技奖获得者袁隆平/沈英甲\n1\n 2\n 4\n 4\n 6\n 7\n12\n19\n29\n32\n38\n43\n51\n53\n53\n55\n57 \n58\n59\n1\n目录\n 8 梦游天姥吟留别/李白\n 登高/杜甫\n  * 琵琶行并序/ 白居易\n 9 念奴娇·赤壁怀古/苏轼\n  * 永遇乐·京口北固亭怀古/辛弃疾\n  * 声声慢（寻寻觅觅）/李清照\n单元学习任务\n第四单元\n学习活动\n  一 记录家乡的人和物\n  二 家乡文化生活现状调查\n  三 参与家乡文化建设\n第五单元\n《乡土中国》\n10 劝学/《荀子》\n     * 师说/韩愈\n11 反对党八股（节选）/毛泽东\n12 拿来主义/鲁迅\n13 *读书：目的和前提/黑塞\n     * 上图书馆/王佐良\n单元学习任务\n2\n家乡文化生活                                               71\n整本书阅读                                                79\n"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "第八章\n立体几何初步\n立体几何是研究现实世界中物体的形状、大小与位置关系的\n数学分支，在解决实际问题中有着广泛的应用．在小学和初中，\n我们已经认识了一些从现实物体中抽象出来的立体图形，你能在\n下图中找到它们吗？\n立体图形各式各样、千姿百态，如何认识和把握它们呢？本\n章我们将从对空间几何体的整体观察入手，研究它们的结构特\n征，学习它们的表示方法，了解它们的表面积和体积的计算方\n法；借助长方体，从构成立体图形的基本元素———点、直线、平\n面入手，研究它们的性质以及相互之间的位置关系，特别是对直\n线、平面的平行与垂直的关系展开研究，从而进一步认识空间几\n何体的性质．\n立体图形是由现实物体抽象而成的．直观感知、操作确认、\n推理论证、度量计算，是认识立体图形的基本方法．由整体到局\n部，由局部再到整体，是认识立体图形的有效途径．学习本章内\n容要注意观察，并善于想象．８．１\n基本立体图形\n在我们周围存在着各种各样的物体，它们都占据着空间\n的一部分．如果只考虑这些物体的形状和大小，而不考虑其\n他因素，那么由这些物体抽象出来的空间图形就叫做空间几\n何体．本节我们主要从几何体的组成元素及其相互关系的角\n度，认识几种最基本的空间几何体．\n如图８．１－１，这些图片中的物体具有怎样的形状？在日常生活中，我们把这些物"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "雪\n莱的《致云雀》以云雀为中心组成密集的意象群，表达诗人奔放的激情和坚定的理想。\n写作诗歌时，最好不要直接说出你想表达的思想感情，而要通过具体的形象，运用比\n喻、象征等方式来暗示。总之，要婉转曲折地表达才能耐咀嚼，有诗味。\n诗歌富于音乐性。这种音乐性来自诗歌的韵律和节奏。诗歌写作要安排好韵律和节\n奏，以适合所要表达的情感意蕴，否则作品就会缺少韵味。郭沫若《立在地球边上放号》\n的雄奇奔放、雪莱《致云雀》的浪漫激情，与作品的韵律节奏是协调一致的。在写作时，\n韵律和节奏的安排要与情感的表达相统一。写好后还要反复朗读，边读边改，以期取得\n理想的表达效果。\n情感、意象、韵律等都要落实到语言上。诗歌的语言必须凝练、含蓄，给人以联想和想\n象的空间，达到言有尽而意无穷的效果。一首诗中，如果有一些词句能让人眼前一亮，自然\n能给人留下深刻印象。\n"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+第2课【教材来源3】
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "2"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "第"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "第"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "第"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "来"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"第2课【教材来源3】"}
+
+event: done
+data: {"answer":"第2课【教材来源3】","thinkSeconds":2.4,"conversationId":9037,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[{"book":"人教版高中语文必修上册","chapter":"","section":"","page_start":-4,"page_end":-2,"sourceNo":3}],"kbCandidates":[{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":11,"page_end":11,"sourceNo":1},{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":3,"page_end":4,"sourceNo":2},{"book":"人教版高中语文必修上册","chapter":"","section":"","page_start":-4,"page_end":-2,"sourceNo":3},{"book":"人教A版高中数学必修第二册","chapter":"第八章 立体几何初步","section":"","page_start":96,"page_end":97,"sourceNo":4},{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":30,"page_end":30,"sourceNo":5}],"citationStatus":"verified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

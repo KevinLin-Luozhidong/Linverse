@@ -388,6 +388,21 @@ async function supplementSamePageText(uniq, profileId) {
   }
   return stats;
 }
+// 第七轮跟进（2026-12-10，父级直接定，提示词侧小修）：FAQ 已采用时，发给模型的
+// context 里图片块正文只留开头 300 码点（表格身份＋样例格），全文略去。根因：Q7
+// 的两块周期表图片全文约 9.8k 字，FAQ 答案（id=97 校准行）本身就是完整回答；
+// 巨表全文进提示词后小模型（glm-4v-flash）被带偏，先答对一句再整段倾倒至 1024
+// token 截断、或直接回显提示词尾巴，判 abnormal 掉备用线。只动发给模型的 context
+// 字符串；sentSources（核验用）与 refs（引用候选）不动；无 FAQ 时不截——Q13 找
+// 词要靠矩阵全文。300 码点内含表名、每格字段说明与若干样例格，足够模型认出这张表。
+const FAQ_IMAGE_HEAD_CP = 300;
+function trimImageBlockForFaq(text) {
+  const t = String(text || '');
+  if (!t.includes('【教材插图】')) return t;
+  const cp = Array.from(t);
+  if (cp.length <= FAQ_IMAGE_HEAD_CP) return t;
+  return cp.slice(0, FAQ_IMAGE_HEAD_CP).join('') + '……（表格全文略）';
+}
 async function searchKbContext(question, topK = 5, profileId) {
 // 向量链和关键词链互不依赖，并行跑（以前是串行等三段）；标准问答复用向量，拿到向量后再跑
 const vecChain = (async () => {
@@ -494,7 +509,10 @@ return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}
 const context = uniq
 .map((r, i) => {
 const where = [r.book, r.chapter, r.section].filter(Boolean).join('｜');
-return `【教材来源${i + 1}】《${r.book}》${where}，${fmtPage(r)}：\n${r.text}`;
+// FAQ 已采用时图片块正文只留开头（第七轮跟进，见 trimImageBlockForFaq）；
+// sentSources 与 refs 不动，核验与引用照旧。
+const body = faq ? trimImageBlockForFaq(r.text) : r.text;
+return `【教材来源${i + 1}】《${r.book}》${where}，${fmtPage(r)}：\n${body}`;
 })
 .join('\n\n');
 const refs = uniq.map((r, i) => ({
@@ -673,6 +691,7 @@ distance: r.distance,
 
 module.exports = router;
 module.exports.searchKbContext = searchKbContext;
+module.exports.trimImageBlockForFaq = trimImageBlockForFaq;
 module.exports.isElementNameQuestion = isElementNameQuestion;
 module.exports.extractElementNumbers = extractElementNumbers;
 module.exports.checkFaqElementGate = checkFaqElementGate;

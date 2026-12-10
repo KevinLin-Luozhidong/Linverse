@@ -1,0 +1,244 @@
+{
+ "key": "q8",
+ "q": "q8",
+ "rep": 1,
+ "stream": true,
+ "question": "葡萄糖缓慢氧化的化学方程式是什么",
+ "session": "q8",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 2,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "verified",
+  "gate": "retrieval",
+  "conversationId": 9008,
+  "kbRefs": [
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第七章 有机化合物",
+    "section": "",
+    "page_start": 85,
+    "page_end": 85,
+    "sourceNo": 1
+   }
+  ],
+  "kbCandidates": [
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第七章 有机化合物",
+    "section": "",
+    "page_start": 85,
+    "page_end": 85,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "page_start": 27,
+    "page_end": 28,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第七章 有机化合物",
+    "section": "",
+    "page_start": 84,
+    "page_end": 84,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第六章 化学反应与能量",
+    "section": "",
+    "page_start": 46,
+    "page_end": 47,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第六章 化学反应与能量",
+    "section": "",
+    "page_start": 42,
+    "page_end": 43,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 68
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "葡萄糖缓慢氧化的化学方程式是什么",
+  "topDistance": 0.504947929984574,
+  "faqDistances": [
+   0.408156032469148,
+   0.412216572362113
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第七章 有机化合物",
+    "section": "",
+    "pages": "85-85",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "pages": "27-28",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第七章 有机化合物",
+    "section": "",
+    "pages": "84-84",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第六章 化学反应与能量",
+    "section": "",
+    "pages": "46-47",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第六章 化学反应与能量",
+    "section": "",
+    "pages": "42-43",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "【教材插图】人教版高中化学必修第二册\n第七章 有机化合物\n第85页示意图图7-26 淀粉在人体内的变化：淀粉在人体内逐步水解为葡萄糖并氧化供能的过程\n标注：食物中的淀粉；(C₆H₁₀O₅)ₙ；糊精；(C₆H₁₀O₅)ₘ；(m<n)；麦芽糖；C₁₂H₂₂O₁₁；葡萄糖；C₆H₁₂O₆；缓慢氧化；酶；6CO₂+6H₂O\n公式：(C₆H₁₀O₅)ₙ；(C₆H₁₀O₅)ₘ；C₁₂H₂₂O₁₁；C₆H₁₂O₆；C₆H₁₂O₆+6O₂→6CO₂+6H₂O\n关系：淀粉→糊精；糊精→麦芽糖；麦芽糖→葡萄糖；葡萄糖→缓慢氧化",
+     "最终生成单糖。工业上一般用淀粉水解的方法生产葡萄糖。\nC₁₂H₂₂O₁₁+H₂O催化剂C₆H₁₂O₆+C₆H₁₂O₆\n蔗糖\n葡萄糖\n果糖\nC₁₂H₂₂O₁₁\n(C₆H₁₀O₅)ₙ+nH₂O催化剂nC₆H₁₂O₆\n淀粉（或纤维素）\n葡萄糖\nC₆H₁₂O₆\n（图7-26补录：葡萄糖缓慢氧化）C₆H₁₂O₆+6O₂→6CO₂+6H₂O\n摄入人体内的淀粉在酶的催化作用下也可以发生逐步\n水解，最终生成葡萄糖。葡萄糖经缓慢氧化转变为二氧化\n碳和水，同时放出能量（如图7-26）。食草动物的体内有\n纤维素水解酶，可将纤维素水解生成葡萄糖。人体内没有\n图7-26淀粉在人体内的变化\n类似的酶，无法吸收和利用纤维素。但食物中的纤维素能\n刺激肠道蠕动，有助于消化，因此人们应摄入一定量的蔬\n菜、水果和粗粮等含纤维素较多的食物。\n淀粉和纤维素也是重要的工业原料，二者水解生成的\n信息搜索\n葡萄糖在酶的催化下可以转变为乙醇。这个转化过程被广\n泛应用于酿酒和利用生物质生产燃料乙醇。\nC₆H₁₂O₆酶2C₂H₅OH+2CO₂↑\n葡萄糖\n二、蛋白质\n蛋白质是构成细胞的基本物质，存在于各类生物体内。\n一切重要的生命现象都与蛋白质密切相关。蛋白质是一类\n非常复杂的天然有机高分子，由碳、氢、氧、氮、硫等元\n素组成。蛋白质在酸、碱或酶的作用下能发生水解，生成\n多肽，多肽进一步水解，最终生成氨基酸。\n思考与讨论"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "（1）常用作保护气（如填充灯泡、焊接保护等）的物质是\n，原因是\n（2）常用作制冷剂的物质是\n，原因是\n。\n（3）能与酸反应生成盐，在常温下为气态的物质是\n；它与盐酸等强酸反应的离子方程式\n是\n。\n（4）在通常状况下是晶体，易溶于水，可用作氮肥，遇碱会放出有刺激性气味气体的一类物质\n是\n；它们与NaOH等强碱的溶液在加热条件下反应的离子方程式是\n4.非金属单质A经下图所示的过程可转化为含氧酸D，已知D为强酸。请回答下列问题。\nAO₂B\nO₂CH₂OD\n（1）若A在常温下为固体，B是能使品红溶液褪色的有刺激性气味的无色气体。\n①D的化学式是\n。\n②在工业生产中，B气体大量排放，被雨水吸收后形成的\n会污染环境。\n（2）若A在常温下为气体，C是红棕色的气体。\n①A、C的化学式分别是\n、\n。\n②D的浓溶液在常温下可与铜反应并生成C气体，该反应的化学方程式为\n该反应\n（填“属于”或“不属于”）氧化还原反应。\n5.浓硫酸与木炭在加热条件下可发生化学反应，为检验反应的产物，某同学设计了如下图所示的实\n验。请据此回答下列问题。\nไᆵᦻ\n௄ඵᆵᦻᨷ\nA\nల༻ዠ\nֶጚ໅๯ᦻভᰴ᪆༃ຍᆃ༦ඵ\nᦻ᨞໅๯\nB\nC\nD（1）A中的实验现象是\n，证明产物中有\n（2）B中的实验现象是\n，证明产物中有\n（3）装置C和D的作用是什么？"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "【教材插图】人教版高中化学必修第二册\n第七章 有机化合物\n第84页实验装置图7-23 葡萄糖与氢氧化铜反应：试管中葡萄糖与氢氧化铜反应生成砖红色氧化亚铜沉淀。\n标注：图7-23；葡萄糖与氢氧化铜反应\n关系：葡萄糖+氢氧化铜→氧化亚铜"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "催化的。酶比一般的催化剂具有更高的选择\n性和催化效率，而且是在正常体温的条件\n下发生作用，反应条件温和。受酶的启示，\n科学家开辟了设计和合成催化剂的新途径，\n正在研制具有生物酶某些特性的化学酶，以\n期实现“仿酶催化”。催化剂的神奇面纱至\n今尚未完全揭开，对催化剂的研究是当代化学\n一个极具魅力和应用前景的重要课题。\n图6-17氨氧化法制硝酸使用的网状\n铂-钯-铑合金催化剂\n二、化学反应的限度\n化学反应是按照化学方程式中的计量关系进行的，我们\n正是据此进行有关化学方程式的计算。你是否思考过这样的\n问题：一个化学反应在实际进行时（如化学实验、化工生产\n等），反应物是否会按化学方程式中的计量关系完全转变成\n产物？如果能，是在什么条件下？如果不能，原因是什么？\n我们知道，在SO₂与H₂O的反应中，由于生成物H₂SO₃不稳定，会部分地分解为SO₂与H₂O，该反应是一个可逆反应，不能进行到底。另外，我们学习过的H₂与N₂生成NH₃的反应也是可逆反应，同样不能进行到底。\n科学研究表明，很多化学反应都是可逆反应。在一定条件下，某个可逆反应在开始进行时，反应物的浓度最大，\n生成物浓度为零，因此正反应速率大于逆反应速率。随着\n反应的进行，反应物的浓度逐渐减小，正反应速率逐渐减\n小；生成物的浓度逐渐增大，逆反应速率逐渐增大。"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "在化学实验和日常生活中，我们经常观察到这样的\n现象：有的化学反应进行得快，有的化学反应进行得慢。\n思考与讨论\n你了解下图涉及的化学反应进行的快慢吗？反应的快慢程度与我们有什么关系？\n爆炸\n铁桥生锈\n牛奶变质\n溶洞形成\n图6-15快慢差别很大的化学变化不同的化学反应进行的快慢千差万别，快与慢是相对\n而言的，是一种定性的比较。在科学研究和实际应用中，对\n化学反应进行的快慢进行定量的描述或比较时，要使用同一\n定义或标准下的数据。与物理学中物体的运动快慢用速率表\n示类似，化学反应过程进行的快慢用反应速率来表示。\n化学反应速率通常用单位时间内反应物浓度的减小或\n生成物浓度的增大来表示（取正值）。浓度常以mol/L为单\n位，时间常以min（分）或s（秒）为单位，化学反应速率\n的单位相应为mol/(L·min)或mol/(L·s)。例如，某反应\n的反应物浓度在5min内由6mol/L变成了2mol/L，则\n以该反应物浓度的变化表示的该反应在这段时间内的平均\n0.8mol/(L·min)。\n反应速率为\n化学反应的速率往往受到反应条件的影响。例如，过\n氧化氢溶液在常温下分解放出氧气的速率很小，但是加入\n催化剂二氧化锰后，分解速率增大。像这样通过改变化学\n反应的条件来调控化学反应速率的情况，在实际的生产和生"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+葡萄糖缓慢氧化的化学方程式是：
+\[ C_6H_{12}O_6 + 6O_2 \rightarrow 6CO_2 + 6H_2O \]
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 7,
+  "qualifies16": false,
+  "sample": "葡萄糖缓慢氧化"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 6,
+  "qualifies16": false,
+  "sample": "的化学方程式"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "葡萄糖"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 5,
+  "qualifies16": false,
+  "sample": "化学方程式"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "的化学"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"葡萄糖缓慢氧化的化学方程式是：\n\\[ C_6H_{12}O_6 + 6O_2 \\rightarrow 6CO_2 + 6"}
+
+event: token
+data: {"text":"H_2O \\]\n"}
+
+event: done
+data: {"answer":"葡萄糖缓慢氧化的化学方程式是：\n\\[ C_6H_{12}O_6 + 6O_2 \\rightarrow 6CO_2 + 6H_2O \\]","thinkSeconds":3.3,"conversationId":9008,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[{"book":"人教版高中化学必修第二册","chapter":"第七章 有机化合物","section":"","page_start":85,"page_end":85,"sourceNo":1}],"kbCandidates":[{"book":"人教版高中化学必修第二册","chapter":"第七章 有机化合物","section":"","page_start":85,"page_end":85,"sourceNo":1},{"book":"人教版高中化学必修第二册","chapter":"第五章 化工生产中的重要非金属元素","section":"","page_start":27,"page_end":28,"sourceNo":2},{"book":"人教版高中化学必修第二册","chapter":"第七章 有机化合物","section":"","page_start":84,"page_end":84,"sourceNo":3},{"book":"人教版高中化学必修第二册","chapter":"第六章 化学反应与能量","section":"","page_start":46,"page_end":47,"sourceNo":4},{"book":"人教版高中化学必修第二册","chapter":"第六章 化学反应与能量","section":"","page_start":42,"page_end":43,"sourceNo":5}],"citationStatus":"verified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

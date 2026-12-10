@@ -1,0 +1,248 @@
+{
+ "key": "q2",
+ "q": "q2",
+ "rep": 1,
+ "stream": true,
+ "question": "余弦定理公式是什么",
+ "session": "q2",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 6,
+ "resetEvents": 1,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "workers",
+  "fallback": true,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "unverified",
+  "gate": "retrieval",
+  "conversationId": 9002,
+  "kbRefs": [],
+  "kbCandidates": [
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 42,
+    "page_end": 43,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 43,
+    "page_end": 43,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 46,
+    "page_end": 47,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 44,
+    "page_end": 45,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 48,
+    "page_end": 49,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 247
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "余弦定理公式是什么",
+  "topDistance": 0.39871346950531,
+  "faqDistances": [
+   0.320932588466093,
+   0.345567464828491
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "42-43",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "43-43",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "46-47",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "44-45",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "48-49",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "１．余弦定理\n我们知道，两边和它们的夹角分别相等的两个三角形全等．这说明，给定两边及其夹\n角的三角形是唯一确定的．也就是说，三角形的其他边、角都可以用这两边及其夹角来表\n示．那么，表示的公式是什么？\n在△ABC中，三个角A，B，C所对的边分别是a，b，c，怎样用a，b和C表\n示c？\n因为涉及的是三角形的两边长和它们的夹角，所以我们\n考虑用向量的数量积来探究．\n如图６．４－８，设CB→＝a，CA→＝b，AB→＝c，那么\nc＝a－b．\n①\n我们的研究目标是用a，b和C表示c，联想到数\n量积的性质c·c＝c²，可以考虑用向量c（即a－b）与其\n图６．４－８\n自身作数量积运算．\n由①得\nc²＝c·c＝（a－b）·（a－b）\n＝a·a＋b·b－２a·b\n＝a²＋b²－２abｃｏｓC．\n所以\nc²＝a²＋b²－２abｃｏｓC．\n同理可得\na²＝b²＋c²－２bcｃｏｓA，\nb²＝c²＋a²－２caｃｏｓB．\n【旁注:从这里的推导过程，】\n【旁注:你感受到向量运算的力量】\n【旁注:了吗？】于是，我们得到了三角形中边角关系的一个重要定理：\n余弦定理（ｃｏｓｉｎｅｔｈｅｏｒｅｍ）三角形中任何一边的平\n方，等于其他两边平方的和减去这两边与它们夹角的余弦的\n积的两倍．即\na²＝b²＋c²－２bcｃｏｓA，"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "b²＝c²＋a²－２caｃｏｓB，\nc²＝a²＋b²－２abｃｏｓC．\n利用余弦定理，我们可以从三角形已知的两边及其夹角直接求出第三边．\n余弦定理指出了三角形的三条边与其中的一个角之间的关系．应用余弦定理，我\n们可以解决已知三角形的三边确定三角形的角的问题，怎么确定呢？\n由余弦定理，可以得到如下推论：\nｃｏｓA＝（b²＋c²－a²）/２bc，\nｃｏｓB＝（c²＋a²－b²）/２ca，\nｃｏｓC＝（a²＋b²－c²）/２ab．\n利用推论，可以由三角形的三边直接计算出三角形的三个角．\n从余弦定理及其推论可以看出，三角函数把几何中关于三角形的定性结论变成了可定\n量计算的公式．\n勾股定理指出了直角三角形中三边之间的关系，余弦定理则指出了三角形的三条\n边与其中的一个角之间的关系．你能说说这两个定理之间的关系吗？\n如果△ABC中有一个角是直角，例如，C＝９０°，这时ｃｏｓC＝０．由余弦定理可得\nc²＝a²＋b²，这就是勾股定理．由此可见，余弦定理是勾股定理的推广，而勾股定理是余\n弦定理的特例．\n一般地，三角形的三个角A，B，C和它们的对边a，b，c叫做三角形的元素．已知\n三角形的几个元素求其他元素的过程叫做解三角形（ｓｏｌｖｉｎｇａｔｒｉａｎｇｌｅ）．\n例５在△ABC中，已知b＝６０ｃｍ，c＝３４ｃｍ，A＝４１°，解这个三角形（角度精确"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "b/ｓｉｎBｓｉｎC＝c．\n因此\na/ｓｉｎAｓｉｎBｓｉｎC＝b＝c．\n当△ABC是钝角三角形时，不妨设A为钝角（如图６．４－１１）．_B\n过点A作与AC→垂直的单位向量j，则j与AB→的夹角为A－π/２，j\n与CB→的夹角为π/２－C．仿照上述方法，同样可得\n图６．４－１１\na/ｓｉｎAｓｉｎBｓｉｎC＝b＝c．\n综上，我们得到下面的定理：\n正弦定理（ｓｉｎｅｔｈｅｏｒｅｍ）在一个三角形中，各边和它\n所对角的正弦的比相等，即\na/ｓｉｎAｓｉｎBｓｉｎC＝b＝c．\n正弦定理给出了任意三角形中三条边与它们各自所对的\n角的正弦之间的一个定量关系．利用正弦定理，不仅可以解\n决“已知两角和一边，解三角形”的问题，还可以解决“已\n【旁注:这个公式表达形式的】\n【旁注:统一性、对称性，不仅使】\n【旁注:结果更和谐优美，而且更】\n【旁注:突显了三角形边角关系的】\n【旁注:本质．】知两边和其中一边的对角，解三角形”的问题．\n以上我们利用向量方法获得了正弦定理、余弦定理．事实上，探索和证明这两个定理\n的方法很多，有些方法甚至比上述方法更加简洁．你还能想到其他方法吗？\n例７在△ABC中，已知A＝１５°，B＝４５°，c＝３＋√３，解这个三角形．\n解：由三角形内角和定理，得\nC＝１８０°－（A＋B）＝１８０°－（１５°＋４５°）＝１２０°．"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "１．（１）在△ABC中，已知b＝１２．９ｃｍ，c＝１５．４ｃｍ，A＝４２．３°，解这个三角形（角度精确到０．１°，\n边长精确到０．１ｃｍ）；\n（２）在△ABC中，已知a＝５，b＝２，C＝π/３，求c．\n２．在△ABC中，已知a＝２，b＝√２，c＝√３＋１，解这个三角形．\n３．在△ABC中，已知b＝５，c＝２，锐角A满足ｓｉｎA＝√２３１/２０，求C（精确到１°）．２．正弦定理\n余弦定理及其推论分别给出了已知两边及其夹角、已知三边直接解三角形的公\n式．如果已知两角和一边，是否也有相应的直接解三角形的公式呢？\n在初中，我们得到了三角形中等边对等角的结论．实际上，三角形中还有大边对大\n角，小边对小角的边角关系．从量化的角度看，可以将这个边、角关系转化为：\n在△ABC中，设A的对边为a，B的对边为b，求A，B，a，b之间的定量关系．\n如果得出了这个定量关系，那么就可以直接解决“在△ABC中，已知A，B，a，求\nb”的问题．\n我们从熟悉的直角三角形的边、角关系的分析入手．根据锐角三角函\n数，在Ｒｔ△ABC中（如图６．４－９），有\nｓｉｎA＝ba/c，\nｓｉｎB＝c，\n显然，上述两个关系式在一般三角形中不成立．观察发现，它们有一个\n图６．４－９\n共同元素c，利用它把两个式子联系起来，可得\na/ｓｉｎAｓｉｎB＝b＝c．"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "＝√２（ｓｉｎ４５°ｃｏｓ３ｓｉｎ３０°０°－ｃｏｓ４５°ｓｉｎ３０°）\n＝√２×（√２×√１３/２－√２/２×１/２）＝√３－１．/２\n２\n由三角函数的性质可知，在区间（０，π）内，余弦函数单调递减，所以利用余弦定\n理求角，只有一解；正弦函数在区间（０，π/２）内单调递增，在区间（π，π）内单调递减，所/２\n以利用正弦定理求角，可能有两解．\n１．完成下列解三角形问题（角度精确到１°，边长精确到１ｃｍ）：\n（１）在△ABC中，已知A＝６０°，B＝４５°，c＝２０ｃｍ；\n（２）在△ABC中，已知a＝２０ｃｍ，b＝１１ｃｍ，B＝３０°．\n２．（１）在△ABC中，已知a＝２，c＝２３√/３，A＝１２０°，求b和C；\n（２）在△ABC中，已知b＝２，A＝４５°，C＝７５°，求c．\n３．在△ABC中，已知ｃｏｓA＝４/５，B＝π/３，b＝√３，求a，c．\n３．余弦定理、正弦定理应用举例\n在实践中，我们经常会遇到测量距离、高度、角度等实际问\n题．解决这类问题，通常需要借助经纬仪以及卷尺等测量角和距\n离的工具进行测量．\n具体测量时，我们常常遇到“不能到达”的困难，这就需要\n设计恰当的测量方案．下面我们通过几道例题来说明这种情况．需\n要注意的是，题中为什么要给出这些已知条件，而不是其他的条\n经纬仪件．"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+余弦定理是指三角形中任何一边的平方，等于其他两边平方的和减去这两边与它们夹角的余弦的积的两倍。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 40,
+  "qualifies16": true,
+  "sample": "三角形中任何一边的平方，等于其他两边平方的和减去这两边与它们夹角的余弦的积的两倍"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 5,
+  "qualifies16": false,
+  "sample": "余弦定理是"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "余弦定理"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "余弦定理"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "余弦定理"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"余弦定理公式是：\n\\[ c^2 = a^2 + b^2 - 2ab \\cos C \\]\n\\[ a^2 = b^2 + c"}
+
+event: token
+data: {"text":"^2 - 2bc \\cos A \\]\n\\[ b^2 = c^2 + a^2 - 2ca \\cos B \\]\n\n其中，\\("}
+
+event: token
+data: {"text":" a \\)、\\( b \\)、\\( c \\) 分别是三角形的三边，\\( A \\)、\\( B \\)、\\( C \\) 分别是对"}
+
+event: token
+data: {"text":"应于这三边的角。\n\n【教材来源1】《人教A版高中数学必修第二册》人教A版高中数学必修第二册｜第六章 平面向量及其应用，第"}
+
+event: token
+data: {"text":"42-43页。"}
+
+event: reset
+data: {}
+
+event: token
+data: {"text":"余弦定理是指三角形中任何一边的平方，等于其他两边平方的和减去这两边与它们夹角的余弦的积的两倍。"}
+
+event: done
+data: {"answer":"余弦定理是指三角形中任何一边的平方，等于其他两边平方的和减去这两边与它们夹角的余弦的积的两倍。","thinkSeconds":8.1,"conversationId":9002,"model":"workers","fallback":true,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[],"kbCandidates":[{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":42,"page_end":43,"sourceNo":1},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":43,"page_end":43,"sourceNo":2},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":46,"page_end":47,"sourceNo":3},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":44,"page_end":45,"sourceNo":4},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":48,"page_end":49,"sourceNo":5}],"citationStatus":"unverified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

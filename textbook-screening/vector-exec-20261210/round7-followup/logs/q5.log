@@ -1,0 +1,231 @@
+{
+ "key": "q5",
+ "q": "q5",
+ "rep": 1,
+ "stream": true,
+ "question": "read 的过去式和过去分词是什么",
+ "session": "q5",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "unverified",
+  "gate": "retrieval",
+  "conversationId": 9005,
+  "kbRefs": [],
+  "kbCandidates": [
+   {
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 115,
+    "page_end": 115,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 99,
+    "page_end": 99,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 114,
+    "page_end": 114,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 125,
+    "page_end": 125,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 126,
+    "page_end": 126,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 30
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "read 的过去式和过去分词是什么",
+  "topDistance": 0.513688238106755,
+  "faqDistances": [
+   0.491765995024862,
+   0.509822801048238
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "115-115",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "99-99",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "114-114",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "125-125",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "126-126",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第二册\nWORKBOOK\n第115页表格 Irregular Verbs：不规则动词表（Irregular Verbs）第 2 页：read–write，共 42 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；read /riːd/ read /red/ read /red/；ride rode ridden；ring rang rung；rise rose risen；run ran run；say said said；see saw seen；sell sold sold；send sent sent；set set set；shake shook shaken；shine shone shone；shoot shot shot；show showed shown；shut shut shut；sing sang sung；sit sat sat；sleep slept slept；slide slid slid；smell smelt/smelled smelt/smelled；speak spoke spoken；speed sped/speeded sped/speeded；spell spelt/spelled spelt/spelled；spend spent spent；spread spread spread；stand stood stood；steal stole stolen；stick stuck stuck；strike struck struck/stricken；sweep swept swept；swim swam swum；take took taken；teach taught taught；tell told told；think thought thought；throw threw thrown；understand understood understood；upset upset upset；wake woke woken；wear wore worn；win won won；write wrote written"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "People last saw the lost girl playing near the river. → The lost girl was last seen playing near the river.\n要注意，主动语态中作宾语补足语的不带to 的不定式，在变为被动语态时必须带to。例如：\nThe engineer made the robot clean the windows of the tall building. →\nThe robot was made to clean the windows of the tall building.\nIII Past Participles 过去分词（1）\n非谓语动词主要指动词不定式（Inﬁnitives）、动词-ing 形式（The -ing form）和过去分词（Past\nparticiples）三种动词形式。初中阶段已介绍过动词不定式和-ing 形式的部分用法。高中阶段除了继续介绍\n这两种非谓语动词形式的用法，还要介绍动词的过去分词的用法。\n规则动词的过去分词由动词原形加-ed 构成。不规则动词的过去分词没有统一的构成规则。过去分词\n一般表示完成的和被动的动作。过去分词在句子中一般可以用作定语（the attribute）、宾语补足语（the\nobject complement）、表语（the predicative）和状语（the adverbial），但不能单独构成谓语。\nGrammar\n否定式\n疑问式\nHave I\nI have\nHas he/she/it\nHe/She/It has\nnot\nbeen\nHave we\nWe have\nbeen\nasked ...?"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第二册\nWORKBOOK\n第114页表格 Irregular Verbs：不规则动词表（Irregular Verbs）第 1 页：be–quit，共 64 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；be (am, is, are) was, were been；bear bore born, borne；beat beat beaten；become became become；begin began begun；blow blew blown；break broke broken；bring brought brought；build built built；burn burnt/burned burnt/burned；buy bought bought；catch caught caught；choose chose chosen；come came come；cost cost cost；cut cut cut；deal dealt dealt；dig dug dug；do (does) did done；draw drew drawn；dream dreamt/dreamed dreamt/dreamed；drink drank drunk；drive drove driven；eat ate eaten；fall fell fallen；feed fed fed；feel felt felt；fight fought fought；find found found；fly flew flown；forget forgot forgotten；forgive forgave forgiven；get got got/gotten；give gave given；go went gone；grow grew grown；hang hung hung；have (has) had had；hear heard heard；hide hid hidden；hit hit hit；hold held held；hurt hurt hurt；keep kept kept；know knew known；lay laid laid；lead led led；lean leant/leaned leant/leaned；learn learnt/learned learnt/learned；leave left left；lend lent lent；let let let；lie (躺) lay lain；light lit/lighted lit/lighted；lose lost lost；make made made；mean meant meant；meet met met；mistake mistook mistaken；overcome overcame overcome；oversleep overslept overslept；pay paid paid；put put put；quit quit quit",
+     "Past tense\nPast participle\nPast tense\nPast participle\nget\ngot\ngot/gotten\nbe (am, is, are) was, were\nbeen\nbear\ngive\ngave\ngiven\nbore\nborn, borne\nwent\nbeat\ngo\ngone\nbeat\nbeaten\ngrow\nbecome\nbecame\ngrew\ngrown\nbecome\nhung\nhang\nhung\nbegin\nbegan\nbegun\nhave (has)\nblew\nhad\nhad\nblow\nblown\nhear\nbreak\nheard\nheard\nbroke\nbroken\nbring\nhide\nhid\nhidden\nbrought\nbrought\nhit\nhit\nhit\nbuild\nbuilt\nbuilt\nhold\nheld\nburn\nburnt/burned\nheld\nburnt/burned\nhurt\nhurt\nhurt\nbuy\nbought\nbought\ncatch\nkeep\nkept\nkept\ncaught\ncaught\nchoose\nchose\nknow\nknew\nknown\nchosen\ncome\ncame\nlay\nlaid\nlaid\ncome\nlead\nled\nled\ncost\ncost\ncost\ncut\nlean\nleant/leaned\nleant/leaned\ncut\ncut\ndeal\nlearn\nlearnt/learned\nlearnt/learned\ndealt\ndealt\nleave\nleft\nleft\ndig\ndug\ndug\nlend\nlent\nlent\ndo (does)\ndid\ndone\ndrew\nlet\nlet\nlet\ndraw\ndrawn\nlie ( 躺)\nlay\nlain\ndream\n"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nWORKBOOK\n第125页表格 Irregular Verbs 不规则动词：不规则动词表（Irregular Verbs）第 1 页：be–ride，共 64 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；be (am, is, are) was, were been；bear bore born, borne；beat beat beaten；become became become；begin began begun；blow blew blown；break broke broken；bring brought brought；build built built；burn burnt/burned burnt/burned；buy bought bought；catch caught caught；choose chose chosen；come came come；cost cost cost；cut cut cut；deal dealt dealt；dig dug dug；do (does) did done；draw drew drawn；dream dreamt/dreamed dreamt/dreamed；drink drank drunk；drive drove driven；eat ate eaten；fall fell fallen；feed fed fed；feel felt felt；fight fought fought；find found found；fly flew flown；forget forgot forgotten；get got got/gotten；give gave given；go went gone；grow grew grown；hang hung hung；have (has) had had；hear heard heard；hide hid hidden；hit hit hit；hold held held；hurt hurt hurt；keep kept kept；know knew known；lay laid laid；lead led led；learn learnt/learned learnt/learned；leave left left；lend lent lent；let let let；lie（躺） lay lain；light lit/lighted lit/lighted；lose lost lost；make made made；mean meant meant；meet met met；mistake mistook mistaken；overcome overcame overcome；oversleep overslept overslept；pay paid paid；put put put；quit quit quit；read /riːd/ read /red/ read /red/；ride rode ridden"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nWORKBOOK\n第126页表格 Irregular Verbs：不规则动词表（Irregular Verbs）第 2 页：ring–write，共 38 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；ring rang rung；rise rose risen；run ran run；say said said；see saw seen；sell sold sold；send sent sent；set set set；shake shook shaken；shine shone shone；show showed shown；shut shut shut；sing sang sung；sit sat sat；sleep slept slept；slide slid slid；smell smelt/smelled smelt/smelled；speak spoke spoken；speed sped/speeded sped/speeded；spell spelt/spelled spelt/spelled；spend spent spent；spread spread spread；stand stood stood；steal stole stolen；stick stuck stuck；strike struck struck/stricken；sweep swept swept；swim swam swum；take took taken；teach taught taught；tell told told；think thought thought；throw threw thrown；understand understood understood；wake woke woken；wear wore worn；win won won；write wrote written"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+read 的过去式是 read，过去分词也是 read。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "read"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "过去分词"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "过去分词"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "read"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "read"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"read 的过去式是 read，过去分词也是 read。\n\n"}
+
+event: done
+data: {"answer":"read 的过去式是 read，过去分词也是 read。","thinkSeconds":2.5,"conversationId":9005,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[],"kbCandidates":[{"book":"人教版高中英语必修第二册","chapter":"WORKBOOK","section":"","page_start":115,"page_end":115,"sourceNo":1},{"book":"人教版高中英语必修第二册","chapter":"WORKBOOK","section":"","page_start":99,"page_end":99,"sourceNo":2},{"book":"人教版高中英语必修第二册","chapter":"WORKBOOK","section":"","page_start":114,"page_end":114,"sourceNo":3},{"book":"人教版高中英语必修第一册","chapter":"WORKBOOK","section":"","page_start":125,"page_end":125,"sourceNo":4},{"book":"人教版高中英语必修第一册","chapter":"WORKBOOK","section":"","page_start":126,"page_end":126,"sourceNo":5}],"citationStatus":"unverified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

@@ -1,0 +1,304 @@
+{
+ "key": "q12",
+ "q": "q12",
+ "rep": 1,
+ "stream": true,
+ "question": "正六边形里向量 OA 等于 CB 怎么证明",
+ "session": "q12",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 18,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "unverified",
+  "gate": "retrieval",
+  "conversationId": 9012,
+  "kbRefs": [],
+  "kbCandidates": [
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 24,
+    "page_end": 24,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 4,
+    "page_end": 4,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 4,
+    "page_end": 5,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 63,
+    "page_end": 64,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "page_start": 7,
+    "page_end": 8,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 1052
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "正六边形里向量 OA 等于 CB 怎么证明",
+  "topDistance": 0.347891090998843,
+  "faqDistances": [
+   0.44300747597128,
+   0.44536856142469
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "24-24",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "4-4",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "4-5",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "63-64",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教A版高中数学必修第二册",
+    "chapter": "第六章 平面向量及其应用",
+    "section": "",
+    "pages": "7-8",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "（２）如图（２），在四边形ABCD中，计算AB→＋BC→＋CD→＋DA→；\n（３）如图（３），在n边形A₁A₂A₃…A_n中，A₁A→₂＋A₂A→₃＋A₃A→₄＋…＋A_n₋₁A→_n＋A_nA→₁＝？\n证明你的结论．\nA4A5\nB\nA3\nA2\nC\nA1\nD\nAn\n（１）\n（２）\n（３）\n（第１７题）\n１８．已知a＝４，b＝３，且（２a－３b）·（２a＋b）＝６１，求a与b的夹角θ．\n１９．已知a＝８，b＝１０，且a＋b＝１６，求a与b的夹角θ（精确到１°）．（可用计算工具）\n２０．已知a是非零向量，b≠c，求证：\na·b＝a·c⇔a⊥（b－c）．\n２１．已知△ABC的外接圆圆心为O，且２AO→＝AB→＋AC→，OA→＝AB→，则向量BA→在向量BC→\n上的投影向量为（）．\n（Ａ）１/４BC→\n（Ｂ）√３/４BC→\n（Ｃ）－１/４BC→\n（Ｄ）－√３/４BC→\n２２．如图，O是平行四边形ABCD外一点，用OA→，OB→，OC→表示OD→．\nO\nB\nC\n（第２２题）\n２３．已知O为四边形ABCD所在平面内一点，且向量OA→，OB→，OC→，OD→满足等式OA→＋OC→＝\nOB→＋OD→．\n（１）作出满足条件的四边形ABCD．\n（２）四边形ABCD有什么特点？请证明你的猜想．\n２４．如图，在⊙C中，是不是只需知道⊙C的半径或弦AB的长度，就可"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "【教材插图】人教A版高中数学必修第二册\n第六章 平面向量及其应用\n第4页几何图图 6.1-8：展示了正六边形中的向量关系，用于说明向量的加法、减法或相等关系。\n标注：A；B；C；D；E；F；O\n关系：向量 OA, OB, OC 用粉色箭头标出；六边形 ABCDEF 为蓝色线条；O 为六边形中心"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "都可以平移到同一条直线上，因此，平行向量也叫做共线向量（ｃｏｌｌｉｎｅａｒｖｅｃｔｏｒｓ）．\na\n图６．１－７\n例２如图６．１－８，设O是正六边形ABCDEF的中心．\n（１）写出图中的共线向量；\n（２）分别写出图中与OA→，OB→，OC→相等的向量．\n解：（１）OA→，CB→，DO→，FE→是共线向量；\nOB→，DC→，EO→，AF→是共线向量；\nOC→，AB→，ED→，FO→是共线向量．\n（２）OA→＝CB→＝DO→；\n图６．１－８\nOB→＝DC→＝EO→；\nOC→＝AB→＝ED→＝FO→．\n１．下列量中哪些是向量？\n悬挂物受到的拉力，压强，摩擦力，频率，加速度．\n２．画两条有向线段，分别表示一个竖直向下、大小为１８Ｎ的力和一\n个水平向左、大小为２８Ｎ的力．（用１ｃｍ长表示１０Ｎ）\n３．指出图中各向量的长度．（规定小方格的边长为０．５）\n４．将向量用具有同一起点O的有向线段表示．\n（１）当OM→与ON→是相等向量时，判断终点M与N的位置关系；\n（２）当OM→与ON→是平行向量，且OM→＝２ON→＝１时，求向量\n（第３题）\nMN→的长度，并判断MN→的方向与ON→的方向之间的关系．习题６．１\n１．在如图所示的坐标纸（规定小方格的边长为１）中，用直尺和圆规画出下列向量：\n（１）OA→＝４，点A在点O正南方向；"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "因为CB→⊥AC→，\n所以AC→·CB→＝０．\n因此AB→₂＝AC→₂＋CB→₂．\nC\nB\n这个证明仅仅用到了“三角形回路（向量加法）”和数量积运算，\n图１\n而且证明过程是程序化的，充分体现了向量运算的作用，确实简单多了．\n下面请同学们以向量为工具，展开一次数学探究之旅吧．\nTI_`$abcO\"#5d`efg$hi\n三角形是简单而重要的平面图形，它是平面几何研究的主角．初中我们对三角形进行\n了较深入的研究，获得了许多性质．在数学研究中，常常用新的工具、新的方法对已研究\n过的对象进行再研究，这不仅可以站在新的高度重新审视研究对象，加深对数学对象的认\n识，而且可以有所发现．因此，以向量为工具对三角形进行再研究是非常有意义的．\n１．回顾初中研究三角形的过程，从研究的思路、内容、方法等角度进行梳理，并列\n出已经得到的结论．\n２．用向量方法对已证的结论进行证明，总结用向量方法处理几何问题的基本程序，\n并与平面几何中的推理论证过程进行比较，阐述各自的特点．３．用向量方法证明以往未加证明或你自己新发现的结论．\n例如，在八年级，我们曾经学过三角形的中线，知道“三角形的三条中线相交于一\n点，这个交点叫做三角形的重心”．而物理学知识告诉我们，重心是物体各部分所受重力\n的合力的作用点，形状规则且密度均匀的物体的重心就是它的几何中心．"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "因此，位移AC→可以看作位移AB→与BC→合成的．数的加法启发我们，从运算\n的角度看，AC→可以看作AB→与BC→的和，即位移的合成可以看作向量的加法．\n如图６．２－２，已知非零向量a，b，在平面内取任意一点A，作AB→＝a，BC→＝b，则\n向量AC→叫做a与b的和，记作a＋b，即a＋b＝AB→＋BC→＝AC→．\nC\na\n图６．２－２求两个向量和的运算，叫做向量的加法．这种求向量和的方法，称为向量加法的三角\n形法则．位移的合成可以看作向量加法三角形法则的物理模型．\n我们再来看力的合成问题．\n如图６．２－３，在光滑的平面上，一个物体同时受到两个\n外力F₁与F₂的作用，你能作出这个物体所受的合力F吗？\n图６．２－３\n我们知道，合力F在以OA，OB为邻边的平行四边形的对角线上，并且大小等于这\n条对角线的长．从运算的角度看，F可以看作F₁与F₂的和，即力的合成可以看作向量的\n加法．\n如图６．２－４，以同一点O为起点的两个已知向量a，\nb，以OA，OB为邻边作▱OACB，则以O为起点的向量\nOC→（OC是▱OACB的对角线）就是向量a与b的和．我们\n把这种作两个向量和的方法叫做向量加法的平行四边形法\n则．力的合成可以看作向量加法平行四边形法则的物理模型．\n图６．２－４\n向量加法的平行四边形法则与三角形法则一致吗？"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+要证明正六边形中向量 \( \overrightarrow{OA} \) 等于 \( \overrightarrow{CB} \)，我们可以使用坐标系来简化证明过程。
+
+假设正六边形的中心 \( O \) 为坐标原点，\( OA \) 的方向为 \( x \) 轴的正方向。设正六边形的边长（半径）为 \( r > 0 \)，相邻顶点与中心的夹角为 \( 60^\circ \)。
+
+根据这些信息，可以得到以下顶点的坐标：
+- \( O = (0, 0) \)
+- \( A = (r, 0) \)
+- \( B = \left(\frac{r}{2}, \frac{\sqrt{3}r}{2}\right) \)
+- \( C = \left(-\frac{r}{2}, \frac{\sqrt{3}r}{2}\right) \)
+
+现在我们来计算向量 \( \overrightarrow{OA} \) 和 \( \overrightarrow{CB} \) 的坐标。
+
+1. 向量 \( \overrightarrow{OA} \):
+\[ \overrightarrow{OA} = A - O = \left(r, 0\right) - \left(0, 0\right) = \left(r, 0\right) \]
+
+2. 向量 \( \overrightarrow{CB} \):
+\[ \overrightarrow{CB} = B - C = \left(\frac{r}{2}, \frac{\sqrt{3}r}{2}\right) - \left(-\frac{r}{2}, \frac{\sqrt{3}r}{2}\right) = \left(\frac{r}{2} - \left(-\frac{r}{2}\right), \frac{\sqrt{3}r}{2} - \frac{\sqrt{3}r}{2}\right) = \left(r, 0\right) \]
+
+通过以上计算可以看出，向量 \( \overrightarrow{OA} \) 和 \( \overrightarrow{CB} \) 的坐标完全相同，都是 \( (r, 0) \)。
+
+因此，我们可以得出结论：
+\[ \overrightarrow{OA} = \overrightarrow{CB} \]
+
+这个结论是通过坐标系的设置和简单的向量减法得出的，不需要额外的对称性假设或其他复杂的几何推理。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "的夹角"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 5,
+  "qualifies16": false,
+  "sample": "正六边形中"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "正六边形"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "证明过程"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "边形的"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"要证明正六边形中向量 \\( \\overrightarrow{OA} \\) 等于 \\( \\overrightarrow{C"}
+
+event: token
+data: {"text":"B} \\)，我们可以使用坐标系来简化证明过程。\n\n假设正六边形的中心 \\( O \\) 为坐标原点，\\( OA \\) 的方"}
+
+event: token
+data: {"text":"向为 \\( x \\) 轴的正方向。设正六边形的边长（半径）为 \\( r > 0 \\)，相邻顶点与中心的夹角为 \\( 60"}
+
+event: token
+data: {"text":"^\\circ \\)。\n\n根据这些信息，可以得到以下顶点的坐标：\n- \\( O = (0, 0) \\)\n- \\( A = "}
+
+event: token
+data: {"text":"(r, 0) \\)\n- \\( B = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\ri"}
+
+event: token
+data: {"text":"ght) \\)\n- \\( C = \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\rig"}
+
+event: token
+data: {"text":"ht) \\)\n\n现在我们来计算向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrighta"}
+
+event: token
+data: {"text":"rrow{CB} \\) 的坐标。\n\n1. 向量 \\( \\overrightarrow{OA} \\):\n\\[ \\overr"}
+
+event: token
+data: {"text":"ightarrow{OA} = A - O = \\left(r, 0\\right) - \\left(0, 0\\right"}
+
+event: token
+data: {"text":") = \\left(r, 0\\right) \\]\n\n2. 向量 \\( \\overrightarrow{CB} \\):\n\\"}
+
+event: token
+data: {"text":"[ \\overrightarrow{CB} = B - C = \\left(\\frac{r}{2}, \\frac{\\sq"}
+
+event: token
+data: {"text":"rt{3}r}{2}\\right) - \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\"}
+
+event: token
+data: {"text":"right) = \\left(\\frac{r}{2} - \\left(-\\frac{r}{2}\\right), \\fra"}
+
+event: token
+data: {"text":"c{\\sqrt{3}r}{2} - \\frac{\\sqrt{3}r}{2}\\right) = \\left(r, 0\\ri"}
+
+event: token
+data: {"text":"ght) \\]\n\n通过以上计算可以看出，向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overr"}
+
+event: token
+data: {"text":"ightarrow{CB} \\) 的坐标完全相同，都是 \\( (r, 0) \\)。\n\n因此，我们可以得出结论：\n\\[ \\"}
+
+event: token
+data: {"text":"overrightarrow{OA} = \\overrightarrow{CB} \\]\n\n这个结论是通过坐标系的设置和简"}
+
+event: token
+data: {"text":"单的向量减法得出的，不需要额外的对称性假设或其他复杂的几何推理。"}
+
+event: done
+data: {"answer":"要证明正六边形中向量 \\( \\overrightarrow{OA} \\) 等于 \\( \\overrightarrow{CB} \\)，我们可以使用坐标系来简化证明过程。\n\n假设正六边形的中心 \\( O \\) 为坐标原点，\\( OA \\) 的方向为 \\( x \\) 轴的正方向。设正六边形的边长（半径）为 \\( r > 0 \\)，相邻顶点与中心的夹角为 \\( 60^\\circ \\)。\n\n根据这些信息，可以得到以下顶点的坐标：\n- \\( O = (0, 0) \\)\n- \\( A = (r, 0) \\)\n- \\( B = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\)\n- \\( C = \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) \\)\n\n现在我们来计算向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标。\n\n1. 向量 \\( \\overrightarrow{OA} \\):\n\\[ \\overrightarrow{OA} = A - O = \\left(r, 0\\right) - \\left(0, 0\\right) = \\left(r, 0\\right) \\]\n\n2. 向量 \\( \\overrightarrow{CB} \\):\n\\[ \\overrightarrow{CB} = B - C = \\left(\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) - \\left(-\\frac{r}{2}, \\frac{\\sqrt{3}r}{2}\\right) = \\left(\\frac{r}{2} - \\left(-\\frac{r}{2}\\right), \\frac{\\sqrt{3}r}{2} - \\frac{\\sqrt{3}r}{2}\\right) = \\left(r, 0\\right) \\]\n\n通过以上计算可以看出，向量 \\( \\overrightarrow{OA} \\) 和 \\( \\overrightarrow{CB} \\) 的坐标完全相同，都是 \\( (r, 0) \\)。\n\n因此，我们可以得出结论：\n\\[ \\overrightarrow{OA} = \\overrightarrow{CB} \\]\n\n这个结论是通过坐标系的设置和简单的向量减法得出的，不需要额外的对称性假设或其他复杂的几何推理。","thinkSeconds":9.5,"conversationId":9012,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[],"kbCandidates":[{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":24,"page_end":24,"sourceNo":1},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":4,"page_end":4,"sourceNo":2},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":4,"page_end":5,"sourceNo":3},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":63,"page_end":64,"sourceNo":4},{"book":"人教A版高中数学必修第二册","chapter":"第六章 平面向量及其应用","section":"","page_start":7,"page_end":8,"sourceNo":5}],"citationStatus":"unverified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

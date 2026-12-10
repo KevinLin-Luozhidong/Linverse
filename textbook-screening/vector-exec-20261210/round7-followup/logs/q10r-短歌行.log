@@ -1,0 +1,230 @@
+{
+ "key": "q10r-短歌行",
+ "q": "q10r",
+ "rep": 1,
+ "stream": true,
+ "question": "短歌行是哪一课",
+ "session": "q10r-4",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "unverified",
+  "gate": "retrieval",
+  "conversationId": 9039,
+  "kbRefs": [],
+  "kbCandidates": [
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "page_start": 57,
+    "page_end": 58,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "page_start": 69,
+    "page_end": 70,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "page_start": 59,
+    "page_end": 60,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "page_start": 61,
+    "page_end": 61,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "page_start": 68,
+    "page_end": 68,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 12
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "短歌行是哪一课",
+  "topDistance": 0.545991651116556,
+  "faqDistances": [
+   0.522365767116212,
+   0.533945564501946
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "pages": "57-58",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "pages": "69-70",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "pages": "59-60",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "pages": "61-61",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第三单元",
+    "section": "",
+    "pages": "68-68",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "优美的古诗词是中华传统文化的瑰宝，蕴含着中\n华儿女代代相传的文化基因。阅读古诗词作品，可以\n体味古人丰富的情感、深邃的思想、多样的人生，加\n深对社会的思考，增强对人生的感悟，激发对中华优\n秀传统文化的热爱之情。\n本单元汇集了不同时期、不同体式的诗词名作。\n曹操对“天下归心”的渴望，陶渊明“复得返自然”\n的淡泊，展示了两种不同的人生状态；李白驰骋想象\n的豪迈，杜甫登高望远的悲凉，白居易“同是天涯沦\n落人”的慨叹，表现出各自的人生境遇和情感世界；\n苏轼、辛弃疾词的豪放，李清照词的婉约，则展示出\n宋词不同的审美追求。\n学习本单元，要逐步掌握古诗词鉴赏的基本方法，\n认识古诗词的当代价值，增强对中华优秀传统文化的\n传承意识。要在诵读和想象中感受诗歌的意境，欣赏\n其独特的艺术魅力；感受诗人的精神世界，体会诗人\n对社会的思考与对人生的感悟，提高自身的思想修养\n和文化品位；尝试写作文学短评。\n7\n短歌行a\n曹 操\n对酒当歌b，人生几何c！\n譬如朝露，去日苦多d。\n慨当以慷e，忧思难忘。\n何以解忧？唯有杜康f。\n青青子衿，悠悠我心g。\n但为君故，沉吟h至今。\n呦呦鹿鸣，食野之苹。\n我有嘉宾，鼓瑟吹笙i。\n明明如月，何时可掇j？\n忧从中来，不可断绝。\n越陌度阡k，枉用相存l。\n契阔谈讌m，心念旧恩。\n月明星稀，乌鹊南飞。"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "1. 每位同学选择自己最喜欢的一首诗词在小组内朗诵。朗诵前，要反复揣摩其情感\n基调和音韵节奏，设计朗诵脚本；也可以从网络上搜集相关音频、视频资料，学\n习借鉴。\n2. 每个小组推举代表参加班级朗诵会。可以为诗词配上合适的乐曲和图片，增强朗\n诵效果。\n三 优秀的古诗词作品往往具有深刻的意蕴和独特的艺术匠心，学习欣赏时应当重点关\n注，细加品味。比如，曹操《短歌行》运用比兴手法和典故表述心志，陶渊明《归园\n田居》用白描呈现日常生活画面，李白《梦游天姥吟留别》用瑰丽的想象表现梦境，\n白居易《琵琶行》把抽象无形的音乐化为具体可感的形象等。从本单元选择一首诗\n词，就你感触最深的一点，写一则800字左右的文学短评。\n学写文学短评\n阅读文学作品时，从自己的感受出发，用简要的文字把自己对作品的理解、分析和\n评价写出来，就是文学短评。写文学短评，有利于梳理、积累个人的阅读经验，领悟创\n作、鉴赏的规律，提高文学审美能力。\n写文学短评，必须对作品有深入的了解和准确的把握。要认真读作品，对作品的情\n感、形象、思想内涵、艺术特点等有自己的理解，抓住让你感触最深的地方，以此展开\n评论。比如李白《梦游天姥吟留别》中跌宕起伏的情绪流转、深沉复杂的人生之思，杜\n甫《登高》中蕴含的身世之悲和忧国之情，白居易《琵琶行》对音乐的传神描写，李清\n照《声声慢》（寻寻觅觅）中别出心裁的叠词运用等，都可以加以评论。"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "要在诵读中\n体会两首诗不同的韵律、节奏和表达技巧，结合诗人的身世领悟诗中的思想感情。\n背诵《短歌行》。\na 选自《陶渊明集笺注》卷二（中华书局2003年版）。\n《归园田居》共有五首，这是第一首。\nb〔适俗〕适应世俗。\nc〔韵〕气质，情致。\nd〔丘山〕指山林。\ne〔尘网〕指世俗的种种束缚。\nf〔一去三十年〕陶渊明大约二十五岁离开少时居所，\n直到五十五岁辞去彭泽令方归，所以说“一去三十\n年”。或疑当作“十三年”。自开始做官至辞去彭泽\n令，前后为十三年。\ng〔羁鸟〕被关在笼中的鸟。羁，约束。\nh〔南野〕南面的田野。一作“南亩”，指农田。\ni〔守拙〕持守愚拙的本性，即不学巧伪，不争名利。\nj〔方宅十余亩〕宅子四周有十几亩地。方，四周围绕。\nk〔暧（ài）暧〕迷蒙隐约的样子。\nl〔依依〕隐约的样子。一说“轻柔的样子”。\nm〔墟里〕指村落。\nn〔颠〕顶端。\no〔户庭〕门户庭院。\np〔尘杂〕指世俗的繁杂琐事。\nq〔虚室〕静室。\nr〔余闲〕余暇，空闲。\ns〔樊笼〕关鸟兽的笼子。这里指束缚本性的俗世。\n8\n梦游天姥吟留别a\n李 白\n海客谈瀛洲，烟涛微茫信难求b ；越人c语天姥，云霞明灭或可\n睹。天姥连天向天横d，势拔五岳掩赤城e。天台四万八千丈，对此欲\n倒东南倾f。\n我欲因之g梦吴越，一夜飞度镜湖h月。"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "烟。列缺a霹雳，丘峦崩摧。"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "品读本课的三首宋词，感受其\n不同的风格特点，体会这些词作是如何表现词人不同的思想情感的。\n《念奴娇·赤壁怀古》咏古抒怀，雄浑苍凉，境界宏阔，历来被视为豪放词\n的代表作品。学习时，要仔细体会词作将写景、咏史、抒情融为一体的写法，品\n味词的声韵美，思考词中寄托的生命感悟与人生态度。\n《永遇乐·京口北固亭怀古》为词人登高凭眺、怀古伤今之作，豪迈悲壮。词\n作多用典，学习时要注意理解典故的内涵；结句“凭谁问：廉颇老矣，尚能饭\n否？”是这首词的主旨，应注意领悟。可以拓展阅读辛弃疾的《菩萨蛮·书江西\n造口壁》，通过对比理解词人的不同情感。\n《声声慢》（寻寻觅觅）以朴素清新的口语入词，抒写词人在国破家亡遭受劫\n难后的忧愁苦闷，通篇写“愁”，徘徊低迷，婉转凄楚。要注意揣摩词人因外物\n触发的内心波澜，体会词作是如何渲染这种愁绪的。这首词手法独到，起句便用\n十四个叠字，反复诵读，体会叠字中包孕的情感及其递进层次。"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+短歌行是第三单元的一课。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "短歌行"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "短歌行"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "短歌行"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "。"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "是"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"短歌行是第三单元的一课。"}
+
+event: done
+data: {"answer":"短歌行是第三单元的一课。","thinkSeconds":2.3,"conversationId":9039,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[],"kbCandidates":[{"book":"人教版高中语文必修上册","chapter":"第三单元","section":"","page_start":57,"page_end":58,"sourceNo":1},{"book":"人教版高中语文必修上册","chapter":"第三单元","section":"","page_start":69,"page_end":70,"sourceNo":2},{"book":"人教版高中语文必修上册","chapter":"第三单元","section":"","page_start":59,"page_end":60,"sourceNo":3},{"book":"人教版高中语文必修上册","chapter":"第三单元","section":"","page_start":61,"page_end":61,"sourceNo":4},{"book":"人教版高中语文必修上册","chapter":"第三单元","section":"","page_start":68,"page_end":68,"sourceNo":5}],"citationStatus":"unverified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

@@ -1,0 +1,239 @@
+{
+ "key": "q9",
+ "q": "q9",
+ "rep": 1,
+ "stream": true,
+ "question": "硫酸钡溶于水吗",
+ "session": "q9",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "verified",
+  "gate": "retrieval",
+  "conversationId": 9009,
+  "kbRefs": [
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "page_start": 6,
+    "page_end": 7,
+    "sourceNo": 1
+   }
+  ],
+  "kbCandidates": [
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "page_start": 6,
+    "page_end": 7,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中化学必修第一册",
+    "chapter": "附录",
+    "section": "",
+    "page_start": 127,
+    "page_end": 127,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中化学必修第一册",
+    "chapter": "第一章 物质及其变化",
+    "section": "",
+    "page_start": 20,
+    "page_end": 20,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "附录",
+    "section": "",
+    "page_start": 127,
+    "page_end": 127,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "page_start": 7,
+    "page_end": 7,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 17
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "硫酸钡溶于水吗",
+  "topDistance": 0.493895411491394,
+  "faqDistances": [
+   0.49548153565769,
+   0.505965607333803
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "pages": "6-7",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中化学必修第一册",
+    "chapter": "附录",
+    "section": "",
+    "pages": "127-127",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中化学必修第一册",
+    "chapter": "第一章 物质及其变化",
+    "section": "",
+    "pages": "20-20",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "附录",
+    "section": "",
+    "pages": "127-127",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中化学必修第二册",
+    "chapter": "第五章 化工生产中的重要非金属元素",
+    "section": "",
+    "pages": "7-7",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "疗用的石膏绷带。在工业上，石膏还被用来\n调节水泥的硬化速率。\n硫酸钡自然界中的硫酸钡以重晶石\n（BaSO₄）的形式存在。重晶石是生产其他钡\n盐的原料。硫酸钡不溶于水和酸，且不容易\n被X射线透过，因此在医疗上可被用作消化\n系统X射线检查的内服药剂，俗称“钡餐”。\n硫酸铜硫酸铜（CuSO₄）是白色的粉\n末，结合水后会变成蓝色晶体，俗称胆矾\n（CuSO₄·5H₂O）。硫酸铜的这一性质可以用\n来检验酒精中是否含少量水。胆矾可以和石\n灰乳混合制成一种常用的农药——波尔多液。\n三、硫酸根离子的检验\n【实验5-4】\n在三支试管中分别加入少量稀硫酸、Na₂SO₄溶液和\nNa₂CO₃溶液，然后各滴入几滴BaCl₂溶液，观察现象。\n再分别加入少量稀盐酸，振荡，观察现象。从这个实验\n中你能得出什么结论？写出相关反应的离子方程式。\n在溶液中，SO₄²⁻可与Ba²⁺反应，生成不溶于稀盐酸的\n白色BaSO₄沉淀。\nBa²⁺+SO²₄-=BaSO₄↓\n【旁注:注意】\n【旁注:BaCl₂、Ba(OH)₂等可溶】\n【旁注:性钡的化合物和BaCO₃有】\n【旁注:毒！使用时须做好个人防】\n【旁注:护，相关废弃物应进行无】\n【旁注:害化处理。】溶液中的CO₃²⁻也能与Ba²⁺反应生成白色沉淀，但\nBaCO₃沉淀可以与稀盐酸反应，放出CO₂。"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "【教材插图】人教版高中化学必修第一册\n附录\n第127页表格 部分酸、碱和盐的溶解性表（室温）：列出常见阳离子与阴离子组成物质的溶解性（室温），用于判断复分解反应能否发生。\n标注：阳离子；阴离子；OH⁻；NO₃⁻；Cl⁻；SO₄²⁻；CO₃²⁻；H⁺：OH⁻（空白），NO₃⁻溶、挥，Cl⁻溶、挥，SO₄²⁻溶，CO₃²⁻溶、挥；NH₄⁺：OH⁻溶、挥，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻溶；K⁺：OH⁻溶，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻溶；Na⁺：OH⁻溶，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻溶；Ba²⁺：OH⁻溶，NO₃⁻溶，Cl⁻溶，SO₄²⁻不，CO₃²⁻不；Ca²⁺：OH⁻微，NO₃⁻溶，Cl⁻溶，SO₄²⁻微，CO₃²⁻不；Mg²⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻微；Al³⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻—；Mn²⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻不；Zn²⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻不；Fe²⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻不；Fe³⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻—；Cu²⁺：OH⁻不，NO₃⁻溶，Cl⁻溶，SO₄²⁻溶，CO₃²⁻—；Ag⁺：OH⁻—，NO₃⁻溶，Cl⁻不，SO₄²⁻微，CO₃²⁻不；说明：“溶”表示那种物质可溶于水，“不”表示不溶于水，“微”表示微溶于水，“挥”表示挥发性，“—”表示那种物质不存在或遇到水就分解了"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "练习与应用\n1.在\n里或\n下能够导电的化合物叫做电解质。电解质溶液之所以能够导电，是由\n于电解质在溶液中发生了\n，产生了\n。\n2.下列叙述中，正确的是（\n）。\nA.KNO₃固体不导电，所以KNO₃不是电解质\nB.铜丝、石墨均能导电，所以它们都是电解质\nC.熔融的MgCl₂能导电，所以MgCl₂是电解质\nD.NaCl溶于水，在通电条件下才能发生电离\n3.下列离子方程式中，正确的是（\n）。\nA.将稀硫酸滴在铜片上：Cu+2H⁺=Cu²⁺+H₂↑\nB.将氧化镁与稀盐酸混合：MgO+2H⁺=Mg²⁺+H₂O\nC.将铜片插入硝酸银溶液中：Cu+Ag⁺=Cu²⁺+Ag\nD.将稀盐酸滴在石灰石上：CaCO₃+2H⁺=Ca²⁺+H₂CO₃\n4.下列各组中的离子，能在溶液中大量共存的是（\n）。\nA.K⁺、H⁺、SO₄²⁻、OH-\nB.Na⁺、Ca²⁺、CO₃²⁻、NO₃-\nC.Na⁺、H⁺、Cl-、CO₃²⁻\nD.Na⁺、Cu²⁺、Cl-、SO₄²⁻\n5.写出下列物质的电离方程式。\n（1）HNO₃\n（2）KOH\n（3）Fe₂(SO₄)₃\n（4）NH₄NO₃\n6.对于下面4组物质，能发生反应的，写出有关反应的化学方程式；属于离子反应的，写出离子方程\n式；不能发生反应的，说明原因。\n（1）硫酸钠溶液与氯化钡溶液"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "【教材插图】人教版高中化学必修第二册\n附录\n第127页表格：常见阴阳离子相互结合形成物质的溶解性表\n标注：阳离子；阴离子；OH⁻；NO₃⁻；Cl⁻；SO₄²⁻；CO₃²⁻；H⁺；NH₄⁺；K⁺；Na⁺；Ba²⁺；Ca²⁺；Mg²⁺；Al³⁺；Mn²⁺；Zn²⁺；Fe²⁺；Fe³⁺；Cu²⁺；Ag⁺；溶；不；微；挥；—；H⁺：OH⁻空、NO₃⁻溶、挥、Cl⁻溶、挥、SO₄²⁻溶、CO₃²⁻溶、挥；NH₄⁺：OH⁻溶、挥、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻溶；K⁺：OH⁻溶、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻溶；Na⁺：OH⁻溶、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻溶；Ba²⁺：OH⁻溶、NO₃⁻溶、Cl⁻溶、SO₄²⁻不、CO₃²⁻不；Ca²⁺：OH⁻微、NO₃⁻溶、Cl⁻溶、SO₄²⁻微、CO₃²⁻不；Mg²⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻微；Al³⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻—；Mn²⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻不；Zn²⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻不；Fe²⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻不；Fe³⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻—；Cu²⁺：OH⁻不、NO₃⁻溶、Cl⁻溶、SO₄²⁻溶、CO₃²⁻—；Ag⁺：OH⁻—、NO₃⁻溶、Cl⁻不、SO₄²⁻微、CO₃²⁻不\n关系：溶表示可溶于水；不表示不溶于水；微表示微溶于水；挥表示挥发"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "因此在实验室\n里，通常将溶液先用稀盐酸酸化，以排除CO₃²⁻等可能造成\n的干扰，然后加入BaCl₂溶液来检验SO₄²⁻的存在。\n思考与讨论\n（1）经溶解、过滤和蒸发操作得到的粗盐中还含有一些可溶性硫酸盐及MgCl₂、\nCaCl₂等杂质。如果按照下表所示顺序除去它们，应加入什么试剂？写出相关反应的\n离子方程式（可以参考附录Ⅱ）。\n杂质\n加入的试剂\n离子方程式\n硫酸盐\nMgCl₂\nCaCl₂\n（2）加入你选择的试剂除去杂质后，有没有引入其他离子？用什么方法可以除去\n这些离子？\n（3）设计除去杂质的实验方案时，除了要考虑所加试剂的种类，还要考虑哪些问题？\n四、不同价态含硫物质的转化\n资料卡片\n自然界中硫的存在和转化\n硫元素广泛存在于自然界中，是植物\n硫，二氧化硫可被进一步氧化生成三氧化硫，\n生长不可缺少的元素，组成生命体的蛋白质\n二氧化硫和三氧化硫遇水分别形成亚硫酸和\n中就含有硫。游离态的硫存在于火山口附近\n硫酸。\n或地壳的岩层中。在岩层深处和海底的无氧\nH2SO4\n环境下，硫元素与铁、铜等金属元素形成的\nH2SO3\n化合物通常以硫化物的形式存在，如黄铁\n矿（FeS₂）、黄铜矿（CuFeS₂）等。在地表\n附近，由于受氧气和水的长期作用，硫化物\nCaSO4.2H₂_O\nNa2SO4.10H₂_O"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+硫酸钡不溶于水。【教材来源1】
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 7,
+  "qualifies16": false,
+  "sample": "硫酸钡不溶于水"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "不溶于水"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "溶于水"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "不溶于水"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 2,
+  "qualifies16": false,
+  "sample": "硫酸"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"硫酸钡不溶于水。【教材来源1】\n\n"}
+
+event: done
+data: {"answer":"硫酸钡不溶于水。【教材来源1】","thinkSeconds":2.3,"conversationId":9009,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[{"book":"人教版高中化学必修第二册","chapter":"第五章 化工生产中的重要非金属元素","section":"","page_start":6,"page_end":7,"sourceNo":1}],"kbCandidates":[{"book":"人教版高中化学必修第二册","chapter":"第五章 化工生产中的重要非金属元素","section":"","page_start":6,"page_end":7,"sourceNo":1},{"book":"人教版高中化学必修第一册","chapter":"附录","section":"","page_start":127,"page_end":127,"sourceNo":2},{"book":"人教版高中化学必修第一册","chapter":"第一章 物质及其变化","section":"","page_start":20,"page_end":20,"sourceNo":3},{"book":"人教版高中化学必修第二册","chapter":"附录","section":"","page_start":127,"page_end":127,"sourceNo":4},{"book":"人教版高中化学必修第二册","chapter":"第五章 化工生产中的重要非金属元素","section":"","page_start":7,"page_end":7,"sourceNo":5}],"citationStatus":"verified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

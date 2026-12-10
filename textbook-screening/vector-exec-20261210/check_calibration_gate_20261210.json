@@ -1,0 +1,1201 @@
+{
+ "date": "2026-12-10",
+ "threshold": 0.65,
+ "question_embed_tokens": 2751,
+ "question_embed_retries": 0,
+ "rows": [
+  {
+   "qid": "A01",
+   "group": "calibration",
+   "question": "钠为什么要保存在煤油里",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A02",
+   "group": "calibration",
+   "question": "什么是丁达尔效应",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A03",
+   "group": "calibration",
+   "question": "阿伏加德罗常数是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A04",
+   "group": "calibration",
+   "question": "实验室制取氯气的化学方程式是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A05",
+   "group": "calibration",
+   "question": "从化合价变化的角度看，什么是氧化反应、什么是还原反应",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A06",
+   "group": "calibration",
+   "question": "白色的氢氧化亚铁沉淀为什么在空气中会变成红褐色",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A07",
+   "group": "calibration",
+   "question": "哪些反应属于复分解反应",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A08",
+   "group": "calibration",
+   "question": "氪原子的核外电子排布是怎样的",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A09",
+   "group": "calibration",
+   "question": "低碳钢的含碳量是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A10",
+   "group": "calibration",
+   "question": "光照氯水时，溶液的pH如何变化",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A11",
+   "group": "calibration",
+   "question": "举出几个吸热反应的例子",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A12",
+   "group": "calibration",
+   "question": "什么是化学平衡状态",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A13",
+   "group": "calibration",
+   "question": "把锌片和铜片插入稀硫酸并用导线连接，会观察到什么现象",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A14",
+   "group": "calibration",
+   "question": "乙烯与溴发生加成反应生成什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A15",
+   "group": "calibration",
+   "question": "制取乙酸乙酯时，在右侧试管里能观察到什么现象",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A16",
+   "group": "calibration",
+   "question": "海水提溴的“吹出法”包括哪些环节",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A17",
+   "group": "calibration",
+   "question": "人体必需的基本营养物质包括哪几类",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A18",
+   "group": "calibration",
+   "question": "2015年我国发电量中火电占多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A19",
+   "group": "calibration",
+   "question": "用盐酸与锌反应，1.0 mol/L和0.5 mol/L的盐酸，哪种压强上升得更快",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A20",
+   "group": "calibration",
+   "question": "锌锰干电池里装有什么糊状物",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A21",
+   "group": "calibration",
+   "question": "根据细胞学说，新细胞是由什么产生的",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A22",
+   "group": "calibration",
+   "question": "线粒体有什么作用",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A23",
+   "group": "calibration",
+   "question": "什么是主动运输",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A24",
+   "group": "calibration",
+   "question": "真核细胞和原核细胞是根据什么区分的",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A25",
+   "group": "calibration",
+   "question": "一个核苷酸由哪几部分组成",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A26",
+   "group": "calibration",
+   "question": "组成蛋白质的基本单位是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A27",
+   "group": "calibration",
+   "question": "直接给细胞生命活动提供能量的是什么物质",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A28",
+   "group": "calibration",
+   "question": "细胞内K+浓度与细胞外相比是高还是低",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A29",
+   "group": "calibration",
+   "question": "氧气浓度对细胞呼吸的影响图中，P点表示什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A30",
+   "group": "calibration",
+   "question": "胰岛素分子中有几个二硫键",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A31",
+   "group": "calibration",
+   "question": "分离定律的内容是什么",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A32",
+   "group": "calibration",
+   "question": "孟德尔两对相对性状杂交实验中，F2四种表现型的比例接近多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A33",
+   "group": "calibration",
+   "question": "DNA双螺旋结构模型是谁提出的",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A34",
+   "group": "calibration",
+   "question": "什么是伴性遗传",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A35",
+   "group": "calibration",
+   "question": "什么是基因突变",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A36",
+   "group": "calibration",
+   "question": "什么是基因重组",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A37",
+   "group": "calibration",
+   "question": "什么是基因频率",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A38",
+   "group": "calibration",
+   "question": "孟德尔测交实验中，F1作母本时黄色圆粒的实际籽粒数是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A39",
+   "group": "calibration",
+   "question": "红绿色盲检查图中，下图是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A40",
+   "group": "calibration",
+   "question": "母亲生育年龄超过40岁后，子女唐氏综合征发病率有什么变化",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A41",
+   "group": "calibration",
+   "question": "什么是集合的并集",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A42",
+   "group": "calibration",
+   "question": "什么是集合的交集",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A43",
+   "group": "calibration",
+   "question": "什么是子集",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A44",
+   "group": "calibration",
+   "question": "什么是函数",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A45",
+   "group": "calibration",
+   "question": "什么是函数的单调性",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A46",
+   "group": "calibration",
+   "question": "不等式x²-12x+20<0的解集是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A47",
+   "group": "calibration",
+   "question": "1弧度的角是怎样规定的",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A48",
+   "group": "calibration",
+   "question": "正弦函数的最小正周期是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A49",
+   "group": "calibration",
+   "question": "sin(α+β)的展开公式是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A50",
+   "group": "calibration",
+   "question": "空气质量指数在哪个范围时属于轻度污染",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A51",
+   "group": "calibration",
+   "question": "正弦定理的内容是什么",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "A52",
+   "group": "calibration",
+   "question": "向量减法可以怎样转化",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A53",
+   "group": "calibration",
+   "question": "平面向量基本定理的内容是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A54",
+   "group": "calibration",
+   "question": "什么是棱柱",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A55",
+   "group": "calibration",
+   "question": "什么是二面角",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A56",
+   "group": "calibration",
+   "question": "球的体积公式是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A57",
+   "group": "calibration",
+   "question": "某市2015年全年空气质量为“优”的天数是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A58",
+   "group": "calibration",
+   "question": "2014年全国交通事故中，机动车事故的死亡人数是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A59",
+   "group": "calibration",
+   "question": "右偏分布中，平均数与中位数哪个更大",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A60",
+   "group": "calibration",
+   "question": "复数4+3i的共轭复数在复平面内对应的点是哪个",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A61",
+   "group": "calibration",
+   "question": "研究地球绕太阳公转时，能不能把地球看作质点，为什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A62",
+   "group": "calibration",
+   "question": "什么是平均速度",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A63",
+   "group": "calibration",
+   "question": "什么是滑动摩擦力",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A64",
+   "group": "calibration",
+   "question": "什么是静摩擦力",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A65",
+   "group": "calibration",
+   "question": "牛顿第三定律的内容是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A66",
+   "group": "calibration",
+   "question": "北京的重力加速度g是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A67",
+   "group": "calibration",
+   "question": "胡克定律的内容是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A68",
+   "group": "calibration",
+   "question": "小车速度随时间变化实验的v-t散点图，趋势线的拟合公式是什么",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A69",
+   "group": "calibration",
+   "question": "原子核的尺度大约是多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "A70",
+   "group": "calibration",
+   "question": "图3.3-9中台式弹簧秤的示数约为多少",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B01",
+   "group": "calibration",
+   "question": "做曲线运动的物体，在某一点的速度方向是怎样的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B02",
+   "group": "calibration",
+   "question": "平抛运动的轨迹是什么形状？轨迹方程是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B03",
+   "group": "calibration",
+   "question": "圆锥摆里，要让绳子跟竖直方向的夹角变大，应该怎么做？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B04",
+   "group": "calibration",
+   "question": "第一宇宙速度是多大？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B05",
+   "group": "calibration",
+   "question": "开普勒第三定律说，行星轨道半径和公转周期之间有什么关系？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B06",
+   "group": "calibration",
+   "question": "物体的重力势能怎么计算？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B07",
+   "group": "calibration",
+   "question": "动能的表达式是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B08",
+   "group": "calibration",
+   "question": "向心力演示器实验用的向心力公式是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B09",
+   "group": "calibration",
+   "question": "课本里那台洗衣机的脱水转速是多少？额定脱水功率是多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B10",
+   "group": "calibration",
+   "question": "按离太阳由近到远，太阳系八颗行星依次是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B11",
+   "group": "calibration",
+   "question": "两个点电荷之间的静电力，跟它们的电荷量和距离有什么关系？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B12",
+   "group": "calibration",
+   "question": "元电荷 e 的数值是多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B13",
+   "group": "calibration",
+   "question": "电场强度是怎么定义的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B14",
+   "group": "calibration",
+   "question": "电容器的电容是怎么定义的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B15",
+   "group": "calibration",
+   "question": "电流通过导体产生的热量跟什么有关？公式是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B16",
+   "group": "calibration",
+   "question": "闭合电路的电流跟电源电动势和电阻有什么关系？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B17",
+   "group": "calibration",
+   "question": "超导现象是什么时候发现的？表现是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B18",
+   "group": "calibration",
+   "question": "20℃ 时，银和铜的电阻率各是多少？谁的更小？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B19",
+   "group": "calibration",
+   "question": "导体 A、B 的 U-I 图像里，谁的电阻更大？你是怎么看出来的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B20",
+   "group": "calibration",
+   "question": "课本里展示的那个电容器实物，外壳上标的电压和电容是多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B21",
+   "group": "calibration",
+   "question": "Adam 是谁？他刚上高中时觉得从初中升到高中怎么样？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B22",
+   "group": "calibration",
+   "question": "印加帝国的皇帝住在哪个现在很有名的地方？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B23",
+   "group": "calibration",
+   "question": "郎平哪一年带领中国女排在巴西拿到奥运金牌？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B24",
+   "group": "calibration",
+   "question": "唐山大地震是哪一天凌晨几点开始的？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B25",
+   "group": "calibration",
+   "question": "今天中国人方言不同，还能靠什么互相沟通？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B26",
+   "group": "calibration",
+   "question": "课文里那则地震新闻是哪一天的？地震发生在什么时候？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B27",
+   "group": "calibration",
+   "question": "大人们为什么把现在的青少年叫做“低头一代”（the face-down generation）？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B28",
+   "group": "calibration",
+   "question": "课本第 17 页七幅情景图里，第 1 幅图对应的情绪单词是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B29",
+   "group": "calibration",
+   "question": "不规则动词表里，begin 的过去式和过去分词是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B30",
+   "group": "calibration",
+   "question": "秘鲁地图上标出的两个旅游线路是哪两个？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B31",
+   "group": "calibration",
+   "question": "第一单元开头引用的世界遗产中心那句话是怎么说的？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B32",
+   "group": "calibration",
+   "question": "课文听力里说，每天有多少物种正在灭绝？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B33",
+   "group": "calibration",
+   "question": "虚拟合唱团的发起人是谁？他什么时候开始学音乐？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B34",
+   "group": "calibration",
+   "question": "贝多芬几岁开始接受音乐训练？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B35",
+   "group": "calibration",
+   "question": "南海一号有多长、多宽？是哪个朝代的船？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B36",
+   "group": "calibration",
+   "question": "课本词汇表里，Mozart 的音标是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B37",
+   "group": "calibration",
+   "question": "联合国教科文组织从哪一年开始保护世界文化和自然遗产？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B38",
+   "group": "calibration",
+   "question": "采访笔记里，武汉的陈雷是怎样保护文化遗产的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B39",
+   "group": "calibration",
+   "question": "南海一号是哪一年被发现的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B40",
+   "group": "calibration",
+   "question": "不规则动词表里，choose 的过去式和过去分词是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B41",
+   "group": "calibration",
+   "question": "那达慕大会在课文里说是在哪儿、什么时候举行？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B42",
+   "group": "calibration",
+   "question": "《路上的石头》这个故事里，国王把大石头放在哪儿？石头下面藏了什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B43",
+   "group": "calibration",
+   "question": "中国第一次载人航天是哪一年？航天员是谁？飞船叫什么？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B44",
+   "group": "calibration",
+   "question": "《永远忘不了的那次出租车之旅》里，作者二十年前是做什么的？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B45",
+   "group": "calibration",
+   "question": "课文说春节放鞭炮的习俗是为什么？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B46",
+   "group": "calibration",
+   "question": "课文里“道德困境”（a moral dilemma）是什么意思？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B47",
+   "group": "calibration",
+   "question": "采访里说，观众最想知道杨利伟什么？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B48",
+   "group": "calibration",
+   "question": "不规则动词表里，break 的过去式和过去分词是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B49",
+   "group": "calibration",
+   "question": "图里说 FAST 射电望远镜口径多大、哪天落成启用？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B50",
+   "group": "calibration",
+   "question": "腊八粥的食材清单里，红枣和核桃各要多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B51",
+   "group": "calibration",
+   "question": "《沁园春·长沙》里，“鹰击长空，鱼翔浅底”下一句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B52",
+   "group": "calibration",
+   "question": "《劝学》开头说“青，取之于蓝”，下一句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B53",
+   "group": "calibration",
+   "question": "韩愈《师说》里，老师是干什么的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B54",
+   "group": "calibration",
+   "question": "鲁迅说中国一向是什么主义，后来又成了什么主义？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B55",
+   "group": "calibration",
+   "question": "《短歌行》开头两句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B56",
+   "group": "calibration",
+   "question": "《登高》的首联是哪两句？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B57",
+   "group": "calibration",
+   "question": "《琵琶行》里，白居易听到琵琶女的话后感慨的那一句是什么？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "B58",
+   "group": "calibration",
+   "question": "郁达夫说北国的秋来得怎么样？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B59",
+   "group": "calibration",
+   "question": "毛泽东手书《沁园春·长沙》手稿写到哪一句为止？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B60",
+   "group": "calibration",
+   "question": "课本里袁隆平那张照片是在哪儿拍的、在干什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B61",
+   "group": "calibration",
+   "question": "《窦娥冤》里，窦娥发誓时唱“有日月朝暮悬”，下一句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B62",
+   "group": "calibration",
+   "question": "哈姆莱特最著名的那句独白开头是怎么说的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B63",
+   "group": "calibration",
+   "question": "屠呦呦这篇演讲是在接受哪个奖时讲的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B64",
+   "group": "calibration",
+   "question": "《促织》里那个被里正摊派促织的主人公叫什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B65",
+   "group": "calibration",
+   "question": "《谏太宗十思疏》开头“臣闻求木之长者”，下一句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B66",
+   "group": "calibration",
+   "question": "《阿房宫赋》开头是怎么写阿房宫建成的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B67",
+   "group": "calibration",
+   "question": "苏洵说六国灭亡的弊病在哪里？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B68",
+   "group": "calibration",
+   "question": "杜甫《登岳阳楼》前两句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B69",
+   "group": "calibration",
+   "question": "按课本里的春秋列国形势简图，晋军和秦军分别驻扎在哪里？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "B70",
+   "group": "calibration",
+   "question": "课本里那张平行宇宙示意图是用什么模型来表示多个宇宙的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D01",
+   "group": "blind",
+   "question": "牛顿是哪一年出版《自然哲学的数学原理》的？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "D02",
+   "group": "blind",
+   "question": "弹簧在形变时产生的弹力跟什么有关？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D03",
+   "group": "blind",
+   "question": "体重计的示数叫什么？它反映了什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D04",
+   "group": "blind",
+   "question": "什么叫同素异形体？请举两个例子。",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D05",
+   "group": "blind",
+   "question": "分散质粒子直径为 1~100nm 的分散系叫什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D06",
+   "group": "blind",
+   "question": "红热的铁与水蒸气反应生成什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D07",
+   "group": "blind",
+   "question": "什么叫酸雨？正常雨水的 pH 约为多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D08",
+   "group": "blind",
+   "question": "什么叫原电池？原电池的正极和负极是怎样规定的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D09",
+   "group": "blind",
+   "question": "食醋里含多少乙酸？乙酸又叫什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D10",
+   "group": "blind",
+   "question": "余弦定理的内容是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D11",
+   "group": "blind",
+   "question": "向量 a 与 b 共线的充要条件是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D12",
+   "group": "blind",
+   "question": "二次函数 y=x²-12x+20 的图象顶点是多少？与 x 轴交于哪两点？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D13",
+   "group": "blind",
+   "question": "表里我国城镇居民恩格尔系数 2012 年和 2021 年各是多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D14",
+   "group": "blind",
+   "question": "脱氧核苷酸和核糖核苷酸的关键区别在哪？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D15",
+   "group": "blind",
+   "question": "细胞间信息交流有哪三种方式？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D16",
+   "group": "blind",
+   "question": "孟德尔豌豆杂交实验里，茎的高度这一对性状，F₂ 高茎和矮茎各多少株？比值多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D17",
+   "group": "blind",
+   "question": "黄色圆粒和绿色皱粒豌豆杂交，F₂ 四种表现型的数量和比例是多少？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D18",
+   "group": "blind",
+   "question": "我国第一颗人造地球卫星叫什么？哪年发射成功的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D19",
+   "group": "blind",
+   "question": "甩手时指尖的向心加速度最大能达到重力加速度的多少倍？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D20",
+   "group": "blind",
+   "question": "武当山金殿“雷火炼殿”奇观是怎么回事？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D21",
+   "group": "blind",
+   "question": "世界最大的 500 米口径球面射电望远镜是哪年哪月在贵州落成启用的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D22",
+   "group": "blind",
+   "question": "马丘比丘四日徒步游会带游客穿过什么山脉？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "D23",
+   "group": "blind",
+   "question": "第二单元要求设计一张关于什么的海报？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "D24",
+   "group": "blind",
+   "question": "那个小组在网上分享敦煌石窟的数码照片，希望达到什么目的？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D25",
+   "group": "blind",
+   "question": "第三单元的阅读课是一篇关于哪里的旅行日记？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "D26",
+   "group": "blind",
+   "question": "课本里中国空间任务表列出的前四次任务是哪四次？",
+   "hit_no_gate": false,
+   "hit_gate": false
+  },
+  {
+   "qid": "D27",
+   "group": "blind",
+   "question": "2001 年春节过后第二天，袁隆平在长沙马坡岭的试验田里干什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D28",
+   "group": "blind",
+   "question": "《插秧歌》里“笠是兜鍪蓑是甲”，下一句是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D29",
+   "group": "blind",
+   "question": "《雷雨》节选里，周朴园看到桌上的雨衣，问侍萍什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  },
+  {
+   "qid": "D30",
+   "group": "blind",
+   "question": "王安石在《答司马谏议书》里说，两人议事总不合的原因是什么？",
+   "hit_no_gate": true,
+   "hit_gate": true
+  }
+ ],
+ "lost_qids": [],
+ "gained_qids": [],
+ "elapsed_s": 66.4
+}
