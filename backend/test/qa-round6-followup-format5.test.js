@@ -60,15 +60,14 @@ describe('Round6 跟进：格式 5 来源级受保护范围（GPT 裁决）', ()
     assert.equal(r.status, 'unverified');
     assert.deepEqual(r.verified, []);
   });
-  it('1d. 已知残留：原文答案仍经格式 4 的“第89页”认领 [1]（非格式 5，本轮不改）', () => {
-    // 格式 5 本轮已堵（见 1. 的 runs []）；但答案明文写了“第89页”，格式 4
-    // “只有页码的简写”既有规则仍会命中唯一 p89 来源。这张卡是否算假认领，
-    // 取决于“来源是否支持 UP/CH 是单词”这一主张——属“核验不审内容对口”
-    // 单独立项范围，不在本轮格式 5 修法内。本测试把该行为钉住，免得后人
-    // 误当成格式 5 回归。
+  it('1d. 原已知残留已堵（第七轮跟进 GPT 裁决包 1）：原文答案的“第89页”无书名同句，不再认领', () => {
+    // 格式 5 本轮已堵（见 1. 的 runs []）；答案明文写了“第89页”，旧格式 4
+    // “只有页码的简写”规则曾命中唯一 p89 来源。第七轮跟进 GPT 裁决包 1（方案 A）
+    // 后，页码简写须同句带书名才认领，本答案句内无《书名》，故不再出卡。
+    // “来源是否支持 UP/CH 是单词”这一主张仍属“核验不审内容对口”单独立项范围。
     const r = verifyCitations(Q13_ANSWER, Q13_REFS, { question: Q13_QUESTION, sentSources: Q13_SS });
-    assert.equal(r.status, 'verified');
-    assert.deepEqual(r.verified.map((v) => v.sourceNo), [1]);
+    assert.equal(r.status, 'unverified');
+    assert.deepEqual(r.verified.map((v) => v.sourceNo), []);
   });
   it('受保护范围构造：图片块前缀 [0,33)＋“标注：”标签本身', () => {
     const src = Q13_SS[0];

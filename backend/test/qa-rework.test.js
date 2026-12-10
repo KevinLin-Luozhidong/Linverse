@@ -100,9 +100,12 @@ it('（参考：《书名》第X页）按书名＋页码匹配，并携带原始
 const r = verifyCitations('（参考：《数学必修二》第24页）', refs2);
 assert.deepEqual(r.verified, [{ ...refs2[0], sourceNo: 1 }]);
 });
-it('只有页码的简写：单本书命中收，命中多本书判歧义不收', () => {
-const one = verifyCitations('必修一 p69', refs2);
-assert.deepEqual(one.verified, [{ ...refs2[1], sourceNo: 2 }]);
+it('只有页码的简写（第七轮跟进 GPT 裁决包 1）：无书名不收，同句带书名才收；命中多本书判歧义不收', () => {
+const bare = verifyCitations('必修一 p69', refs2);
+assert.deepEqual(bare.verified, []);
+assert.equal(bare.status, 'unverified');
+const withBook = verifyCitations('必修一 p69，《英语必修一》。', refs2);
+assert.deepEqual(withBook.verified, [{ ...refs2[1], sourceNo: 2 }]);
 const amb = verifyCitations('教材 p24', [
 { book: '数学必修二', page_start: 24, page_end: 24},
 { book: '物理必修一', page_start: 24, page_end: 24},

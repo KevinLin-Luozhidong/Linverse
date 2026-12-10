@@ -129,13 +129,13 @@ const refs31 = [{ book: '数学必修二', chapter: '第六章', section: '', pa
 const refs107 = [{ book: '化学必修一', chapter: '附录', section: '', page_start: 107, page_end: 107}];
 const refs108 = [{ book: '化学必修一', chapter: '第四章', section: '', page_start: 108, page_end: 108}];
 const Q = '这道题怎么做';
-it('收：第53至54页 / 教材 p53–54 / 必修二 p31 / p.53–54 / pp.53–54 / 教材p53–54', () => {
-assert.deepEqual(noOf(verifyCitations('见第53至54页。', refs5354, { question: Q})), [1]);
-assert.deepEqual(noOf(verifyCitations('见教材 p53–54。', refs5354, { question: Q})), [1]);
-assert.deepEqual(noOf(verifyCitations('见必修二 p31。', refs31, { question: Q})), [1]);
-assert.deepEqual(noOf(verifyCitations('见 p.53–54。', refs5354, { question: Q})), [1]);
-assert.deepEqual(noOf(verifyCitations('见 pp.53–54。', refs5354, { question: Q})), [1]);
-assert.deepEqual(noOf(verifyCitations('见教材p53–54。', refs5354, { question: Q})), [1]);
+it('不收（第七轮跟进 GPT 裁决包 1）：裸页码简写无书名一律不认领', () => {
+assert.deepEqual(noOf(verifyCitations('见第53至54页。', refs5354, { question: Q})), []);
+assert.deepEqual(noOf(verifyCitations('见教材 p53–54。', refs5354, { question: Q})), []);
+assert.deepEqual(noOf(verifyCitations('见必修二 p31。', refs31, { question: Q})), []);
+assert.deepEqual(noOf(verifyCitations('见 p.53–54。', refs5354, { question: Q})), []);
+assert.deepEqual(noOf(verifyCitations('见 pp.53–54。', refs5354, { question: Q})), []);
+assert.deepEqual(noOf(verifyCitations('见教材p53–54。', refs5354, { question: Q})), []);
 });
 it('不收：第107至118号 / 第106号元素 / 第53 / 第53 54页', () => {
 assert.deepEqual(noOf(verifyCitations('第107至118号元素', refs108, { question: Q})), []);
@@ -143,14 +143,14 @@ assert.deepEqual(noOf(verifyCitations('第106号元素', refs108, { question: Q}
 assert.deepEqual(noOf(verifyCitations('见第53。', refs5354, { question: Q})), []);
 assert.deepEqual(noOf(verifyCitations('见第53 54页。', refs5354, { question: Q})), []);
 });
-it('回溯边界：p107至118号不得回退成 p107；app108 不收；单写 p107 仍收', () => {
+it('回溯边界：p107至118号不得回退成 p107；app108 不收；单写 p107 也不收（无书名）', () => {
 assert.deepEqual(noOf(verifyCitations('见 p107至118号。', refs107, { question: Q})), []);
 assert.deepEqual(noOf(verifyCitations('见 app108。', refs108, { question: Q})), []);
-assert.deepEqual(noOf(verifyCitations('见 p107。', refs107, { question: Q})), [1]);
+assert.deepEqual(noOf(verifyCitations('见 p107。', refs107, { question: Q})), []);
 });
-it('第107至118号元素第108页：只认后面的第108页，不整段拒绝', () => {
+it('第107至118号元素第108页：后面第108页无书名也不认领', () => {
 const r = verifyCitations('第107至118号元素第108页', refs108, { question: Q});
-assert.deepEqual(noOf(r), [1]);
+assert.deepEqual(noOf(r), []);
 });
 it('命中多本书仍判歧义、不收', () => {
 const r = verifyCitations('见第53至54页。', [

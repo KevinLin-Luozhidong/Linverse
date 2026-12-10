@@ -1443,6 +1443,166 @@ function stripTrailingPromptEcho(answer, context = {}) {
   return stripTrailingEchoCore(answer, context).text;
 }
 
+// ---------- Q13 找词护栏（第七轮跟进 GPT 裁决包 3） ----------
+// 硬门放在 validateFinalAnswer 完成清理之后、答案返回与 done 事件之前；
+// 只对明确找词意图生效，普通词汇表、语法表、图片 OCR、让模型列举单词不触发。
+// 定位口径：横向正向、横向反向、纵向（自上而下）；不含对角线，不改写、不变形、不近似。
+const WORD_FIND_QUESTION_RE = /找词|圈词|单词搜索|字母矩阵|找单词|圈出|word\s*search/i;
+function isWordFindQuestion(question) {
+  return WORD_FIND_QUESTION_RE.test(String(question || ''));
+}
+const WORD_FIND_REFUSAL = '这道找词题我没能在所引教材矩阵中确认这些词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。';
+const WORD_FIND_REFUSAL_NO_IMAGE = '我没有收到对应图片，现有材料只有图片描述，不能确认图片中的词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。';
+// 无实际图片输入时禁止的视觉断言（声称直接看到了图片；“图片描述”本身不算）。
+const VISUAL_CLAIM_RE = /图片中可以看到|根据提供的图片(?!描述)|图中有|从图片[中上里]|图片显示|我看到.{0,8}图片|亲眼看到/;
+
+// 从 bodyParts 文本里提结构化字母矩阵：一段是矩阵行当且仅当它全是单字母（空格分隔），
+// 长度>=3；连续同宽行成一个网格（>=2 行）。“标注：”前缀剥掉；来源头、普通单词表、
+// 整段英文正文不是矩阵（多字母词、单字母散段都进不了行）。
+function extractMatrixRowsFromText(text) {
+  const grids = [];
+  let cur = [];
+  let width = 0;
+  const flush = () => {
+    if (cur.length >= 2) grids.push(cur);
+    cur = [];
+    width = 0;
+  };
+  for (let seg of String(text || '').split(/[；;\n]/)) {
+    seg = seg.replace(/^[^A-Za-z]*标注[：:]\s*/, '').trim();
+    const toks = seg.split(/\s+/).filter(Boolean);
+    const isRow = toks.length >= 3 && toks.every((t) => /^[A-Za-z]$/.test(t));
+    if (!isRow) { flush(); continue; }
+    if (!cur.length) { width = toks.length; cur = [toks]; continue; }
+    if (toks.length === width) { cur.push(toks); continue; }
+    flush();
+    width = toks.length;
+    cur = [toks];
+  }
+  flush();
+  return grids;
+}
+function extractLetterMatrices(sentSources, onlySourceNos) {
+  const out = [];
+  const only = onlySourceNos && onlySourceNos.size ? onlySourceNos : null;
+  for (const src of Array.isArray(sentSources) ? sentSources : []) {
+    const sourceNo = src && src.sourceNo != null ? src.sourceNo : null;
+    if (only && !only.has(sourceNo)) continue;
+    const parts = src && Array.isArray(src.bodyParts) ? src.bodyParts : [];
+    for (const part of parts) {
+      for (const rows of extractMatrixRowsFromText(String(part || ''))) {
+        out.push({ sourceNo, rows });
+      }
+    }
+  }
+  return out;
+}
+
+// 在字母矩阵里定位一个词：横向正向、横向反向、纵向（自上而下）；找不到返回 null。
+function locateWordInMatrix(word, rows) {
+  const w = String(word || '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (w.length < 2 || !Array.isArray(rows) || !rows.length) return null;
+  const grid = rows.map((r) => r.map((c) => String(c).toUpperCase()));
+  const H = grid.length;
+  const W = grid[0].length;
+  for (let y = 0; y < H; y++) {
+    if (!grid[y] || grid[y].length !== W) continue;
+    const row = grid[y].join('');
+    const x = row.indexOf(w);
+    if (x >= 0) return { dir: 'h', row: y, col: x };
+    const rev = [...row].reverse().join('');
+    const xr = rev.indexOf(w);
+    if (xr >= 0) return { dir: 'hr', row: y, col: W - 1 - xr };
+  }
+  for (let x = 0; x < W; x++) {
+    let col = '';
+    for (let y = 0; y < H; y++) col += grid[y][x] || '';
+    const y = col.indexOf(w);
+    if (y >= 0) return { dir: 'v', row: y, col: x };
+  }
+  return null;
+}
+
+// 从答案里提取声称“在矩阵中找到”的词（去重，保留首见写法）：
+// (a) 编号列表项行首的英文词；(b) 顿号/逗号串起的词表。普通正文里的英文词不算声称。
+function extractClaimedWords(answer) {
+  const found = [];
+  const seen = new Set();
+  const push = (w) => {
+    const word = String(w || '').replace(/[^A-Za-z]/g, '');
+    if (word.length < 2) return;
+    const key = word.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    found.push(word);
+  };
+  const text = String(answer || '');
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*\d+\s*[.、．]\s*\*?\*?([A-Za-z]+)/);
+    if (m) push(m[1]);
+  }
+  for (const m of text.matchAll(/[A-Za-z]{2,}(?:\s*[、，,]\s*[A-Za-z]{2,})+/g)) {
+    for (const w of m[0].split(/[、，,]/)) push(w.trim());
+  }
+  return found;
+}
+
+// 安全改写（仅当全部声称词都来自编号列表、且答案不含总数断言时）：删掉未定位的
+// 编号项并重编号；不满足条件返回 null（调用方改拒答）。
+function rewriteWordListWithoutUnlocated(answer, claimed, locatedSet) {
+  if (/共.{0,6}\d+.{0,4}词|找到.{0,6}\d+.{0,4}单词|一共.{0,6}\d+/.test(String(answer || ''))) return null;
+  const lines = String(answer || '').split('\n');
+  const claimedKeys = new Set(claimed.map((w) => String(w).toLowerCase()));
+  let n = 0;
+  let removed = 0;
+  const out = [];
+  for (const line of lines) {
+    const m = line.match(/^(\s*)\d+\s*([.、．])\s*(\*?\*?[A-Za-z]+)/);
+    if (!m) { out.push(line); continue; }
+    const word = m[3].replace(/[^A-Za-z]/g, '').toLowerCase();
+    if (!claimedKeys.has(word)) { out.push(line); continue; }
+    if (locatedSet.has(word)) {
+      n++;
+      out.push(line.replace(/^\s*\d+/, String(n)));
+    } else {
+      removed++;
+    }
+  }
+  if (!removed || n === 0) return null;
+  return out.join('\n') + '\n\n（以上词语均已在所引教材矩阵中逐字定位；未能定位的词语已略去。）';
+}
+
+// 找词硬门（纯函数，可单测）：返回 {ok, answer}；ok=false 时 answer 为拒答文案。
+function checkWordFindAnswer(answer, { question, imageUrl, sentSources } = {}) {
+  const a = String(answer || '');
+  if (!isWordFindQuestion(question)) return { ok: true, answer: a };
+  const hasImage = !!imageUrl;
+  const refusal = hasImage ? WORD_FIND_REFUSAL : WORD_FIND_REFUSAL_NO_IMAGE;
+  if (!hasImage && VISUAL_CLAIM_RE.test(a)) return { ok: false, answer: refusal };
+  // 显式来源编号：只检查该编号对应的矩阵；无编号：恰好一个候选矩阵才默认使用。
+  // 标记字面量用 \u 转义写（与 ai.js 内约定一致）。
+  const cited = new Set();
+  const markerRe = new RegExp('\\u3010\\u6559\\u6750\\u6765\\u6e90\\s*(\\d+)\\s*(?:[–—-]\\s*(\\d+))?\\u3011', 'g');
+  for (const m of a.matchAll(markerRe)) {
+    const x = Number(m[1]); const y = m[2] ? Number(m[2]) : x;
+    for (let i = Math.min(x, y); i <= Math.max(x, y); i++) cited.add(i);
+  }
+  const matrices = extractLetterMatrices(sentSources, cited.size ? cited : null);
+  if (!matrices.length) return { ok: false, answer: refusal };
+  if (!cited.size && matrices.length > 1) return { ok: false, answer: refusal };
+  const matrix = matrices[0];
+  const claimed = extractClaimedWords(a);
+  if (!claimed.length) return { ok: true, answer: a };
+  const located = new Set();
+  for (const w of claimed) if (locateWordInMatrix(w, matrix.rows)) located.add(w.toLowerCase());
+  const ratio = located.size / claimed.length;
+  if (ratio < 0.5) return { ok: false, answer: refusal };
+  if (located.size === claimed.length) return { ok: true, answer: a };
+  const rewritten = rewriteWordListWithoutUnlocated(a, claimed, located);
+  if (rewritten == null) return { ok: false, answer: refusal };
+  return { ok: true, answer: rewritten };
+}
+
 // ---------- validateFinalAnswer 入参契约（第六轮 GPT-A 裁决 7） ----------
 // validateFinalAnswer 只接收本轮实际发送的 sentSources 对象数组（含来源头与
 // bodyParts）；headerTexts 仅用于确实只需要字符串头文本的独立检测函数
@@ -1649,6 +1809,10 @@ try {
     throw err;
   }
 }
+  // 第七轮跟进 GPT 裁决包 3：找词硬门——validateFinalAnswer 清理之后、返回之前；
+  // 不通过直接改拒答，不触发备用（备用答案同样须过此门——同一返回点覆盖，不重试绕过）。
+  const gate = checkWordFindAnswer(answer, { question: qForSearch, imageUrl, sentSources });
+  if (!gate.ok) answer = gate.answer;
 return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
 }
 
@@ -1833,6 +1997,8 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   // 后端在这里扣住图示词会破坏前端的增量图示解析，也与既有测试约定的 token
   // 契约冲突，故不扣。收尾时 done 事件带最终答案整体替换。
   let pushedTokens = false;
+  // 第七轮跟进 GPT 裁决包 3：找词题暂存候选文本，终检通过后再一次性推（终检前不推给前端）。
+  let bufferWordFind = false;
   const emit = (t) => {
     answer += t;
     if (newsMode) {
@@ -1840,6 +2006,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       if (partial && partial !== lastPartial) { lastPartial = partial; if (onPartial) onPartial(partial); }
       return;
     }
+    if (bufferWordFind) return;
     onToken && onToken(t);
     pushedTokens = true;
   };
@@ -1861,6 +2028,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   let searchError = null;
   // 联网搜索：按 searchProvider 分发（见 ask 里的注释）；搜索只看用户原问题（rawQuestion）。
   const qForSearch = (rawQuestion || question || '').trim();
+  bufferWordFind = isWordFindQuestion(qForSearch);
   // 图示协议注入分流（同 ask()）：按原问题 + 历史判定，非物理题不注入。
   const diagrams = shouldInjectDiagramProtocol(qForSearch, historyMsgs);
   // 第五轮：最终校验的附加上下文——尾部问答回显清理用 echoContext、资料头
@@ -1947,6 +2115,13 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       throw err;
     }
   }
+  // 第七轮跟进 GPT 裁决包 3：找词硬门（同 ask）；找词题终检通过后再一次性推词。
+  const gate = checkWordFindAnswer(answer, { question: qForSearch, imageUrl, sentSources });
+  if (!gate.ok) answer = gate.answer;
+  if (bufferWordFind && !newsMode && answer) {
+    if (onToken) onToken(answer);
+    pushedTokens = true;
+  }
   // 新闻逐条推的 partial 已经把内容显示完了，这里不用再 onToken 全文推一次——
   // 推了前端会追加重复；done 事件照常带最终答案，前端整体替换一次收尾。
   return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
@@ -2001,4 +2176,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape };

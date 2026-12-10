@@ -523,7 +523,9 @@ function analyzeQuestion(question, topicQuestion) {
 
 // 所问槽位（有限模板）。返回 [] 表示本轮没有可判定的支持题型（保留既有行为）。
 function parseQuestionSlots(question, topicQuestion) {
-  const q = [(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean).join(' ');
+  // 追问主题与本轮问题相同时（单轮问句 resolveFollowUp 会把 topicQuestion 置为原问题），
+  // 去重后再拼：否则课名等槽位取值翻倍（“沁园春长沙沁园春长沙”），目录门禁查不到、课次引用全被禁（2026-12-10 第七轮跟进收尾实测：q10x-1/-2、q10r-立在地球边上放号因此 unverified）。
+  const q = [...new Set([(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean))].join(' ');
   const qInfo = analyzeQuestion(question, topicQuestion);
   const slots = [];
   if (/哪一课|第几课|课次/.test(q)) {
@@ -1596,6 +1598,163 @@ function tryIndependentFactClaim(text, sentSources, opts, qInfo, slots, banned, 
   return idx;
 }
 
+// 课名归一化（与 kb.parseDirectoryBlock / normalizeLessonName 同口径：去空白、
+// 间隔点和书名号，不做前缀或模糊匹配——“沁园春”不得匹配“沁园春·长沙”）。
+function normalizeLessonName(s) {
+  return String(s || '').replace(/[\s·•・]/g, '').replace(/[《》]/g, '');
+}
+
+// 结构化目录解析（与 kb.parseDirectoryBlock 同口径，供核验层复用）：
+// 来源页标记为目录/前言页（refs page_start <= 0），bodyParts 中有独立“目录”标题、
+// 有单元标题、至少两条形如“数字＋课名/作者”的条目；课名取斜杠前部分。
+function parseLessonDirectory(bodyParts, pageStart) {
+  if (pageStart != null && !(pageStart <= 0)) return null;
+  const lines = (Array.isArray(bodyParts) ? bodyParts : []).join('\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  const hasTitle = lines.some((l) => l.replace(/\s+/g, '') === '目录');
+  if (!hasTitle) return null;
+  const hasUnit = lines.some((l) => /第[一二三四五六七八九十百]+单元/.test(l));
+  if (!hasUnit) return null;
+  const entries = [];
+  for (const l of lines) {
+    const mm = l.match(/^(\d+)\s+(.+)$/);
+    if (!mm) continue;
+    const name = mm[2].split('/')[0].trim();
+    if (!name || /^\d+$/.test(name)) continue;
+    entries.push({ num: Number(mm[1]), name });
+  }
+  const distinctNums = new Set(entries.map((e) => e.num));
+  if (entries.length < 2 || distinctNums.size < 2) return null;
+  return { entries };
+}
+
+// 句单元切分（第七轮跟进 GPT 裁决包 1）：句边界为 。！？；、ASCII 对应标点与换行，
+// 分号断句；逗号/顿号/冒号/括号/引号/破折号不断句；“p.”缩写与小数不切句。
+function splitSentenceUnits(text) {
+  const s = String(text || '');
+  const units = [];
+  let start = 0;
+  const isBoundary = (i) => {
+    const ch = s[i];
+    if (ch === '。' || ch === '！' || ch === '？' || ch === '；' || ch === '!' || ch === '?' || ch === ';' || ch === '\n') return true;
+    if (ch === '.') {
+      if (i > 0 && /[Pp]/.test(s[i - 1])) return false; // p./pp. 缩写不切句
+      if (i > 0 && i + 1 < s.length && /\d/.test(s[i - 1]) && /\d/.test(s[i + 1])) return false; // 小数不切句
+      return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < s.length; i++) {
+    if (isBoundary(i)) {
+      if (i + 1 > start) units.push({ text: s.slice(start, i + 1), start, end: i + 1 });
+      start = i + 1;
+    }
+  }
+  if (start < s.length) units.push({ text: s.slice(start), start, end: s.length });
+  return units.filter((u) => u.text.trim().length > 0);
+}
+
+// 课次证据门禁（第七轮跟进 GPT 裁决包 2）：只审课次槽位问题；返回须禁认的来源编号集合。
+// 口径：
+// - 目录来源：按结构化目录解析；找到所问课名且课次相同才允许；找到课名但课次不同只禁该来源；
+//   目录中没有所问课名视为“该来源不能证明”，该来源不应登记，但不做全局答案 veto、不误杀其他来源。
+// - 非目录来源：不从章节号、页码或普通数字推断课次；只有正文同一事实记录明确写出“课名＋第 N 课”
+//   时才可作证据，否则该来源不能支持课次主张。
+// - 附着到同一引用单元的所有“第 N 课”断言都要检查：重复同一数字可以，出现不同数字则该来源不认领；
+//   引用单元内无断言时，退回整题断言；整题未写出任何课次断言时，课次问题的来源不得仅凭显式编号认领。
+function computeLessonVeto(text, sentSources, refs, opts, qInfo, slots, units, runs = []) {
+  const banned = new Set();
+  const lessonSlot = (slots || []).find((s) => s.kind === 'lesson');
+  if (!lessonSlot) return banned;
+  const lessonName = normalizeLessonName(lessonSlot.lesson);
+  if (!lessonName) return banned;
+  const sent = Array.isArray(refs) ? refs : [];
+  const dirBySource = new Map(); // sourceNo -> Map<归一化课名, 课次>
+  const explicitBySource = new Map(); // sourceNo -> Map<归一化课名, Set<课次>>
+  (Array.isArray(sentSources) ? sentSources : []).forEach((s, si) => {
+    const sourceNo = s && s.sourceNo != null ? s.sourceNo : si + 1;
+    const parts = s && Array.isArray(s.bodyParts) ? s.bodyParts : [];
+    const ref = sent[si];
+    const dir = parseLessonDirectory(parts, ref ? ref.page_start : null);
+    if (dir) {
+      const m = new Map();
+      for (const e of dir.entries) m.set(normalizeLessonName(e.name), e.num);
+      dirBySource.set(sourceNo, m);
+      return;
+    }
+    const byName = new Map();
+    for (const rec of splitFactRecords(parts.join('\n'))) {
+      if (!normalizeLessonName(rec).includes(lessonName)) continue;
+      for (const mm of rec.matchAll(/第\s*(\d+)\s*课/g)) {
+        if (!byName.has(lessonName)) byName.set(lessonName, new Set());
+        byName.get(lessonName).add(Number(mm[1]));
+      }
+    }
+    if (byName.size) explicitBySource.set(sourceNo, byName);
+  });
+  const allNums = parseSlotAssertions(text, slots, qInfo)
+    .filter((a) => a.kind === 'lesson').map((a) => a.value);
+  const numsInUnit = (ui) => {
+    if (ui == null || !units[ui]) return [];
+    return parseSlotAssertions(units[ui].text, slots, qInfo)
+      .filter((a) => a.kind === 'lesson').map((a) => a.value);
+  };
+  const checkSource = (sourceNo, nums) => {
+    const use = nums.length ? nums : allNums;
+    if (!use.length) { banned.add(sourceNo); return; } // 整题未写课次断言：不得仅凭编号认领
+    if (new Set(use).size > 1) { banned.add(sourceNo); return; } // 同单元出现不同数字
+    const n = use[0];
+    const dirMap = dirBySource.get(sourceNo);
+    if (dirMap) {
+      if (!dirMap.has(lessonName) || dirMap.get(lessonName) !== n) banned.add(sourceNo);
+      return;
+    }
+    const exp = explicitBySource.get(sourceNo);
+    if (!exp || !exp.has(lessonName) || !exp.get(lessonName).has(n)) banned.add(sourceNo);
+  };
+  // 格式 1：显式编号（attachMarkers 给出引用所在单元）
+  for (const mk of attachMarkers(text, units)) checkSource(mk.sourceNo, numsInUnit(mk.unitIdx));
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const inRange = (r, ps, pe) => {
+    const rs = r.page_start > 0 ? r.page_start : 1;
+    const re = r.page_end > rs ? r.page_end : rs;
+    return ps <= re && pe >= rs;
+  };
+  // 格式 2/3：《书名》第X页
+  const citeRe = /(?:参考|见)?[:：]?\s*《([^》]+)》\s*第\s*(\d+)\s*(?:[–—-]\s*(\d+))?\s*页/g;
+  let m;
+  while ((m = citeRe.exec(text)) !== null) {
+    const book = m[1].trim();
+    const ps = Number(m[2]); const pe = m[3] ? Number(m[3]) : ps;
+    if (!book || !(ps > 0)) continue;
+    const ui = findUnitForCitation(text, units, m.index, m.index + m[0].length);
+    sent.forEach((r, i) => {
+      const rb = norm(r.book); const cb = norm(book);
+      if (rb !== cb && !rb.includes(cb) && !cb.includes(rb)) return;
+      if (!inRange(r, ps, Math.max(pe, ps))) return;
+      checkSource(i + 1, numsInUnit(ui));
+    });
+  }
+  // 格式 4：页码简写（同注册逻辑：命中多本书判歧义，不收也不 veto——此处只禁已命中的来源）
+  const pageRes = [
+    /(?:必修[一二三上下]|教材|课本|第)\s*(?:pp?\.?|第)?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?\s*页/g,
+    /(?<![A-Za-z0-9_])pp?\.?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?(?![A-Za-z0-9_]|\s*(?:\d|[–—-]|至|号|题|章|节))/g,
+  ];
+  for (const pageRe of pageRes) {
+    while ((m = pageRe.exec(text)) !== null) {
+      const ps = Number(m[1]); const pe = m[2] ? Number(m[2]) : ps;
+      if (!(ps > 0)) continue;
+      const hits = sent.map((r, i) => ({ r, i })).filter(({ r }) => inRange(r, ps, Math.max(pe, ps)));
+      const books = new Set(hits.map(({ r }) => norm(r.book)));
+      if (!hits.length || books.size !== 1) continue;
+      const ui = findUnitForCitation(text, units, m.index, m.index + m[0].length);
+      hits.forEach(({ i }) => checkSource(i + 1, numsInUnit(ui)));
+    }
+  }
+  // 格式 5：原文 run——以整题断言为准
+  for (const run of runs || []) checkSource(run.sourceIdx + 1, allNums);
+  return banned;
+}
+
 function verifyCitations(answer, refs, opts = {}) {
   const sent = Array.isArray(refs) ? refs : [];
   const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
@@ -1611,6 +1770,9 @@ function verifyCitations(answer, refs, opts = {}) {
   const units = splitAnswerUnits(text);
   const runs = findVerbatimRuns(text, sentSources, opts);
   const banned = computeFactVeto(text, sentSources, sent, opts, qInfo, slots, units, runs);
+  // 第七轮跟进 GPT 裁决包 2：课次证据门禁并入登记前 veto，与事实 veto 共用 add() 入口，
+  // 使格式 1、2/3、4、5 及独立事实认领都不能绕过。
+  for (const n of computeLessonVeto(text, sentSources, sent, opts, qInfo, slots, units, runs)) banned.add(n);
   const add = (i) => {
     if (i < 0 || i >= sent.length) return;
     if (banned.has(i + 1)) return;
@@ -1648,7 +1810,9 @@ function verifyCitations(answer, refs, opts = {}) {
   }
   // 格式 2/3：《书名》第X页（带或不带 参考/见 前缀）
   const citeRe = /(?:参考|见)?[:：]?\s*《([^》]+)》\s*第\s*(\d+)\s*(?:[–—-]\s*(\d+))?\s*页/g;
+  const cite23Spans = [];
   while ((m = citeRe.exec(text)) !== null) {
+    cite23Spans.push([m.index, m.index + m[0].length]);
     const book = m[1].trim();
     const ps = Number(m[2]); const pe = m[3] ? Number(m[3]) : ps;
     if (!book || !(ps > 0)) continue;
@@ -1666,13 +1830,34 @@ function verifyCitations(answer, refs, opts = {}) {
     /(?:必修[一二三上下]|教材|课本|第)\s*(?:pp?\.?|第)?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?\s*页/g,
     /(?<![A-Za-z0-9_])pp?\.?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?(?![A-Za-z0-9_]|\s*(?:\d|[–—-]|至|号|题|章|节))/g,
   ];
+  // 格式 4（第七轮跟进 GPT 裁决包 1，方案 A）：页码简写须与书名出现在同一句单元
+  // 内才认领；句边界为 。！？；、ASCII 对应标点与换行，分号断句，逗号/顿号/冒号/
+  // 括号/引号/破折号不断句；“p.”缩写与小数不切句。书名以《……》内完整标题为准，
+  // 泛称（教材/必修二）不算；来源页区间须完整覆盖被引页区间；“（参考《书名》第 X
+  // 页）”归格式 2/3，本段按 cite23Spans 跳过、不重复处理。
+  const sentenceUnits = splitSentenceUnits(text);
+  const unitForIndex = (idx) => sentenceUnits.find((u) => idx >= u.start && idx < u.end) || null;
+  const inCite23Span = (a, b) => cite23Spans.some(([ss, ee]) => a >= ss && b <= ee);
   for (const pageRe of pageRes) {
     while ((m = pageRe.exec(text)) !== null) {
       const ps = Number(m[1]); const pe = m[2] ? Number(m[2]) : ps;
-      if (!(ps > 0)) continue;
-      const hits = sent.map((r, i) => ({ r, i })).filter(({ r }) => inRange(r, ps, Math.max(pe, ps)));
-      const books = new Set(hits.map(({ r }) => norm(r.book)));
-      if (hits.length && books.size === 1) hits.forEach(({ i }) => add(i));
+      if (!(ps > 0) || pe < ps) continue;
+      if (inCite23Span(m.index, m.index + m[0].length)) continue;
+      const unit = unitForIndex(m.index);
+      if (!unit) continue;
+      const titles = [...unit.text.matchAll(/《([^》]+)》/g)].map((x) => x[1].trim()).filter(Boolean);
+      if (!titles.length) continue;
+      const covering = [];
+      sent.forEach((r, i) => {
+        const rb = norm(r.book);
+        if (!titles.some((t) => { const cb = norm(t); return rb === cb || rb.includes(cb) || cb.includes(rb); })) return;
+        const rs = r.page_start > 0 ? r.page_start : 1;
+        const re = r.page_end > rs ? r.page_end : rs;
+        if (rs <= ps && pe <= re) covering.push(i);
+      });
+      const books = new Set(covering.map((i) => norm(sent[i].book)));
+      if (books.size !== 1 || !covering.length) continue;
+      covering.forEach((i) => add(i));
     }
   }
   // 格式 5：原文命中（第五轮 GPT-A 裁决 1；第六轮跟进 GPT 裁决：来源级受保护范围）
@@ -2555,4 +2740,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName };
