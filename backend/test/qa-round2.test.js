@@ -13,16 +13,18 @@ const { extractTopicNoun, resolveFollowUp, buildRetrievalQuery} = realKb;
 
 describe('buildProofGuidance（GPT 终审 Q12 P0＋P2）', () => {
 const Q12 = '正六边形里向量 OA 等于 CB 怎么证明';
-it('向量证明题：范式用不同标号的正六边形，实际写出坐标和减法', () => {
+it('Q12 本题：直接给本题标号的坐标证明，不再展示 PQRSTU 范式（第三轮 GPT 终审优先修法，改了第二轮行为）', () => {
 const g = buildProofGuidance(Q12, '');
-assert.ok(g.includes('PQRSTU'), '范式应改用不同标号 PQRSTU，不照搬 Q12 的 ABCDEF');
-assert.ok(!g.includes('ABCDEF'), '范式不得照搬本题标号');
-assert.ok(g.includes('P＝(r，0)') || g.includes('P=(r'), '须实际写出 P 坐标');
-assert.ok(g.includes('Q＝(r/2'), '须实际写出 Q 坐标');
-assert.ok(g.includes('R＝(−r/2'), '须实际写出 R 坐标');
-assert.ok(g.includes('RQ→＝Q−R'), '须实际写出 RQ＝Q−R 的减法');
-assert.ok(g.includes('MP→＝P−M'), '须实际写出 MP＝P−M 的减法');
-assert.ok(g.includes('故 RQ→＝MP→'), '须比较坐标后下结论');
+assert.ok(!g.includes('PQRSTU'), 'Q12 不再展示 PQRSTU 范式，避免模型照抄后漏映射');
+assert.ok(!g.includes('RQ→＝MP→'), 'Q12 不得出现范式结论 RQ＝MP');
+assert.ok(g.includes('A＝(r，0)'), '须实际写出 A 坐标');
+assert.ok(g.includes('B＝(r/2'), '须实际写出 B 坐标');
+assert.ok(g.includes('C＝(−r/2'), '须实际写出 C 坐标');
+assert.ok(g.includes('OA→＝A−O'), '须实际写出 OA＝A−O 的减法');
+assert.ok(g.includes('CB→＝B−C'), '须实际写出 CB＝B−C 的减法');
+assert.ok(g.includes('故 OA→＝CB→'), '须比较坐标后下本题结论');
+assert.ok(g.includes('只复核一次顶点坐标'), '须加有限自查（GPT 第三轮 (b) 改后措辞）');
+assert.ok(g.includes('不得改动正确坐标或算术去迁就预期结论'), '自查不得改数字硬凑');
 });
 it('步骤要求写具体，结论不成立时不得强行证明', () => {
 const g = buildProofGuidance(Q12, '');
@@ -48,7 +50,8 @@ assert.equal(buildProofGuidance('', ''), '');
 });
 it('追问“那它怎么证明”：结合已确认的追问所指判断题型', () => {
 const g = buildProofGuidance('那它怎么证明', '正六边形里向量 OA 等于 CB');
-assert.ok(g.includes('PQRSTU'), '追问所指是向量证明题，应注入向量范式');
+assert.ok(g.includes('故 OA→＝CB→'), '追问所指是 Q12，应注入本题标号的坐标证明');
+assert.ok(!g.includes('PQRSTU'), 'Q12 追问也不展示 PQRSTU 范式');
 assert.equal(buildProofGuidance('那它怎么证明', '集合的表示方法有哪些'), buildProofGuidance('那它怎么证明', '集合的表示方法有哪些'));
 const g2 = buildProofGuidance('那它怎么证明', '集合的表示方法有哪些');
 assert.ok(!g2.includes('PQRSTU'), '追问所指不是向量题，不得注入向量算例');
@@ -245,13 +248,14 @@ assert.equal(res.jsonBody.gate, 'clarify');
 it('Q12 证明题：证明指导统一追加进发给模型的问题（KB 关闭时也有）', async () => {
 searchCalls = []; searchBehavior = 'ok';
 await callAsk({ question: '正六边形里向量 OA 等于 CB 怎么证明', useKb: false});
-assert.ok(lastAskQuestion.includes('PQRSTU'), '证明指导须追加，即使 KB 关闭');
-assert.ok(lastAskQuestion.includes('RQ→＝Q−R'), '须含向量减法范式');
+assert.ok(lastAskQuestion.includes('【本题坐标证明'), '证明指导须追加，即使 KB 关闭（第三轮：Q12 给本题标号证明）');
+assert.ok(lastAskQuestion.includes('OA→＝A−O'), '须含本题 OA 减法');
+assert.ok(lastAskQuestion.includes('CB→＝B−C'), '须含本题 CB 减法');
 });
 it('Q12 证明题：检索失败降级为普通问答时，证明指导仍在', async () => {
 searchCalls = []; searchBehavior = 'throw';
 await callAsk({ question: '正六边形里向量 OA 等于 CB 怎么证明'});
-assert.ok(lastAskQuestion.includes('PQRSTU'), '检索失败也不能丢证明指导');
+assert.ok(lastAskQuestion.includes('【本题坐标证明'), '检索失败也不能丢证明指导（第三轮：Q12 给本题标号证明）');
 });
 it('非证明题：不注入证明指导', async () => {
 searchCalls = []; searchBehavior = 'ok';

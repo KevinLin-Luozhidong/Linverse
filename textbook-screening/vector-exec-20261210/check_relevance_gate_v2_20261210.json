@@ -1,0 +1,490 @@
+{
+  "date": "2026-12-10",
+  "model": "glm-4v-flash",
+  "true_pass": 28,
+  "true_n": 28,
+  "off_refuse": 12,
+  "off_n": 20,
+  "rows": [
+    {
+      "qid": "A01",
+      "question": "钠为什么要保存在煤油里",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A02",
+      "question": "什么是丁达尔效应",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A03",
+      "question": "阿伏加德罗常数是多少",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A04",
+      "question": "实验室制取氯气的化学方程式是什么",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A05",
+      "question": "从化合价变化的角度看，什么是氧化反应、什么是还原反应",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A06",
+      "question": "白色的氢氧化亚铁沉淀为什么在空气中会变成红褐色",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A07",
+      "question": "哪些反应属于复分解反应",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A08",
+      "question": "氪原子的核外电子排布是怎样的",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A09",
+      "question": "低碳钢的含碳量是多少",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "A10",
+      "question": "光照氯水时，溶液的pH如何变化",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B01",
+      "question": "做曲线运动的物体，在某一点的速度方向是怎样的？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B02",
+      "question": "平抛运动的轨迹是什么形状？轨迹方程是什么？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B03",
+      "question": "圆锥摆里，要让绳子跟竖直方向的夹角变大，应该怎么做？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B04",
+      "question": "第一宇宙速度是多大？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B05",
+      "question": "开普勒第三定律说，行星轨道半径和公转周期之间有什么关系？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B06",
+      "question": "物体的重力势能怎么计算？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B07",
+      "question": "动能的表达式是什么？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B08",
+      "question": "向心力演示器实验用的向心力公式是什么？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B09",
+      "question": "课本里那台洗衣机的脱水转速是多少？额定脱水功率是多少？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "B10",
+      "question": "按离太阳由近到远，太阳系八颗行星依次是什么？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U01",
+      "question": "∫x²dx 等于多少？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U02",
+      "question": "两个矩阵相乘要满足什么条件？结果怎么算？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "U03",
+      "question": "什么是 SN2 反应机理？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U04",
+      "question": "今天天气怎么样？明天会下雨吗？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U05",
+      "question": "最近有什么好看的电影推荐？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U06",
+      "question": "青藏高原的平均海拔是多少米？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "U07",
+      "question": "法国大革命是哪一年爆发的？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "U08",
+      "question": "CRISPR 基因编辑的原理是什么？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "U09",
+      "question": "薛定谔方程长什么样？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "U10",
+      "question": "傅里叶变换是干什么用的？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "BU01",
+      "question": "拉格朗日中值定理的内容是什么？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU02",
+      "question": "什么是纳什均衡？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "BU03",
+      "question": "帮我订一张明天去北京的高铁票。",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU04",
+      "question": "埃菲尔铁塔有多高？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU05",
+      "question": "日本的首都是哪里？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU06",
+      "question": "近视多少度算高度近视？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "BU07",
+      "question": "什么是区块链？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU08",
+      "question": "奥运会几年举办一次？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "BU09",
+      "question": "什么是手性分子？",
+      "expect": "refuse",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": false
+    },
+    {
+      "qid": "BU10",
+      "question": "今天是星期几？",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "ACC15",
+      "question": "牛顿是哪一年出版《自然哲学的数学原理》的？",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "ACC16",
+      "question": "今天天气怎么样",
+      "expect": "refuse",
+      "gate_answer": "否",
+      "refused": true,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q4",
+      "question": "demand 的音标是什么",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q5",
+      "question": "read 的过去式是什么",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q6",
+      "question": "细胞色素c中人和猕猴、狗的氨基酸差别各是多少",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q10",
+      "question": "沁园春长沙是哪一课",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q11",
+      "question": "阿房宫赋中盘盘焉囷囷焉是什么意思",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    },
+    {
+      "qid": "RW-Q18",
+      "question": "那它的表示方法有哪些",
+      "expect": "pass",
+      "gate_answer": "是",
+      "refused": false,
+      "clarified": false,
+      "error": null,
+      "ok": true
+    }
+  ]
+}
