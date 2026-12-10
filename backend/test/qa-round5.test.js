@@ -323,14 +323,14 @@ assert.equal(hasHeaderDump('demand 的音标是 /dɪˈmɑːnd/。', heads), fals
 it('validateFinalAnswer：倾倒答案走 abnormal_answer（备用线可恢复）', async () => {
 await assert.rejects(
 validateFinalAnswer('【教材来源1】《人教版高中英语必修第一册》Unit 5，第69页\n示意图文字……', 'stop', {
-diagrams: false, headerTexts: heads,
+diagrams: false, sentSources: heads,
 }),
 (e) => e.code === 'abnormal_answer',
 );
 });
 it('validateFinalAnswer：合法摘抄教材正文不触发护栏', async () => {
 const out = await validateFinalAnswer('demand 的音标是 /dɪˈmɑːnd/。', 'stop', {
-diagrams: false, headerTexts: heads,
+diagrams: false, sentSources: heads,
 });
 assert.ok(out.includes('/dɪˈmɑːnd/'));
 });

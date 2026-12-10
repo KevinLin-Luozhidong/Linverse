@@ -323,14 +323,1140 @@ function checkElementTriples(answer, opts) {
   return { applicable: true, veto: false, claimSourceNo: null };
 }
 
+// ---------- 第六轮 GPT-A 裁决 2：有限事实解析＋保留结构规范化 ----------
+// 只做确定性事实绑定（数值／公式／是否／动词表三元组四类），先作为支持度判断；
+// “同段共现／间隔 ≤10 码点／否定词同段出现”只能作候选筛选，不能当绑定证据——
+// 每项事实须绑定到同一个局部事实记录（对象＋属性＋值＋单位／范围／条件同记录）。
+// 归一化限定在数学、化学片段内、保留结构；否决全局消字符重写；
+// \overrightarrow{X}→X 明确否决（向量与标量不得因去箭头而相等）；
+// 规范化不得扩展到格式 5（格式 5 继续只做既定的 NFC＋去空白）。
+
+const SUB_MAP = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', o: 'ₒ', x: 'ₓ', 'ə': 'ₔ', h: 'ₕ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', p: 'ₚ', s: 'ₛ', t: 'ₜ', i: 'ᵢ', r: 'ᵣ', u: 'ᵤ', v: 'ᵥ', 'β': 'ᵦ', 'γ': 'ᵧ', 'ρ': 'ᵨ', 'φ': 'ᵩ', 'χ': 'ᵪ' };
+const SUP_MAP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', a: 'ᵃ', b: 'ᵇ', c: 'ᶜ', d: 'ᵈ', e: 'ᵉ', f: 'ᶠ', g: 'ᵍ', h: 'ʰ', j: 'ʲ', k: 'ᵏ', l: 'ˡ', m: 'ᵐ', o: 'ᵒ', p: 'ᵖ', r: 'ʳ', s: 'ˢ', t: 'ᵗ', u: 'ᵘ', v: 'ᵛ', w: 'ʷ', x: 'ˣ', y: 'ʸ', z: 'ᶻ', 'β': 'ᵝ', 'γ': 'ᵞ', 'δ': 'ᵟ', 'θ': 'ᶿ', 'φ': 'ᶲ', 'χ': 'ᵡ', 'ə': 'ᵊ' };
+
+function mapSubSup(text, map) {
+  let out = '';
+  for (const ch of text) {
+    if (!Object.prototype.hasOwnProperty.call(map, ch)) return null;
+    out += map[ch];
+  }
+  return out;
+}
+
+// 解析一对花括号分组：从 openIdx（指向 '{'）起找配对的 '}'，返回 [inner, endIdx]；不配对返回 null。
+function readBraceGroup(s, openIdx) {
+  if (s[openIdx] !== '{') return null;
+  let depth = 0;
+  for (let i = openIdx; i < s.length; i++) {
+    if (s[i] === '{') depth++;
+    else if (s[i] === '}') {
+      depth--;
+      if (!depth) return [s.slice(openIdx + 1, i), i];
+    }
+  }
+  return null;
+}
+
+// 分子分母只在必要时加括号：含顶层加减号才包，否则不包（保证 \frac{v^2}{r} 与 v²/r 同串、
+// \frac{a+b}{c} 与 a+\frac{b}{c} 不同串）。
+function wrapFracPart(part) {
+  if (!part) return part;
+  let depth = 0;
+  for (let i = 0; i < part.length; i++) {
+    const ch = part[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if ((ch === '+' || ch === '-') && depth === 0 && i !== 0) return `(${part})`;
+  }
+  return part;
+}
+
+function normalizeLatexMath(t) {
+  // 保护字面花括号 \{ \}，避免后续去分组时误伤。
+  t = t.replace(/\\\{/g, 'LB').replace(/\\\}/g, 'RB');
+  // 保护向量标记：\overrightarrow{...} / \vec{...} 先抽出，内层递归规范化后以
+  // 结合箭头（U+20D7）形式还原——向量与标量始终不同串，明确否决去箭头相等。
+  const vecSpots = [];
+  t = t.replace(/\\(?:overrightarrow|vec)\s*\{([^{}]*)\}/g, (m, inner) => {
+    const idx = vecSpots.length;
+    vecSpots.push(`${normalizeLatexMath(inner)}⃗`);
+    return `V${idx}`;
+  });
+  // 配对数学定界符 \( \) / \[ \]：成对才移除。
+  const countOf = (sub) => t.split(sub).length - 1;
+  if (countOf('\\(') === countOf('\\)') && countOf('\\(') > 0) t = t.replace(/\\\(|\\\)/g, '');
+  if (countOf('\\[') === countOf('\\]') && countOf('\\[') > 0) t = t.replace(/\\\[|\\\]/g, '');
+  // \rightarrow 与 ASCII 箭头 -> 统一为 →（同关系类型、同方向）；须在 \left/\right
+  // 移除之前处理（\rightarrow 以 \right 开头，后处理会被误吃成 arrow）。
+  // 注意不用 \b：\rightarrow 后常直接跟数字（如 \rightarrow6CO_2），\b 在词字符之间失效。
+  t = t.replace(/\\rightarrow(?![a-zA-Z])/g, '→').replace(/->/g, '→');
+  // \left / \right 去命令、留实际括号；后不跟字母才算命令（\rightarrow 等已处理完）。
+  t = t.replace(/\\left(?![a-zA-Z])\s*/g, '').replace(/\\right(?![a-zA-Z])\s*/g, '');
+  // \frac{A}{B} → A/B（只在必要时加括号），分子分母范围用括号保留。
+  for (let guard = 0; guard < 20; guard++) {
+    const fi = t.indexOf('\\frac');
+    if (fi < 0) break;
+    let j = fi + 5;
+    while (t[j] === ' ') j++;
+    const g1 = readBraceGroup(t, j);
+    if (!g1) break;
+    let k = g1[1] + 1;
+    while (t[k] === ' ') k++;
+    const g2 = readBraceGroup(t, k);
+    if (!g2) break;
+    t = t.slice(0, fi) + `${wrapFracPart(normalizeLatexMath(g1[0]))}/${wrapFracPart(normalizeLatexMath(g2[0]))}` + t.slice(g2[1] + 1);
+  }
+  // \sqrt{A} → √(A)：根号范围保留。带 [n] 的开方形式本轮不支持，原样保留。
+  for (let guard = 0; guard < 20; guard++) {
+    const si = t.indexOf('\\sqrt');
+    if (si < 0) break;
+    let j = si + 5;
+    while (t[j] === ' ') j++;
+    if (t[j] === '[') break;
+    const g = readBraceGroup(t, j);
+    if (!g) break;
+    t = t.slice(0, si) + `√(${normalizeLatexMath(g[0])})` + t.slice(g[1] + 1);
+  }
+  // \mathrm{A} 仅作样式处理（已支持语法内），保留内容。
+  t = t.replace(/\\mathrm\s*\{([^{}]*)\}/g, (m, inner) => normalizeLatexMath(inner));
+  // 函数命令保留函数身份：\cos → cos（其余同类三角／对数函数同理）。
+  t = t.replace(/\\(cos|sin|tan|cot|sec|csc|log|ln|exp|lim)(?![a-zA-Z])/g, '$1');
+  // 希腊字母与常用算符命令保留数学身份：\\omega → ω（与 Unicode ω 同一事实）。
+  // 只认完整命令名（后不跟字母），不碰 \\rightarrow 等已处理完的命令。
+  // 召回缺口实测（第六轮重测 q14）：答案侧 \\omega 未映射，aₙ=ω²r 绑不上 [1]。
+  const GREEK_OPS = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'θ', iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', times: '×', cdot: '·', pm: '±', mp: '∓', leq: '≤', geq: '≥', neq: '≠', approx: '≈', infty: '∞', partial: '∂', nabla: '∇' };
+  t = t.replace(/\\(alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega|times|cdot|pm|mp|leq|geq|neq|approx|infty|partial|nabla)(?![a-zA-Z])/g, (m, name) => GREEK_OPS[name]);
+  // 上下标：保留角色。LaTeX _{...} / ^{...} 转 Unicode 上下标；组内有无法映射
+  // 的字符时整组原样保留（不删、不合并）；x²、x₂、x2 始终是三个不同事实。
+  const convertScript = (s, map, sym) => {
+    let out = '';
+    let i = 0;
+    while (i < s.length) {
+      if (s[i] === sym) {
+        if (s[i + 1] === '{') {
+          const g = readBraceGroup(s, i + 1);
+          if (!g) { out += s.slice(i); break; }
+          const conv = mapSubSup(g[0], map);
+          out += conv === null ? s.slice(i, g[1] + 1) : conv;
+          i = g[1] + 1;
+        } else if (i + 1 < s.length) {
+          const conv = mapSubSup(s[i + 1], map);
+          out += conv === null ? s.slice(i, i + 2) : conv;
+          i += 2;
+        } else { out += s[i]; i++; }
+      } else { out += s[i]; i++; }
+    }
+    return out;
+  };
+  t = convertScript(t, SUB_MAP, '_');
+  t = convertScript(t, SUP_MAP, '^');
+  // 剩余花括号分组只去分组符号（内层已处理完）。
+  for (let guard = 0; guard < 20; guard++) {
+    const next = t.replace(/\{([^{}]*)\}/g, '$1');
+    if (next === t) break;
+    t = next;
+  }
+  // 还原向量占位与字面花括号。
+  t = t.replace(/V(\d+)/g, (m, idx) => vecSpots[Number(idx)] || '');
+  t = t.replace(/LB/g, '{').replace(/RB/g, '}');
+  return t;
+}
+
+// 只做保留结构的规范化：全角 ASCII（U+FF01–U+FF5E）用明确字符映射，不用全局 NFKC；
+// LaTeX 结构见 normalizeLatexMath；最后去空白。格式 5 不用本函数。
+function normalizeFactText(s) {
+  let t = String(s || '').normalize('NFC');
+  t = t.replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  t = t.replace(/　/g, ' ');
+  t = normalizeLatexMath(t);
+  return t.replace(/\s+/g, '');
+}
+
+// ---------- 问题分析（确定性抽取，不做语义理解） ----------
+const QUESTION_ATTR_PHRASES = [
+  '相对原子质量', '相对分子质量', '原子序数', '原子质量', '分子质量',
+  '氨基酸差异', '价层电子排布', '电子排布', '最外层电子数', '质子数', '中子数',
+  '核电荷数', '化合价', '摩尔质量', '物质的量', '浓度', '熔点', '沸点', '密度',
+  '过去式', '过去分词', '原形', '中文名', '课次', '音标',
+];
+const QUESTION_SCAFFOLD_RES = [
+  /分别是什么/g, /分别叫什么名字/g, /叫什么名字/g, /叫什么/g,
+  /是什么意思/g, /是什么/g, /是多少/g, /有多少/g, /有几个/g, /有几/g,
+  /有哪些/g, /哪一年/g, /哪年/g, /哪一课/g, /第几课/g, /是哪一课/g,
+  /有没有/g, /是不是/g, /是否/g, /吗/g, /对吗/g, /么/g,
+  /怎么证|如何证|求证|试证/g, /为什么成立/g, /证明/g, /推导/g,
+  /怎么|如何|为什么|为何/g, /意思|解释|定义/g, /举例|例子/g,
+  /请|讲讲|说说|谈谈|介绍|列举|列出|写出|给出|找出|找到|出版/g,
+  /详细|具体|一个|一下|一遍/g, /各是多少/g, /各是/g,
+];
+const QUESTION_GENERIC_CHARS = new Set([...'的是吗呢啊吧呀个么什怎哪谁几多还再这那它他她其此请上在有与和及等找讲说谈里中各']);
+function analyzeQuestion(question, topicQuestion) {
+  const q = [(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean).join(' ');
+  const titles = [];
+  for (const m of q.matchAll(/《([^》]+)》/g)) { titles.push(`《${m[1]}》`); titles.push(m[1]); }
+  let s = q.replace(/《[^》]+》/g, ' ');
+  const attributes = [];
+  for (const a of QUESTION_ATTR_PHRASES) {
+    if (s.includes(a)) { attributes.push(a); s = s.split(a).join(' '); }
+  }
+  for (const re of QUESTION_SCAFFOLD_RES) s = s.replace(re, ' ');
+  s = s.replace(/[\s？?。!！，、；：:·…—\-~～()（）"“”‘’/]/g, ' ');
+  const entities = [];
+  for (const run of s.split(/\s+/).filter(Boolean)) {
+    // 先按连接词／助词拆串（“猕猴和狗与人”须拆成三个实体，不能并成一串），
+    // 再去掉每段里的功能字。
+    for (const part of run.split(/[与和及、的等]/)) {
+      let t = '';
+      for (const ch of part) if (!QUESTION_GENERIC_CHARS.has(ch)) t += ch;
+      if (t) entities.push(t);
+    }
+  }
+  // 参考实体：问题里“X与Y的差异／相比”结构中与后的 Y（如 Q6 的“人”）；
+  // 答案侧配对时排除参考实体，只认主体实体。
+  let references = [];
+  const refM = q.match(/(.+?)与(.+?)(的.+差异|相比|比较|相差)/);
+  if (refM) {
+    for (const e of entities) if (refM[2].includes(e)) references.push(e);
+  }
+  return { entities: [...new Set(entities)], attributes, titles, references: [...new Set(references)] };
+}
+
+// 所问槽位（有限模板）。返回 [] 表示本轮没有可判定的支持题型（保留既有行为）。
+function parseQuestionSlots(question, topicQuestion) {
+  const q = [(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean).join(' ');
+  const qInfo = analyzeQuestion(question, topicQuestion);
+  const slots = [];
+  if (/哪一课|第几课|课次/.test(q)) {
+    let name = q.replace(/哪一课|第几课|课次|是|请问|[？?。]/g, '').replace(/《|》/g, '').trim();
+    name = name.replace(/[\s·•・.]/g, '');
+    slots.push({ kind: 'lesson', lesson: name });
+  }
+  if (/哪一年|哪年/.test(q)) slots.push({ kind: 'year', object: [...qInfo.titles, ...qInfo.entities] });
+  if (/(有没有|是否|是不是)/.test(q)) {
+    const field = qInfo.attributes.find((a) => /电子排布|氨基酸差异/.test(a)) || null;
+    if (field) {
+      let range = null;
+      const mAfter = q.match(/(\d{1,3})\s*号\s*以后/);
+      const mRange = q.match(/(\d{1,3})\s*(?:号\s*)?[至\-–—～~]\s*(\d{1,3})\s*号/);
+      if (mRange) range = { start: Number(mRange[1]), end: Number(mRange[2]) };
+      else if (mAfter) range = { start: Number(mAfter[1]), end: null };
+      slots.push({ kind: 'field', field, range });
+    } else {
+      // 通用是否问：对象＋关系（去掉对象与疑问词后剩下的内容）。
+      const object = qInfo.entities[0] || null;
+      let relation = q;
+      for (const e of [...qInfo.entities, ...qInfo.titles]) relation = relation.split(e).join(' ');
+      relation = relation.replace(/是不是|是否|吗|对吗|？|\?/g, '').replace(/[\s，。！]/g, '');
+      if (object && relation) slots.push({ kind: 'yesno', object, relation });
+    }
+  }
+  if (/是多少|多少/.test(q) && qInfo.attributes.length) slots.push({ kind: 'numeric', attribute: qInfo.attributes[0] });
+  if (/公式|方程式/.test(q)) slots.push({ kind: 'formula' });
+  if (/过去式|过去分词/.test(q)) {
+    const m = q.match(/[A-Za-z]+/);
+    if (m) slots.push({ kind: 'verb', base: m[0] });
+  }
+  if (/音标/.test(q)) {
+    const m = q.match(/[A-Za-z]+/);
+    if (m) slots.push({ kind: 'phonetic', word: m[0] });
+  }
+  if (!slots.length && /(是什么|是什么意思|有哪些|定义)/.test(q)) {
+    const term = qInfo.titles[0] || qInfo.entities[0] || null;
+    if (term) slots.push({ kind: 'definition', term });
+  }
+  return slots;
+}
+
+// ---------- 局部事实记录 ----------
+// 数值／公式／是否类：按句读 。！？； 切段（不按换行切——表行 OCR 常以换行分隔同一行记录，
+// 实体与值在去空白后的同一段内相邻）；插图套话（纯引导句）不作事实证据，
+// 但插图描述中明确写出的事实记录不排除（Q6、Q7、Q8 依赖这些记录）。
+const ILLUSTRATION_BOILER_RE = /^(这是一张|这幅图|本图|插图|图中)/;
+function splitFactRecords(text) {
+  const records = [];
+  for (const seg of String(text || '').split(/[。！？；]/)) {
+    const t = seg.trim();
+    if (!t) continue;
+    if (ILLUSTRATION_BOILER_RE.test(t) && !/[\d=→]/.test(t)) continue;
+    records.push(t);
+  }
+  return records;
+}
+// 动词表三元组：按原始行界切行（不先去空白、不跨行）。
+function splitFactRows(text) {
+  return String(text || '').split('\n').map((r) => r.trim()).filter(Boolean);
+}
+
+// ---------- 码点位置工具（记录内用码点算距离，避免代理对错位） ----------
+function cpArray(s) { return Array.from(String(s || '')); }
+function findAllCp(hayCp, needleCp) {
+  const out = [];
+  if (!needleCp.length || needleCp.length > hayCp.length) return out;
+  for (let i = 0; i <= hayCp.length - needleCp.length; i++) {
+    let ok = true;
+    for (let j = 0; j < needleCp.length; j++) if (hayCp[i + j] !== needleCp[j]) { ok = false; break; }
+    if (ok) out.push(i);
+  }
+  return out;
+}
+function utf16ToCpIndex(s, utf16Idx) { return Array.from(String(s || '').slice(0, utf16Idx)).length; }
+
+// 最近实体：优先取值前面最近的实体（主语通常在值之前）；前面 10 码点内没有，
+// 再取后面最近的实体。避免下一句的实体因文本更近而被错配（如 Q6 的“1”
+// 离后句的“狗”只有 3 码点，离本句的“猕猴”有 9 码点）。
+function nearestEntity(recCp, entities, startCp, endCp) {
+  let best = null;
+  let bestGap = Infinity;
+  const consider = (e, pos, isBefore) => {
+    const eCp = cpArray(normalizeFactText(e));
+    const entEnd = pos + eCp.length;
+    const gap = isBefore ? startCp - entEnd : pos - endCp;
+    if (gap <= 10 && gap < bestGap) { bestGap = gap; best = e; }
+  };
+  for (const e of entities) {
+    const eCp = cpArray(normalizeFactText(e));
+    for (const pos of findAllCp(recCp, eCp)) {
+      if (pos + eCp.length <= startCp) consider(e, pos, true);
+    }
+  }
+  if (best) return { entity: best, gap: bestGap };
+  for (const e of entities) {
+    const eCp = cpArray(normalizeFactText(e));
+    for (const pos of findAllCp(recCp, eCp)) {
+      if (pos >= endCp) consider(e, pos, false);
+    }
+  }
+  return best ? { entity: best, gap: bestGap } : null;
+}
+
+// 数值 token 解析：支持整数／小数／科学计数（e 或 ×10 上标）。
+function parseNumericToken(s) {
+  const m = String(s).match(/^([+-]?\d+(?:\.\d+)?)(?:[eE]([+-]?\d+)|×10([⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+))?$/);
+  if (!m) return null;
+  let v = Number(m[1]);
+  if (m[2] !== undefined) v *= 10 ** Number(m[2]);
+  else if (m[3] !== undefined) {
+    const sup = { '⁰': 0, '¹': 1, '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9 };
+    let exp = '';
+    let neg = false;
+    for (const ch of m[3]) {
+      if (ch === '⁻') neg = true;
+      else if (ch === '⁺') continue;
+      else exp += sup[ch] ?? '';
+    }
+    v *= 10 ** (neg ? -Number(exp) : Number(exp));
+  }
+  return v;
+}
+const NUMBER_TOKEN_RE = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+|×10[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)?/g;
+const KNOWN_UNITS = ['g/mol', 'mol/L', 'g/L', 'm/s', 'mol', 'kg', 'mg', 'cm', 'mm', 'km', 'mL', '年', '月', '日', '个', '只', '条', '件', '次', '％', '%', 'g', 'm', 's', 'L', 'J', 'W', 'N', 'Pa', 'K', '℃', '°', 'V', 'A', 'Ω', 'Hz', '元', '角', '分', '度', '克', '千克', '米', '厘米', '毫米', '千米', '升', '毫升', '秒', '分钟', '小时', '天', '周'];
+function captureUnitAfter(text, endIdx) {
+  const rest = text.slice(endIdx).replace(/^\s+/, '');
+  for (const u of KNOWN_UNITS) if (rest.startsWith(u)) return u;
+  return '';
+}
+// 记录内找数值 token（带码点位置与单位），做 token 边界检查（1 不得命中 11）。
+function findNumberTokens(recordNorm) {
+  const out = [];
+  const cp = cpArray(recordNorm);
+  for (const m of recordNorm.matchAll(NUMBER_TOKEN_RE)) {
+    const startCp = utf16ToCpIndex(recordNorm, m.index);
+    const endCp = startCp + cpArray(m[0]).length;
+    const prev = startCp > 0 ? cp[startCp - 1] : '';
+    const next = endCp < cp.length ? cp[endCp] : '';
+    if (/[\d.]/.test(prev) || /[\d.]/.test(next)) continue;
+    const value = parseNumericToken(m[0]);
+    if (value === null) continue;
+    out.push({ value, raw: m[0], startCp, endCp, unit: captureUnitAfter(recordNorm, m.index + m[0].length) });
+  }
+  return out;
+}
+
+// 元素表行解析：按 (\d+) (符号) (中文名) (数值) 解析槽位。问“相对原子质量”只认质量槽，
+// 问“原子序数／序号”只认序号槽；不得把原子序数当相对原子质量。
+function parseElementRow(recordNorm, entityNorm) {
+  const re = /(?<![［\[（])(\d{1,3})([A-Z][a-z]?)([\p{Script=Han}])(\d+(?:\.\d+)?)/u;
+  for (const m of recordNorm.matchAll(new RegExp(re.source, 'gu'))) {
+    if (m[3] !== entityNorm) continue;
+    const mass = { value: Number(m[4]) };
+    // 区间质量 [a;b]：如 [12.0096;12.0116]。
+    const rangeM = recordNorm.slice(m.index + m[0].length).match(/^\s*\[(\d+(?:\.\d+)?)[;；](\d+(?:\.\d+)?)\]/);
+    return { num: Number(m[1]), sym: m[2], name: m[3], mass, massRange: rangeM ? [Number(rangeM[1]), Number(rangeM[2])] : null };
+  }
+  // 无序号的行（如 Sc钪44.955912）：只认质量槽。名与值之间可隔空白／换行
+  // （OCR 表行常断行，如“Sc钪\n44.955912(6)”；召回缺口实测：第六轮重测 q3）。
+  const m2 = recordNorm.match(new RegExp(`([A-Z][a-z]?)(${entityNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*(\\d+(?:\\.\\d+)?)`, 'u'));
+  if (m2) {
+    const rangeM = recordNorm.slice(m2.index + m2[0].length).match(/^\s*\[(\d+(?:\.\d+)?)[;；](\d+(?:\.\d+)?)\]/);
+    return { num: null, sym: m2[1], name: m2[2], mass: { value: Number(m2[3]) }, massRange: rangeM ? [Number(rangeM[1]), Number(rangeM[2])] : null };
+  }
+  return null;
+}
+
+const NEG_WORDS = ['未列出', '没有列出', '没有写出', '未写出', '没有写', '未写', '没有', '未', '不是', '不含', '并非', '不', '无'];
+const RELATION_VERBS = ['列出', '写出', '含有', '包含', '给出', '有', '列', '写', '含', '刊载', '记载'];
+// 否定出现次数：按最长优先匹配、重叠跨度只算一次（“没有写”与“没有”同位置是
+// 一个否定，不是双重否定）。
+function countNegations(norm) {
+  const spans = [];
+  const sorted = [...NEG_WORDS].sort((a, b) => b.length - a.length);
+  for (const w of sorted) {
+    let idx = norm.indexOf(w);
+    while (idx >= 0) {
+      const end = idx + w.length;
+      if (!spans.some(([a, b]) => idx < b && end > a)) spans.push([idx, end]);
+      idx = norm.indexOf(w, idx + 1);
+    }
+  }
+  return spans.length;
+}
+const UNCERTAIN_WORDS = ['可能', '也许', '大概', '或许', '大约', '应该'];
+
+// 在规范化文本里找关系动词：排除落在否定词跨度内的出现（如“没有”里的“有”
+// 不是关系动词）；“写／列出／含”属同一“列出关系”，不按动词原字匹配。
+function findRelationVerb(norm) {
+  const spans = [];
+  const sorted = [...NEG_WORDS].sort((a, b) => b.length - a.length);
+  for (const w of sorted) {
+    let idx = norm.indexOf(w);
+    while (idx >= 0) {
+      const end = idx + w.length;
+      if (!spans.some(([a, b]) => idx < b && end > a)) spans.push([idx, end]);
+      idx = norm.indexOf(w, idx + 1);
+    }
+  }
+  const overlapsNeg = (a, b) => spans.some(([x, y]) => a < y && b > x);
+  for (const v of RELATION_VERBS) {
+    let idx = norm.indexOf(v);
+    while (idx >= 0) {
+      if (!overlapsNeg(idx, idx + v.length)) return v;
+      idx = norm.indexOf(v, idx + 1);
+    }
+  }
+  return '';
+}
+
+// ---------- 答案侧事实解析 ----------
+// 仅在问题属于支持题型时解析对应种类（proof 题、定义题等不解析数值／公式／是否／动词事实，
+// 避免偶然数字误触发 veto）。返回 facts（含 status:'parsed' 或 'unparseable'）。
+function stripCitationSpans(s) {
+  return String(s || '')
+    .replace(/【教材来源\s*\d+\s*(?:[–—-]\s*\d+)?】/g, ' ')
+    .replace(/《[^》]+》第\d+(?:[–—-]\d+)?页/g, ' ');
+}
+function parseNumericFactsInUnit(uText, qInfo) {
+  const facts = [];
+  // 先整体规范化（去空白、全角转半角），数值与实体的码点位置在同一坐标下算。
+  const text = normalizeFactText(stripCitationSpans(uText));
+  const excluded = [];
+  for (const re of [/(\d{1,3}(?:[、,，]\d{1,3})*)号/g, /第\d+[课页题章节]/g]) {
+    for (const m of text.matchAll(re)) excluded.push([m.index, m.index + m[0].length]);
+  }
+  const isExcluded = (i) => excluded.some(([a, b]) => i >= a && i < b);
+  const textCp = cpArray(text);
+  for (const m of text.matchAll(NUMBER_TOKEN_RE)) {
+    if (isExcluded(m.index)) continue;
+    const startCp = utf16ToCpIndex(text, m.index);
+    const endCp = startCp + cpArray(m[0]).length;
+    const prev = startCp > 0 ? textCp[startCp - 1] : '';
+    const next = endCp < textCp.length ? textCp[endCp] : '';
+    if (/[\d.]/.test(prev) || /[\d.]/.test(next)) continue;
+    const value = parseNumericToken(m[0]);
+    if (value === null) continue;
+    const unit = captureUnitAfter(text, m.index + m[0].length);
+    // 实体配对：取最近的非参考实体（优先值前面）；无实体时留待绑定时逐候选尝试。
+    const near = nearestEntity(textCp, qInfo.entities.filter((e) => !qInfo.references.includes(e)), startCp, endCp);
+    facts.push({ kind: 'numeric', entity: near ? near.entity : null, value, unit, raw: m[0], status: 'parsed' });
+  }
+  return facts;
+}
+function parseFormulaFactsInUnit(uText, qInfo) {
+  const facts = [];
+  // 先整体规范化（LaTeX 定界符、\frac、上下标、箭头都在此统一），再按中文／标点切段找公式。
+  // 注意：规范化已把全角标点转成半角，切段须认 ASCII 标点；小数点先保护，不切断 1.5。
+  const norm = normalizeFactText(stripCitationSpans(uText));
+  const protectedNorm = norm.replace(/(\d)\.(\d)/g, '$1$2');
+  for (let span of protectedNorm.split(/[\u4e00-\u9fa5\u3000-\u303f\uFF01-\uFF5E:;,!?()]/)) {
+    span = span.replace(//g, '.').replace(/^\.+|\.+$/g, '');
+    if (!span) continue;
+    if (!/[=→]/.test(span)) continue;
+    // 条件：同一句内的“当／若／如果……”或“在……中／下”从句（≤12 码点才强制）。
+    let condition = '';
+    const cm = uText.match(/(?:当|若|如果)([^，。；]{2,20})/) || uText.match(/在([^，。；]{2,20})[中下]/);
+    if (cm) condition = normalizeFactText(cm[1]);
+    facts.push({ kind: 'formula', formula: span, condition, status: 'parsed' });
+  }
+  return facts;
+}
+function parseYesNoFactsInUnit(uText, qInfo, slots) {
+  const facts = [];
+  const norm = normalizeFactText(stripCitationSpans(uText));
+  for (const slot of slots) {
+    if (slot.kind === 'field') {
+      const fieldNorm = normalizeFactText(slot.field);
+      if (!norm.includes(fieldNorm)) continue;
+      const negCount = countNegations(norm);
+      const negInQuotes = /“[^”]*[不未没有][^”]*”/.test(uText);
+      if (negCount >= 2 || UNCERTAIN_WORDS.some((w) => norm.includes(w)) || negInQuotes) {
+        facts.push({ kind: 'yesno', field: slot.field, range: slot.range, status: 'unparseable', reason: 'double-negation-or-uncertain' });
+        continue;
+      }
+      // 范围取答案自己写的范围（无则沿用所问范围）：答“1～105 没有写”与答
+      // “106 以后没有写”是两个不同的断言，不得共用问题的范围去绑定。
+      let range = slot.range;
+      const rangeM = uText.match(/(\d{1,3})\s*(?:号\s*)?[至\-–—～~]\s*(\d{1,3})\s*号/);
+      const afterM = uText.match(/(\d{1,3})\s*号\s*以后/);
+      if (rangeM) range = { start: Number(rangeM[1]), end: Number(rangeM[2]) };
+      else if (afterM) range = { start: Number(afterM[1]), end: null };
+      facts.push({ kind: 'yesno', field: slot.field, range, polarity: negCount > 0 ? 'neg' : 'pos', verb: findRelationVerb(norm), status: 'parsed' });
+    } else if (slot.kind === 'yesno') {
+      const objNorm = normalizeFactText(slot.object);
+      const relNorm = normalizeFactText(slot.relation);
+      if (!norm.includes(objNorm) && !norm.includes(relNorm)) continue;
+      const negCount = countNegations(norm);
+      if (negCount >= 2 || UNCERTAIN_WORDS.some((w) => norm.includes(w))) {
+        facts.push({ kind: 'yesno', object: slot.object, relation: slot.relation, status: 'unparseable', reason: 'double-negation-or-uncertain' });
+        continue;
+      }
+      facts.push({ kind: 'yesno', object: slot.object, relation: slot.relation, polarity: negCount > 0 ? 'neg' : 'pos', status: 'parsed' });
+    }
+  }
+  return facts;
+}
+function parseVerbFactsInUnit(uText, qInfo, slots) {
+  const facts = [];
+  for (const slot of slots) {
+    if (slot.kind !== 'verb') continue;
+    const base = slot.base;
+    const labelRe = new RegExp(`(?:${base})?\\s*(?:的)?过去式(?:是|为)?\\s*([A-Za-z]+)[，,、]\\s*(?:${base})?\\s*(?:的)?过去分词(?:是|为)?\\s*([A-Za-z]+)`, 'i');
+    let m = uText.match(labelRe);
+    if (m) {
+      facts.push({ kind: 'verb', base, past: m[1], participle: m[2], status: 'parsed' });
+      continue;
+    }
+    const words = uText.match(/[A-Za-z]+/g) || [];
+    if (words.length >= 3 && words[0].toLowerCase() === base.toLowerCase()) {
+      facts.push({ kind: 'verb', base, past: words[1], participle: words[2], status: 'parsed' });
+    }
+  }
+  return facts;
+}
+function parseAnswerFacts(answer, qInfo, slots) {
+  const kinds = new Set(slots.map((s) => s.kind));
+  const facts = [];
+  for (const unit of splitAnswerUnits(answer)) {
+    if (kinds.has('numeric') || kinds.has('year')) facts.push(...parseNumericFactsInUnit(unit.text, qInfo));
+    if (kinds.has('formula')) facts.push(...parseFormulaFactsInUnit(unit.text, qInfo));
+    if (kinds.has('field') || kinds.has('yesno')) facts.push(...parseYesNoFactsInUnit(unit.text, qInfo, slots));
+    if (kinds.has('verb')) facts.push(...parseVerbFactsInUnit(unit.text, qInfo, slots));
+  }
+  // 去重（同 kind＋同关键字段）。
+  const seen = new Set();
+  return facts.filter((f) => {
+    const key = JSON.stringify([f.kind, f.entity || '', f.value ?? '', f.formula || '', f.polarity || '', f.field || '', f.past || '', f.participle || '']);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// ---------- 记录绑定（同一局部事实记录内完成） ----------
+function bindNumericFact(fact, recordNorm, recordRaw, qInfo) {
+  const recCp = cpArray(recordNorm);
+  // 元素表槽位优先：属性明确时只认对应槽位。
+  const attr = qInfo.attributes.find((a) => /相对原子质量|原子序数/.test(a));
+  if (attr && fact.entity) {
+    const row = parseElementRow(recordNorm, normalizeFactText(fact.entity));
+    if (row) {
+      if (/相对原子质量/.test(attr)) {
+        if (row.massRange) return fact.value >= row.massRange[0] && fact.value <= row.massRange[1];
+        return fact.value === row.mass.value;
+      }
+      if (/原子序数/.test(attr)) return row.num !== null && fact.value === row.num;
+    }
+  }
+  const tokens = findNumberTokens(recordNorm);
+  const entities = qInfo.entities.filter((e) => !qInfo.references.includes(e));
+  // 候选实体：答案已指明则只认它；否则逐个尝试（绑定成功须唯一）。
+  const candidates = fact.entity ? [fact.entity] : entities;
+  const bound = [];
+  for (const ent of candidates) {
+    const eCp = cpArray(normalizeFactText(ent));
+    const occs = findAllCp(recCp, eCp);
+    if (!occs.length) continue;
+    let ok = false;
+    let conflict = false;
+    for (const tk of tokens) {
+      if (fact.unit && tk.unit && tk.unit !== fact.unit) continue;
+      const near = nearestEntity(recCp, entities, tk.startCp, tk.endCp);
+      if (tk.value !== fact.value) {
+        // 冲突检查：同一实体在同一记录内的其他值不得不同。
+        if (near && near.entity === ent) conflict = true;
+        continue;
+      }
+      // 值相等：最近实体须是该实体且间隔 ≤10 码点。
+      if (near && near.entity === ent) ok = true;
+    }
+    if (ok && !conflict) bound.push(ent);
+  }
+  return bound.length > 0;
+}
+function bindFormulaFact(fact, recordNorm, recordRaw) {
+  if (!recordNorm.includes(fact.formula)) return false;
+  // 材料中作错误写法、待判断题或被否定内容出现的公式不能背书。
+  if (/错误|不正确|判断正误|是否正确|下列说法/.test(recordRaw)) return false;
+  const idx = recordNorm.indexOf(fact.formula);
+  const beforeCp = cpArray(recordNorm.slice(0, Math.max(0, idx)));
+  const head = beforeCp.slice(-6).join('');
+  if (/[不未没有并非]/.test(head)) return false;
+  if (fact.condition && cpArray(fact.condition).length <= 12 && !recordNorm.includes(fact.condition)) return false;
+  return true;
+}
+function parseIntervalsInRecord(recordNorm) {
+  const out = [];
+  for (const m of recordNorm.matchAll(/(\d{1,3})\s*(?:[A-Z][a-z]?\s*)?(?:至|-|–|—|～|~)\s*(\d{1,3})/g)) {
+    out.push({ start: Number(m[1]), end: Number(m[2]), posStart: utf16ToCpIndex(recordNorm, m.index), posEnd: utf16ToCpIndex(recordNorm, m.index + m[0].length) });
+  }
+  return out;
+}
+function bindYesNoFact(fact, recordNorm, recordRaw, bodyPartNorm) {
+  if (fact.range) {
+    const fieldNorm = normalizeFactText(fact.field);
+    if (!recordNorm.includes(fieldNorm)) return false;
+    // 极性与关系须在字段附近（±12 码点窗口内）判定，不得只看段内出现。
+    const recCp = cpArray(recordNorm);
+    const fieldCp = cpArray(fieldNorm);
+    const intervals = parseIntervalsInRecord(recordNorm);
+    let tableMax = null;
+    const tm = (bodyPartNorm || '').match(/(\d{1,3})\s*种元素/);
+    if (tm) tableMax = Number(tm[1]);
+    if (!tableMax) {
+      const nums = [...(bodyPartNorm || '').matchAll(/(\d{1,3})\s*号/g)].map((x) => Number(x[1]));
+      if (nums.length) tableMax = Math.max(...nums);
+    }
+    for (const pos of findAllCp(recCp, fieldCp)) {
+      const win = recCp.slice(Math.max(0, pos - 12), pos + fieldCp.length + 12).join('');
+      const neg = NEG_WORDS.some((w) => win.includes(w));
+      // 关系动词只要求窗口内有任一列出关系词（写／列出／含同属一关系），不按原字匹配。
+      const hasVerb = RELATION_VERBS.some((v) => win.includes(normalizeFactText(v)));
+      if (fact.polarity === 'neg' && !neg) continue;
+      if (fact.polarity === 'pos' && neg) continue;
+      if (!hasVerb) continue;
+      // 范围覆盖：取该字段出现位置之前最近的区间（区间总在字段之前，如
+      // “1～105…含[字段]”“106…未列出[字段]”；不得拿另一断言的区间充数）；
+      // 之前无区间时才取其后最近的区间；开放范围以本表最大元素号为终点。
+      if (!intervals.length) continue;
+      const preceding = intervals.filter((iv) => iv.posEnd <= pos);
+      const following = intervals.filter((iv) => iv.posStart >= pos + fieldCp.length);
+      const iv = preceding.length ? preceding[preceding.length - 1] : following[0];
+      if (!iv) continue;
+      const qEnd = fact.range.end !== null ? fact.range.end : tableMax;
+      if (qEnd === null) continue;
+      if (iv.start <= fact.range.start && qEnd <= iv.end) return true;
+    }
+    return false;
+  }
+  const objNorm = normalizeFactText(fact.object || '');
+  const relNorm = normalizeFactText(fact.relation || '');
+  if (objNorm && !recordNorm.includes(objNorm)) return false;
+  if (relNorm && !recordNorm.includes(relNorm)) return false;
+  const recCp = cpArray(recordNorm);
+  const anchorCp = relNorm ? cpArray(relNorm) : cpArray(objNorm);
+  for (const pos of findAllCp(recCp, anchorCp)) {
+    const win = recCp.slice(Math.max(0, pos - 12), pos + anchorCp.length + 12).join('');
+    const neg = NEG_WORDS.some((w) => win.includes(w));
+    if (fact.polarity === 'neg' && neg) return true;
+    if (fact.polarity === 'pos' && !neg) return true;
+  }
+  return false;
+}
+function bindVerbFact(fact, rowRaw) {
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 词间只允许空白、标点或音标段 /…/（音标只能在动词形式紧后的字段位置）。
+  // 形式须是完整词（前后不跟字母），不把 bread 里的 read 当动词。
+  const sep = String.raw`(?:\s+|\s*\/[^\/\n]{1,30}\/\s*|[,、，；;.]\s*)+`;
+  const re = new RegExp(`(?<![A-Za-z])${esc(fact.base)}${sep}${esc(fact.past)}${sep}${esc(fact.participle)}(?![A-Za-z])`, 'i');
+  const tryText = (text) => {
+    const m = text.match(re);
+    if (!m) return false;
+    // 匹配段之外不得再有其他英文实词（不算音标段内字母）。
+    const rest = text.replace(m[0], '').replace(/\/[^\/\n]{1,30}\//g, ' ');
+    if (/[A-Za-z]{2,}/.test(rest)) return false;
+    return true;
+  };
+  if (tryText(rowRaw)) return true;
+  // 整行含多张动词表（如整表挤在一行）时，按分号切段再逐段匹配——一段即一张
+  // 动词的三列。召回缺口实测（第六轮重测 q5）：p115/p125 整表挤在一行，整行
+  // 判不过；切段后 read 三元组可绑上 [1] 与 [4]（双书同表，仍多源歧义不认领）。
+  for (const seg of String(rowRaw).split(/[；;。]/)) {
+    if (tryText(seg)) return true;
+  }
+  return false;
+}
+function bindFactToRecord(fact, recordNorm, recordRaw, bodyPartNorm, qInfo) {
+  if (fact.status !== 'parsed') return false;
+  if (fact.kind === 'numeric') return bindNumericFact(fact, recordNorm, recordRaw, qInfo);
+  if (fact.kind === 'formula') return bindFormulaFact(fact, recordNorm, recordRaw);
+  if (fact.kind === 'yesno') return bindYesNoFact(fact, recordNorm, recordRaw, bodyPartNorm);
+  return false;
+}
+function bindFactToSource(fact, bodyParts, qInfo) {
+  if (fact.status !== 'parsed') return false;
+  if (fact.kind === 'verb') {
+    return bodyParts.some((bp) => splitFactRows(bp).some((row) => bindVerbFact(fact, row)));
+  }
+  return bodyParts.some((bp) => {
+    const bpNorm = normalizeFactText(bp);
+    return splitFactRecords(bp).some((rec) => bindFactToRecord(fact, normalizeFactText(rec), rec, bpNorm, qInfo));
+  });
+}
+
+// ---------- 答案单元划分与标记附着 ----------
+// 在清理后的原始文本上划分单元：保护公式定界、小数点和音标，不按每个点号机械断句；
+// 句末标记或句末标点后的连续标记组附着于紧邻的前一事实单元；
+// 纯标记独立行允许越过空白行附着于紧邻的前一事实单元，不得跨过其他正文、标题、分隔线或围栏。
+function splitAnswerUnits(text) {
+  const units = [];
+  const s = String(text || '');
+  const protectedRanges = [];
+  const markProtected = (re) => { for (const m of s.matchAll(re)) protectedRanges.push([m.index, m.index + m[0].length]); };
+  markProtected(/```[\s\S]*?```/g);
+  markProtected(/\\\([\s\S]*?\\\)/g);
+  markProtected(/\\\[[\s\S]*?\\\]/g);
+  const inProtected = (i) => protectedRanges.some(([a, b]) => i >= a && i < b);
+  let start = 0;
+  let i = 0;
+  const push = (end) => {
+    if (end > start) units.push({ text: s.slice(start, end), start, end });
+    start = end;
+  };
+  while (i < s.length) {
+    const ch = s[i];
+    if (inProtected(i)) { i++; continue; }
+    if (ch === '。' || ch === '！' || ch === '？' || ch === '；' || ch === '\n') { i++; push(i); continue; }
+    if ((ch === '.' || ch === '!' || ch === '?') && (i + 1 >= s.length || /[\s\n]/.test(s[i + 1]))) {
+      const prev = s[i - 1] || '';
+      if (!/\d/.test(prev)) { i++; push(i); continue; }
+    }
+    i++;
+  }
+  push(s.length);
+  return units.filter((u) => u.text.trim().length > 0);
+}
+function findUnitForMarker(text, units, start, end) {
+  const ui = units.findIndex((u) => start >= u.start && start < u.end);
+  if (ui < 0) return null;
+  const unit = units[ui];
+  const stripped = unit.text.replace(/【教材来源\s*\d+\s*(?:[–—-]\s*\d+)?】/g, '').trim();
+  const isMarkerOnly = stripped === '' || /^[\s。！？；、，]*$/.test(stripped);
+  const beforeInUnit = text.slice(unit.start, start);
+  // A. 标记在单元开头、其前只有空白，且上一单元以句读收尾：句末标点后的标记
+  // （或连续标记组），附着于紧邻的前一事实单元。纯标记行允许越过空白行；
+  // 带后续正文的单元隔了空行则不跨段附着。
+  if (/^\s*$/.test(beforeInUnit) && ui > 0) {
+    const prev = units[ui - 1];
+    const gap = text.slice(prev.end, start);
+    if (/[。！？；.!?]$/.test(prev.text.trim()) && (isMarkerOnly || !/\n\s*\n/.test(gap))) {
+      if (/^(---+|\*\*\*+|___+)$/.test(prev.text.trim()) || /^```/.test(prev.text.trim())) return null;
+      return ui - 1;
+    }
+    if (!isMarkerOnly) return null;
+  }
+  // B. 纯标记独立行：向前归属紧邻的前一事实单元，不得跨过分隔线／围栏。
+  if (isMarkerOnly) {
+    for (let j = ui - 1; j >= 0; j--) {
+      const t = units[j].text.trim();
+      if (!t) continue;
+      if (/^(---+|\*\*\*+|___+)$/.test(t)) return null;
+      if (/^```/.test(t)) return null;
+      return j;
+    }
+    return null;
+  }
+  // C. 标记在单元句末（其后只有空白或句读）：附着于本单元。
+  const after = text.slice(end, unit.end);
+  if (/^[\s。！？；、，]*$/.test(after)) return ui;
+  // D. 单元中部、前置或归属不明的标记：本轮不认领。
+  return null;
+}
+// 书名页码／简写页码引用的附着：与标记同一规则——只有引用本身的单元向前
+// 归属；引用在单元开头且上一单元以句读收尾时附着于上一单元；句末引用附着
+// 于本单元；单元中部的引用附着于本单元（引用是句内成分）。
+function findUnitForCitation(text, units, start, end) {
+  const ui = units.findIndex((u) => start >= u.start && start < u.end);
+  if (ui < 0) return null;
+  const unit = units[ui];
+  const rest = (unit.text.slice(0, start - unit.start) + unit.text.slice(end - unit.start)).trim();
+  if (/^[\s（(）).,，。；：！？]*$/.test(rest)) {
+    for (let j = ui - 1; j >= 0; j--) {
+      const t = units[j].text.trim();
+      if (!t) continue;
+      if (/^(---+|\*\*\*+|___+)$/.test(t)) return null;
+      if (/^```/.test(t)) return null;
+      return j;
+    }
+    return null;
+  }
+  const before = text.slice(unit.start, start);
+  if (/^[\s（(]*$/.test(before) && ui > 0) {
+    const prev = units[ui - 1];
+    if (/[。！？；.!?]$/.test(prev.text.trim())) return ui - 1;
+  }
+  return ui;
+}
+
+function attachMarkers(text, units) {
+  const res = [];
+  const re = /【教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?】/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    const unitIdx = findUnitForMarker(text, units, m.index, m.index + m[0].length);
+    for (let n = a; n <= b; n++) res.push({ sourceNo: n, unitIdx, index: m.index });
+  }
+  return res;
+}
+
+// ---------- 第六轮 GPT-A 裁决 3/4：登记前 veto、格式 5 关键主张覆盖、独立事实认领 ----------
+// Veto 顺序：元素守卫最先（入口已处理）；新检查在首次登记前完成，包住 add()，
+// 使格式 1–5 及新增绑定均不得把被禁编号重新加回。
+// 格式 5 的原文命中循环原样抽出为 findVerbatimRuns（只产候选 run，不登记）。
+function findVerbatimRuns(text, sentSources, opts) {
+  const runs = [];
+  if (!Array.isArray(sentSources) || !sentSources.length) return runs;
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const noFence = String(text).replace(/```[\s\S]*?```/g, ' ');
+  const ansNorm = normNoSpace(noFence);
+  const ansCP = codePoints(ansNorm);
+  const masked = buildVerbatimMask(ansCP, [
+    opts.question, opts.topicQuestion, opts.faqQuestion,
+    ...VERBATIM_MASK_TEMPLATES,
+  ]);
+  const partsBySource = sentSources.map((s, si) => ({
+    si,
+    parts: (Array.isArray(s.bodyParts) ? s.bodyParts : []).map((p) => normNoSpace(p)).filter(Boolean),
+  }));
+  let i = 0;
+  while (i + 16 <= ansCP.length) {
+    if (masked[i]) { i++; continue; }
+    let probeOk = true;
+    for (let j = i; j < i + 16; j++) if (masked[j]) { probeOk = false; break; }
+    if (!probeOk) { i++; continue; }
+    const probe = ansCP.slice(i, i + 16).join('');
+    const hitSources = new Set();
+    for (const { si, parts } of partsBySource) {
+      if (parts.some((p) => p.includes(probe))) hitSources.add(si);
+    }
+    if (!hitSources.size) { i++; continue; }
+    let end = i + 16;
+    while (end < ansCP.length && !masked[end]) {
+      const cand = ansCP.slice(i, end + 1).join('');
+      const stillHit = [...hitSources].some((si) =>
+        partsBySource[si].parts.some((p) => p.includes(cand)));
+      if (!stillHit) break;
+      end++;
+    }
+    const runCP = ansCP.slice(i, end);
+    const runStr = runCP.join('');
+    const runSources = new Set();
+    for (const { si, parts } of partsBySource) {
+      if (parts.some((p) => p.includes(runStr))) runSources.add(si);
+    }
+    if (runSources.size === 1 && verbatimRunQualifies(runCP)) {
+      runs.push({ sourceIdx: [...runSources][0], runCP, runStart: i, runEnd: end, runStr });
+    }
+    i = end;
+  }
+  return runs;
+}
+
+// 导语／仅复述题干的句子（去介绍前缀后与问题逐字重合）不能填充所问槽位。
+const SLOT_INTRO_RES = [
+  /^(根据提供的教材内容|由已知条件可知|通过以上分析|如下|下面是|表格|图中|如图所示)/,
+];
+function stripSlotIntro(uText) {
+  let t = String(uText || '').trim();
+  for (const re of SLOT_INTRO_RES) t = t.replace(re, '').trim();
+  return t;
+}
+function isRestatementSentence(uText, question) {
+  const qNorm = normalizeFactText(question || '');
+  const sNorm = normalizeFactText(stripSlotIntro(uText));
+  if (!sNorm || !qNorm) return false;
+  return qNorm.includes(sNorm) || sNorm.includes(qNorm);
+}
+
+// 从答案解析各槽位的明确断言（保留值、极性、范围、单位和条件的位置）。
+function parseSlotAssertions(text, slots, qInfo) {
+  const assertions = [];
+  const keptUnits = splitAnswerUnits(text)
+    .map((u) => u.text)
+    .filter((t) => !isRestatementSentence(t, (slots && slots._question) || ''));
+  const joined = keptUnits.join('\n');
+  for (const slot of slots) {
+    if (slot.kind === 'lesson') {
+      for (const m of joined.matchAll(/第\s*(\d+)\s*课/g)) {
+        assertions.push({ kind: 'lesson', value: Number(m[1]), slot });
+      }
+    } else if (slot.kind === 'year') {
+      for (const f of parseAnswerFacts(joined, qInfo, slots)) {
+        if (f.kind === 'numeric' && f.unit === '年') assertions.push({ kind: 'year', value: f.value, slot, fact: f });
+      }
+    } else if (slot.kind === 'numeric') {
+      for (const f of parseAnswerFacts(joined, qInfo, slots)) {
+        if (f.kind === 'numeric') assertions.push({ kind: 'numeric', slot, fact: f });
+      }
+    } else if (slot.kind === 'formula') {
+      for (const f of parseAnswerFacts(joined, qInfo, slots)) {
+        if (f.kind === 'formula') assertions.push({ kind: 'formula', slot, fact: f });
+      }
+    } else if (slot.kind === 'field' || slot.kind === 'yesno') {
+      for (const f of parseAnswerFacts(joined, qInfo, slots)) {
+        if (f.kind === 'yesno') assertions.push({ kind: 'yesno', slot, fact: f });
+      }
+    } else if (slot.kind === 'verb') {
+      for (const f of parseAnswerFacts(joined, qInfo, slots)) {
+        if (f.kind === 'verb') assertions.push({ kind: 'verb', slot, fact: f });
+      }
+    } else if (slot.kind === 'phonetic') {
+      for (const m of joined.matchAll(/\/[^\/\n]{1,30}\//g)) {
+        assertions.push({ kind: 'phonetic', word: slot.word, phonetic: m[0], slot });
+      }
+    } else if (slot.kind === 'definition') {
+      const termNorm = normalizeFactText(slot.term);
+      for (const u of keptUnits) {
+        if (normalizeFactText(u).includes(termNorm)) assertions.push({ kind: 'definition', term: slot.term, sentence: u, slot });
+      }
+    }
+  }
+  return assertions;
+}
+
+// run 所在的局部记录（run 文本落在其内的记录；跨段时取全部重叠段；找不到取整块）。
+function runRecordsOfSource(run, bodyParts) {
+  const recs = [];
+  for (const bp of bodyParts) {
+    const bpNorm = normalizeFactText(bp);
+    for (const rec of splitFactRecords(bp)) {
+      if (normalizeFactText(rec).includes(run.runStr)) recs.push({ recNorm: normalizeFactText(rec), recRaw: rec, bpNorm });
+    }
+  }
+  if (recs.length) return recs;
+  return bodyParts.map((bp) => ({ recNorm: normalizeFactText(bp), recRaw: bp, bpNorm: normalizeFactText(bp) }));
+}
+
+function runCoversAssertion(run, a, sentSources, qInfo) {
+  const bodyParts = (sentSources[run.sourceIdx] && Array.isArray(sentSources[run.sourceIdx].bodyParts))
+    ? sentSources[run.sourceIdx].bodyParts : [];
+  const recs = runRecordsOfSource(run, bodyParts);
+  if (a.kind === 'lesson') {
+    const lessonNorm = normalizeFactText(a.slot.lesson).replace(/[·•・]/g, '');
+    return recs.some(({ recNorm }) => {
+      const r = recNorm.replace(/[·•・]/g, '');
+      return r.includes(lessonNorm) && (r.includes(`${a.value}${lessonNorm}`) || r.includes(`第${a.value}课`));
+    });
+  }
+  if (a.kind === 'year') {
+    return recs.some(({ recNorm }) => {
+      const hasYear = findNumberTokens(recNorm).some((t) => t.value === a.value);
+      const hasObj = (a.slot.object || []).some((o) => recNorm.includes(normalizeFactText(o)));
+      return hasYear && hasObj;
+    });
+  }
+  if (a.kind === 'phonetic') {
+    const w = normalizeFactText(a.word);
+    const p = normalizeFactText(a.phonetic);
+    return recs.some(({ recNorm }) => recNorm.includes(w) && recNorm.includes(p));
+  }
+  if (a.kind === 'definition') {
+    const t = normalizeFactText(a.term).replace(/的/g, '');
+    return recs.some(({ recNorm }) => recNorm.replace(/的/g, '').includes(t));
+  }
+  if (a.kind === 'verb') {
+    return bodyParts.some((bp) => splitFactRows(bp).some((row) =>
+      normalizeFactText(row).includes(run.runStr) && bindVerbFact(a.fact, row)));
+  }
+  if (a.fact) return recs.some(({ recNorm, recRaw, bpNorm }) => bindFactToRecord(a.fact, recNorm, recRaw, bpNorm, qInfo));
+  return false;
+}
+
+// 格式 5 关键主张覆盖（确定性规则）：只在能确定槽位时收紧；无任何模板匹配
+// 的问题保留既有格式 5 行为（返回 true）。
+function format5RunCoversClaims(run, text, sentSources, opts, qInfo, slots) {
+  if (!slots.length) return true;
+  const assertions = parseSlotAssertions(text, slots, qInfo);
+  for (const slot of slots) {
+    const mine = assertions.filter((a) => a.slot === slot);
+    if (!mine.length) return false; // 槽位未回答 → 格式 5 保持未确认
+    if (!mine.some((a) => runCoversAssertion(run, a, sentSources, qInfo))) return false;
+  }
+  return true;
+}
+
+// run 是否覆盖单元内的一条事实（veto 的格式 5 替代路径）。
+function runCoversFact(run, fact, sentSources, qInfo) {
+  const bodyParts = (sentSources[run.sourceIdx] && Array.isArray(sentSources[run.sourceIdx].bodyParts))
+    ? sentSources[run.sourceIdx].bodyParts : [];
+  if (fact.kind === 'verb') {
+    return bodyParts.some((bp) => splitFactRows(bp).some((row) =>
+      normalizeFactText(row).includes(run.runStr) && bindVerbFact(fact, row)));
+  }
+  return runRecordsOfSource(run, bodyParts)
+    .some(({ recNorm, recRaw, bpNorm }) => bindFactToRecord(fact, recNorm, recRaw, bpNorm, qInfo));
+}
+
+function unitFactsSupportedBy(unitFacts, unitText, sourceNo, sentSources, qInfo, runs) {
+  const bodyParts = (sentSources[sourceNo - 1] && Array.isArray(sentSources[sourceNo - 1].bodyParts))
+    ? sentSources[sourceNo - 1].bodyParts : [];
+  const unitNorm = normalizeFactText(unitText);
+  for (const fact of unitFacts) {
+    if (fact.status !== 'parsed') return false;
+    if (bindFactToSource(fact, bodyParts, qInfo)) continue;
+    const alt = runs.some((run) =>
+      run.sourceIdx === sourceNo - 1 && unitNorm.includes(run.runStr) && runCoversFact(run, fact, sentSources, qInfo));
+    if (!alt) return false;
+  }
+  return true;
+}
+
+// 登记前 veto：进入本轮支持题型、且能确定附着单元的显式引用，逐编号检查该单元
+// 全部可判定事实；只有对应来源的事实绑定通过，或符合格式 5 证据完整覆盖这些
+// 事实，才允许登记。属于支持题型但解析失败、缺证或存在冲突时，该编号本轮不得
+// 认领。同一编号有一处适用事实不受支持，本轮该编号全部不认领。
+// 释义、一般解释、证明过程不纳入本轮新 veto（无可判定槽位时直接放行）。
+function computeFactVeto(text, sentSources, refs, opts, qInfo, slots, units, runs) {
+  const banned = new Set();
+  if (!slots.length) return banned;
+  const sent = Array.isArray(refs) ? refs : [];
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const inRange = (r, ps, pe) => {
+    const rs = r.page_start > 0 ? r.page_start : 1;
+    const re = r.page_end > rs ? r.page_end : rs;
+    return ps <= re && pe >= rs;
+  };
+  const checkUnit = (unitIdx, sourceNo) => {
+    if (unitIdx == null) {
+      if (parseAnswerFacts(text, qInfo, slots).some((f) => f.status === 'parsed')) banned.add(sourceNo);
+      return;
+    }
+    const unitFacts = parseAnswerFacts(units[unitIdx].text, qInfo, slots);
+    if (!unitFacts.length) return;
+    if (!unitFactsSupportedBy(unitFacts, units[unitIdx].text, sourceNo, sentSources, qInfo, runs)) banned.add(sourceNo);
+  };
+  // 格式 1：显式编号。
+  for (const mk of attachMarkers(text, units)) checkUnit(mk.unitIdx, mk.sourceNo);
+  // 格式 2/3：《书名》第X页。
+  const citeRe = /(?:参考|见)?[:：]?\s*《([^》]+)》\s*第\s*(\d+)\s*(?:[–—-]\s*(\d+))?\s*页/g;
+  let m;
+  while ((m = citeRe.exec(text)) !== null) {
+    const book = m[1].trim();
+    const ps = Number(m[2]); const pe = m[3] ? Number(m[3]) : ps;
+    if (!book || !(ps > 0)) continue;
+    const ui = findUnitForCitation(text, units, m.index, m.index + m[0].length);
+    if (ui == null) {
+      // 归属不明的引用：答案含可判定事实时不认领该编号。
+      if (parseAnswerFacts(text, qInfo, slots).some((f) => f.status === 'parsed')) {
+        sent.forEach((r, i) => {
+          const rb = norm(r.book); const cb = norm(book);
+          if (rb !== cb && !rb.includes(cb) && !cb.includes(rb)) return;
+          if (inRange(r, ps, Math.max(pe, ps))) banned.add(i + 1);
+        });
+      }
+      continue;
+    }
+    sent.forEach((r, i) => {
+      const rb = norm(r.book); const cb = norm(book);
+      if (rb !== cb && !rb.includes(cb) && !cb.includes(rb)) return;
+      if (!inRange(r, ps, Math.max(pe, ps))) return;
+      checkUnit(ui, i + 1);
+    });
+  }
+  // 格式 4：只有页码的简写（同注册逻辑：命中多本书判歧义，不收也不 veto）。
+  const pageRes = [
+    /(?:必修[一二三上下]|教材|课本|第)\s*(?:pp?\.?|第)?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?\s*页/g,
+    /(?<![A-Za-z0-9_])pp?\.?\s*(\d+)(?:\s*(?:[–—-]|至)\s*(\d+))?(?![A-Za-z0-9_]|\s*(?:\d|[–—-]|至|号|题|章|节))/g,
+  ];
+  for (const pageRe of pageRes) {
+    while ((m = pageRe.exec(text)) !== null) {
+      const ps = Number(m[1]); const pe = m[2] ? Number(m[2]) : ps;
+      if (!(ps > 0)) continue;
+      const hits = sent.map((r, i) => ({ r, i })).filter(({ r }) => inRange(r, ps, Math.max(pe, ps)));
+      const books = new Set(hits.map(({ r }) => norm(r.book)));
+      if (!hits.length || books.size !== 1) continue;
+      const ui = findUnitForCitation(text, units, m.index, m.index + m[0].length);
+      if (ui == null) {
+        if (parseAnswerFacts(text, qInfo, slots).some((f) => f.status === 'parsed')) {
+          hits.forEach(({ i }) => banned.add(i + 1));
+        }
+        continue;
+      }
+      hits.forEach(({ r, i }) => checkUnit(ui, i + 1));
+    }
+  }
+  return banned;
+}
+
+// 独立事实认领（v1 只覆盖数值／公式／是否／表格行四类）：守卫离线验收通过后，
+// 满足同源＋全覆盖＋唯一来源时才认领。证明题排除；空事实集合不通过；
+// 答案中额外作出的事实断言也必须有同源支持；多源歧义保持未确认。
+// 另：答案里若有来自其他来源的格式 5 原文重合（run），说明原答还包含该来源
+// 支持的事实断言，不能证明由认领来源同源全覆盖（如 fb-Q7 的表格介绍句
+// 来自 [5]，不得因此转认 [2]），同样保持未确认。
+function tryIndependentFactClaim(text, sentSources, opts, qInfo, slots, banned, runs = []) {
+  const question = [(opts.question || ''), (opts.topicQuestion || '')].filter(Boolean).join(' ');
+  if (PROOF_TRIGGER_RE.test(question)) return null;
+  const facts = parseAnswerFacts(text, qInfo, slots)
+    .filter((f) => ['numeric', 'formula', 'yesno', 'verb'].includes(f.kind));
+  if (!facts.length) return null;
+  if (facts.some((f) => f.status !== 'parsed')) return null;
+  // 全覆盖：每个可绑定槽位至少有一条事实。
+  const hasKind = (kinds, pred) => facts.some((f) => kinds.includes(f.kind) && (!pred || pred(f)));
+  for (const slot of slots) {
+    if (slot.kind === 'numeric' && !hasKind(['numeric'])) return null;
+    if (slot.kind === 'year' && !hasKind(['numeric'], (f) => f.unit === '年')) return null;
+    if (slot.kind === 'formula' && !hasKind(['formula'])) return null;
+    if ((slot.kind === 'field' || slot.kind === 'yesno') && !hasKind(['yesno'])) return null;
+    if (slot.kind === 'verb' && !hasKind(['verb'])) return null;
+  }
+  let common = null;
+  for (const fact of facts) {
+    const sources = [];
+    sentSources.forEach((s, si) => {
+      const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
+      if (bindFactToSource(fact, parts, qInfo)) sources.push(si);
+    });
+    if (!sources.length) return null;
+    common = common === null ? new Set(sources) : new Set([...common].filter((x) => sources.includes(x)));
+    if (!common.size) return null;
+  }
+  if (!common || common.size !== 1) return null;
+  const idx = [...common][0];
+  if (banned.has(idx + 1)) return null;
+  if (runs.some((run) => run.sourceIdx !== idx)) return null;
+  return idx;
+}
+
 function verifyCitations(answer, refs, opts = {}) {
   const sent = Array.isArray(refs) ? refs : [];
+  const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
   const verified = new Map();
   const text = String(answer || '');
   // 核验结果携带本轮原始来源编号（2026-12-10 第二轮修复，项 4）：verified 里的
   // 每个引用都带 sourceNo（即正文【教材来源N】的 N），前端按编号映射书名；
   // 不能按核验后数组的位置找编号（正文只引用【教材来源4】时数组下标是 0、原编号仍是 4）。
-  const add = (i) => { if (i >= 0 && i < sent.length) verified.set(i, { ...sent[i], sourceNo: i + 1 }); };
+  // 第六轮 GPT-A 裁决 3：登记前 veto——禁认领集合在首次登记前算好，包住 add()，
+  // 格式 1–5 及新增绑定均不得把被禁编号重新加回。
+  const qInfo = analyzeQuestion(opts.question, opts.topicQuestion);
+  const slots = parseQuestionSlots(opts.question, opts.topicQuestion);
+  const units = splitAnswerUnits(text);
+  const runs = findVerbatimRuns(text, sentSources, opts);
+  const banned = computeFactVeto(text, sentSources, sent, opts, qInfo, slots, units, runs);
+  const add = (i) => {
+    if (i < 0 || i >= sent.length) return;
+    if (banned.has(i + 1)) return;
+    verified.set(i, { ...sent[i], sourceNo: i + 1 });
+  };
   const norm = (s) => String(s || '').replace(/\s+/g, '');
   const inRange = (r, ps, pe) => {
     const rs = r.page_start > 0 ? r.page_start : 1;
@@ -396,53 +1522,17 @@ function verifyCitations(answer, refs, opts = {}) {
   // 天然不作正文证据；代码围栏、图示协议 JSON 先剔除；不得跨原始 chunk 拼凑；
   // 一个片段同时命中多个来源身份时不擅自选 top-1，保留为候选。
   // （元素名守卫已在函数入口先行处理：veto 与适用通过都已返回，此处不再重复判断。）
-  const sentSources = Array.isArray(opts.sentSources) ? opts.sentSources : [];
-  if (sentSources.length) {
-    const noFence = String(text).replace(/```[\s\S]*?```/g, ' ');
-    const ansNorm = normNoSpace(noFence);
-    const ansCP = codePoints(ansNorm);
-    const masked = buildVerbatimMask(ansCP, [
-      opts.question, opts.topicQuestion, opts.faqQuestion,
-      ...VERBATIM_MASK_TEMPLATES,
-    ]);
-    const partsBySource = sentSources.map((s, si) => ({
-      si,
-      parts: (Array.isArray(s.bodyParts) ? s.bodyParts : []).map((p) => normNoSpace(p)).filter(Boolean),
-    }));
-    let i = 0;
-    while (i + 16 <= ansCP.length) {
-      if (masked[i]) { i++; continue; }
-      // 取 16 码点探针：须全段未屏蔽
-      let probeOk = true;
-      for (let j = i; j < i + 16; j++) if (masked[j]) { probeOk = false; break; }
-      if (!probeOk) { i++; continue; }
-      const probe = ansCP.slice(i, i + 16).join('');
-      const hitSources = new Set();
-      for (const { si, parts } of partsBySource) {
-        if (parts.some((p) => p.includes(probe))) hitSources.add(si);
-      }
-      if (!hitSources.size) { i++; continue; }
-      // 扩展到最长连续未屏蔽重合（仍以单条 bodyPart 为证据单位）
-      let end = i + 16;
-      while (end < ansCP.length && !masked[end]) {
-        const cand = ansCP.slice(i, end + 1).join('');
-        const stillHit = [...hitSources].some((si) =>
-          partsBySource[si].parts.some((p) => p.includes(cand)));
-        if (!stillHit) break;
-        end++;
-      }
-      const runCP = ansCP.slice(i, end);
-      // 歧义重算：按最长 run 重新确定命中来源（扩展后可能只剩一个来源）
-      const runStr = runCP.join('');
-      const runSources = new Set();
-      for (const { si, parts } of partsBySource) {
-        if (parts.some((p) => p.includes(runStr))) runSources.add(si);
-      }
-      if (runSources.size === 1 && verbatimRunQualifies(runCP)) {
-        add([...runSources][0]);
-      }
-      i = end;
-    }
+  // 第六轮 GPT-A 裁决 3：run 须通过关键主张覆盖检查（所问槽位模板＋答案断言
+  // 解析＋合格 run 须覆盖对应主张＋单一来源覆盖全部所问主张）；无任何模板
+  // 匹配的问题保留既有格式 5 行为。
+  for (const run of runs) {
+    if (format5RunCoversClaims(run, text, sentSources, opts, qInfo, slots)) add(run.sourceIdx);
+  }
+  // 独立事实认领（第六轮 GPT-A 裁决 4）：显式格式与格式 5 均未认领时，
+  // 满足同源＋全覆盖＋唯一来源的事实才认领。
+  if (!verified.size) {
+    const claimIdx = tryIndependentFactClaim(text, sentSources, opts, qInfo, slots, banned, runs);
+    if (claimIdx != null) add(claimIdx);
   }
   const verifiedList = [...verified.values()];
   return { verified: verifiedList, status: verifiedList.length > 0 ? 'verified' : 'unverified' };
@@ -457,7 +1547,17 @@ function verifyCitations(answer, refs, opts = {}) {
 // system 提示词（providers.js SYSTEM_TASK_REQUIREMENTS），这里不再重复；
 // user 消息只剩资料＋本轮问题，不再用任务标签拼成待续写的多轮模板。
 // 引用、元素名和证明约束都在 system 里保留，措辞不变。
-function buildFinalQuestion(question, faq, context) {
+// 路线 ① B 臂指令句（第六轮 GPT-A 裁决 1，GPT 改后措辞＋任务书指令合成）：
+// 默认 A 臂（不启用），实验时经环境变量 QA_CITATION_ARM=B 才启用。
+// 标记字面量用 \u 转义写（编辑器会吞教材来源标记字面量，见第六轮教训）。
+const CITATION_ARM_B_SENTENCE = '若实际采用了本轮教材材料，即使相应答案只有一句话、一个公式或一个数字，也请在相应答案句或依据句末写\u3010\u6559\u6750\u6765\u6e90N\u3011；只标注实际采用且支持该句的本轮来源编号，不要多写。标记写在答案正文中，不要写在来源头行里。';
+
+// Q13 图片材料说明（第六轮 GPT-B 裁决 3B）：不得把“本次没有提供图片”无条件
+// 写进所有会话。仅当 context 含图片材料时追加本措辞；只有描述文字时，模型
+// 须说明依据是教材图片描述，不得声称看到了图片。
+const IMAGE_MATERIAL_WORDING = '教材库中的图片描述文字不等于实际图片。仅当模型实际收到对应图片内容时，才能声称看到了该图片；只有描述文字时，应说明依据是教材图片描述。问题未指明册、页或题号时，不得声称已确定用户所指；可以先澄清，也可以明确以最相关且材料足够的一题为例，注明书名、WORKBOOK 页码及‘如指另一册或另一页请说明’。找词时，只列能在所引矩阵中逐字定位、且符合该题题干要求的词；不得把整行字母、词表范围标签当成单词。无法核实时说明不确定。';
+
+function buildFinalQuestion(question, faq, context, opts = {}) {
   const q = (question || '').trim();
   // 候选标准问答（2026-12-10 第二轮修复，GPT 终审裁决 P1）：改称候选，不再保证
   // “与用户问题高度相关”；采用条件是对象、具体所问和适用条件均与当前问题及
@@ -473,9 +1573,19 @@ function buildFinalQuestion(question, faq, context) {
   const faqBlock = faq
     ? `【候选教材资料${faqNo}】\n适用问题：${faq.question}\n材料正文：${faq.answer}\n出处：《${faq.book}》${faqPage}\n采用条件：仅在适用问题与本轮问题及已确认的对话主题一致时采用；本轮要求解释或证明时另段给出，单凭材料正文不能代替证明或解释。\n\n---\n`
     : '';
+  // 路线 ① B 臂指令句（第六轮 GPT-A 裁决 1）：默认 A 臂不启用；实验时经
+  // QA_CITATION_ARM=B 才启用（路由层传入 opts.citationArm）。
+  let intro = `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的\u3010\u6559\u6750\u6765\u6e90N\u3011就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；采用教材内容时，在相应句末写\u3010\u6559\u6750\u6765\u6e90N\u3011。用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n`;
+  if (opts && opts.citationArm === 'B') intro = intro.replace('用户要求摘抄时可以逐字摘抄教材正文：', `${CITATION_ARM_B_SENTENCE}用户要求摘抄时可以逐字摘抄教材正文：`);
+  // Q13 图片材料说明（第六轮 GPT-B 裁决 3B）：仅当 context 含图片材料时追加，
+  // 不进全局 system prompt。
+  const imageNote = String(context || '').includes('【教材插图】')
+    ? `\n【图片材料说明】${IMAGE_MATERIAL_WORDING}\n`
+    : '';
   return (
     faqBlock +
-    `以下是教材中的相关内容（已按相关度排序，仅供参考），每段开头的【教材来源N】就是它的真实出处，引用时照抄编号与书名页码；来源头仅用于定位出处；不得整段输出来源头、重复书名或目录元数据。正文正常回答，引用编号仅放在相关句末；采用教材内容时，在相应句末写【教材来源N】。用户要求摘抄时可以逐字摘抄教材正文：\n\n${context}\n\n---\n` +
+    intro +
+    imageNote +
     `用户问题：${q}\n请直接作答，不回显上述问答模板。`
   );
 }
@@ -861,7 +1971,9 @@ router.post('/ask', ah(async (req, res) => {
           kbRefs = refs;
           kbFaq = faq || null;
           kbSentSources = Array.isArray(kbResult.sentSources) ? kbResult.sentSources : [];
-          finalQuestion = buildFinalQuestion(modelQuestion, faq, context);
+          // 路线 ① A/B 实验（第六轮 GPT-A 裁决 1）：默认 A 臂；环境变量
+          // QA_CITATION_ARM=B 时才启用 B 臂指令句，实验裁决前不启用。
+          finalQuestion = buildFinalQuestion(modelQuestion, faq, context, { citationArm: process.env.QA_CITATION_ARM === 'B' ? 'B' : 'A' });
         } else if (kbResult.resolvedTopic) {
           // 上下文检索失败：清空本次检索材料，保留已确认主题交给正常回答流程，
           // 不能回退到裸问句的错误 FAQ。
@@ -1248,4 +2360,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples };
+module.exports._test = { buildFinalQuestion, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, tryIndependentFactClaim };

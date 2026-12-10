@@ -792,7 +792,7 @@ module.exports = {
   checkin, countCheckinDays, streakDays,
   getSettings, updateSettings,
   getSiteConfig, setSiteConfig, resetAll, recentCheckinDates,
-  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
+  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbChunksByIdentity, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
   kbFaqSearch, kbFaqInsertBatch,
   getLatestBriefing, getBriefingByDate,
   getLatestShantouBoard, getShantouBoardByDate,
@@ -942,6 +942,25 @@ async function kbSearch(embedding, topK = 5, profileId) {
      ORDER BY distance ASC
      LIMIT $2`,
     pid === null ? [vec, topK] : [vec, topK, pid]
+  );
+  return r.rows;
+}
+
+// 同页图文绑定（第六轮 GPT-B 裁决 3A）：按身份精确匹配取同页文字块，
+// 排除图片描述块（text 以“教材插图”标记开头）；profile_id 沿用检索口径 IN (0, pid)。
+const FIG_TEXT_PREFIX = '【教材插图】';
+async function kbChunksByIdentity({ book, chapter, section, page_start, page_end, profileId }) {
+  const pid = profileId === undefined || profileId === null || Number.isNaN(Number(profileId)) ? null : Number(profileId);
+  const r = await query(
+    `SELECT book, chapter, section, page_start, page_end, text
+     FROM kb_chunks
+     WHERE book = $1 AND chapter = $2 AND section = $3 AND page_start = $4 AND page_end = $5
+       AND text NOT LIKE $6
+       ${pid === null ? '' : 'AND profile_id IN (0, $7)'}
+     ORDER BY text ASC`,
+    pid === null
+      ? [book || '', chapter || '', section || '', page_start, page_end, FIG_TEXT_PREFIX + '%']
+      : [book || '', chapter || '', section || '', page_start, page_end, FIG_TEXT_PREFIX + '%', pid]
   );
   return r.rows;
 }

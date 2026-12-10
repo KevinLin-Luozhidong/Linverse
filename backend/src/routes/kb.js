@@ -244,6 +244,150 @@ function filterByDistance(rows, threshold = CHUNK_DISTANCE_THRESHOLD) {
 function isOffTopic(vec, vecRowsRaw, vecRows, faq) {
   return !!(vec && (vecRowsRaw || []).length > 0 && (vecRows || []).length === 0 && !faq);
 }
+// 探针 C 门禁（第六轮 GPT-B 裁决 4，候选 1）：元素名类问题须类型一致且原子序数
+// 集合完整一致；子集／超集／部分重合均拒绝。第 1 名被拒后本轮置 faq=null，
+// 不顺手挑第 2 名；拒绝原因另记（faqGate），不得伪装成“距离未达阈值”。
+// 本轮禁止再为单个元素名邻题追加 FAQ，也不批准全表 FAQ 绕行。
+function isElementNameQuestion(text) {
+  const t = String(text || '');
+  return /元素/.test(t) && /(中文名|名称|名字|叫什么)/.test(t);
+}
+// 从元素序号表达中识别原子序数（带“号”的序号表达，如 106、107、108 号、
+// 106 号、101–103 号）；页码、质量数、年份不算。区间只能在能可靠展开时
+// 比较（两端都是数字的闭区间才展开）；不支持、含糊或开放范围写法
+// （如“106 号以后”）一律返回 null（不可靠 → 不采用）。
+function extractElementNumbers(text) {
+  let t = String(text || '').normalize('NFC')
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\s+/g, '');
+  if (/\d{1,3}号(?:以后|以前|以上|以下|之后|之前)/.test(t)) return null;
+  const nums = new Set();
+  let found = false;
+  for (const m of t.matchAll(/(\d{1,3})[至\-–—～~](\d{1,3})号/g)) {
+    const a = Number(m[1]); const b = Number(m[2]);
+    if (a > b || b - a > 20) return null;
+    for (let n = a; n <= b; n++) nums.add(n);
+    found = true;
+  }
+  for (const m of t.matchAll(/(\d{1,3}(?:[、,，]\d{1,3})*)号/g)) {
+    for (const part of m[1].split(/[、,，]/)) nums.add(Number(part));
+    found = true;
+  }
+  if (!found) return null;
+  return [...nums].sort((a, b) => a - b);
+}
+function checkFaqElementGate(question, faqQuestion) {
+  const qIsName = isElementNameQuestion(question);
+  const fIsName = isElementNameQuestion(faqQuestion);
+  if (!qIsName && !fIsName) return { allowed: true, reason: null };
+  if (qIsName !== fIsName) return { allowed: false, reason: 'element-name-type-mismatch' };
+  const qNums = extractElementNumbers(question);
+  const fNums = extractElementNumbers(faqQuestion);
+  if (qNums === null || fNums === null) return { allowed: false, reason: 'element-numbers-unparseable' };
+  if (qNums.length !== fNums.length || !qNums.every((n) => fNums.includes(n))) {
+    return { allowed: false, reason: 'element-numbers-mismatch' };
+  }
+  return { allowed: true, reason: null };
+}
+// FAQ 采用决策（纯函数）：距离 < 0.3 才候选；候选须过探针 C 门禁；
+// 第 1 名被拒后本轮不采用，不顺手挑第 2 名。
+function decideFaqAdoption(question, frows) {
+  if (!Array.isArray(frows) || !frows.length) return { faq: null, faqGate: null };
+  if (!(typeof frows[0].distance === 'number' && frows[0].distance < FAQ_DISTANCE_THRESHOLD)) {
+    return { faq: null, faqGate: null };
+  }
+  const gate = checkFaqElementGate(question, frows[0].question);
+  if (!gate.allowed) return { faq: null, faqGate: gate.reason };
+  return { faq: frows[0], faqGate: null };
+}
+// Q10 目录豁免（第六轮 GPT-B 裁决 2）：仅限课次意图（“哪一课／第几课／课次”）
+// ＋目录结构（独立“目录”标题行＋单元标题＋至少两条不同编号课名条目）＋
+// 课名对应三重限定；目录占现有 1 个来源名额，不另开名额；不把“第 1 课”
+// 写成“第 1 页”，也不把负页码冒充印刷页码（fmtPage 已对 page_start<=0 返回“前言”）。
+function isLessonQuestion(text) {
+  return /哪一课|第几课|课次/.test(String(text || ''));
+}
+function normalizeLessonName(s) {
+  return String(s || '').replace(/[\s·•・]/g, '').replace(/[《》]/g, '');
+}
+function extractLessonName(question) {
+  const name = String(question || '')
+    .replace(/哪一课|第几课|课次|是|请问|[？?。]/g, '')
+    .replace(/[《》]/g, '').trim();
+  return normalizeLessonName(name);
+}
+// 目录块判定：page_start<=0；有独立“目录”标题行（去空白后即“目录”，
+// 如“目\u2003录”）；有单元标题（第一单元等）；至少两条不同编号的课名条目
+// （行首“数字＋课名”，名部取“/”之前；纯数字行是页码噪声，不算条目）。
+function parseDirectoryBlock(row) {
+  if (!row || !(row.page_start <= 0)) return null;
+  const lines = String(row.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const hasTitle = lines.some((l) => l.replace(/\s+/g, '') === '目录');
+  if (!hasTitle) return null;
+  const hasUnit = lines.some((l) => /第[一二三四五六七八九十百]+单元/.test(l));
+  if (!hasUnit) return null;
+  const entries = [];
+  for (const l of lines) {
+    const m = l.match(/^(\d+)\s+(.+)$/);
+    if (!m) continue;
+    const name = m[2].split('/')[0].trim();
+    if (!name || /^\d+$/.test(name)) continue;
+    entries.push({ num: Number(m[1]), name });
+  }
+  const distinctNums = new Set(entries.map((e) => e.num));
+  if (entries.length < 2 || distinctNums.size < 2) return null;
+  return { entries };
+}
+function directoryLessonMatch(dir, lessonName) {
+  const target = normalizeLessonName(lessonName);
+  if (!target) return null;
+  for (const e of dir.entries) {
+    if (normalizeLessonName(e.name) === target) return e.num;
+  }
+  return null;
+}
+// Q13 同页图文绑定（第六轮 GPT-B 裁决 3A）：选中来源含图片描述片段时，批量补取
+// 其同身份文字块（同书同册同章同节同起止页、仅单页 [p,p]、不增名额、不重排
+// 编号；context 与 sentSources 同步补入）。多个同身份文字块去重后全部保留，
+// 各自维持原始 bodyParts 边界（不把跨块拼接后的内容当作一段原文命中）。
+// 不补相邻页、其他册、整章或整书；纯文字来源没有该补取动作。
+// 补取失败时 warn 后继续，不炸检索。返回补入统计（块数、输入增量）。
+async function supplementSamePageText(uniq, profileId) {
+  const stats = { supplementedSources: 0, supplementedBlocks: 0, addedChars: 0 };
+  const normNoSpace = (s) => String(s || '').normalize('NFC').replace(/\s+/g, '');
+  for (const r of uniq) {
+    const parts = Array.isArray(r.bodyParts) && r.bodyParts.length
+      ? r.bodyParts.slice()
+      : (String(r.text || '') ? [String(r.text)] : []);
+    const hasFig = parts.some((p) => String(p).startsWith('【教材插图】'));
+    if (!hasFig) continue;
+    if (r.page_start !== r.page_end) continue;
+    let rows;
+    try {
+      rows = await dao.kbChunksByIdentity({ book: r.book, chapter: r.chapter, section: r.section, page_start: r.page_start, page_end: r.page_end, profileId });
+    } catch (e) {
+      console.warn('[rag] 同页文字补取失败，跳过该来源：', e.message);
+      continue;
+    }
+    const existing = new Set(parts.map(normNoSpace));
+    const added = [];
+    for (const row of rows || []) {
+      const t = String(row.text || '');
+      if (!t.trim()) continue;
+      if (existing.has(normNoSpace(t))) continue;
+      existing.add(normNoSpace(t));
+      added.push(t);
+    }
+    if (!added.length) continue;
+    if (!Array.isArray(r.bodyParts)) r.bodyParts = parts;
+    for (const t of added) r.bodyParts.push(t);
+    r.text = [String(r.text || ''), ...added].filter(Boolean).join('\n');
+    stats.supplementedSources += 1;
+    stats.supplementedBlocks += added.length;
+    stats.addedChars += added.reduce((a, t) => a + t.length, 0);
+  }
+  return stats;
+}
 async function searchKbContext(question, topK = 5, profileId) {
 // 向量链和关键词链互不依赖，并行跑（以前是串行等三段）；标准问答复用向量，拿到向量后再跑
 const vecChain = (async () => {
@@ -275,12 +419,17 @@ const topDistance = (vecRowsRaw.length && typeof vecRowsRaw[0].distance === 'num
 // 前两名距离一并取回（dao.kbFaqSearch limit=2）：只作重查日志/诊断用，
 // 采用判定仍只看第 1 名 < 0.3，不动阈值（GPT 第二轮证据缺口）。
 let faq = null;
+let supplementStats = null;
 let faqDistances = null;
+let faqGate = null;
 if (vec) {
 try {
 const frows = await dao.kbFaqSearch(vec, profileId, 2);
 if (frows.length) faqDistances = frows.slice(0, 2).map((r) => r.distance);
-if (frows.length && frows[0].distance < FAQ_DISTANCE_THRESHOLD) faq = frows[0];
+const adopted = decideFaqAdoption(question, frows);
+faq = adopted.faq;
+faqGate = adopted.faqGate;
+if (faqGate) console.log('[rag] FAQ 采用门禁拒绝', JSON.stringify({ reason: faqGate, question: question.slice(0, 60), faqQuestion: (frows[0].question || '').slice(0, 60), distance: frows[0].distance }));
 } catch (e) {
 console.warn('[rag] 问答库检索失败：', e.message);
 }
@@ -291,7 +440,7 @@ console.warn('[rag] 问答库检索失败：', e.message);
 // 判定为题外问题，整轮不拼课本上下文（关键词链的结果也一并丢弃），上层降级为普通问答。
 // 向量检索本身失败（vec 为空）时不走这条，仍保留纯关键词兜底。
 if (isOffTopic(vec, vecRowsRaw, vecRows, faq)) {
-return { context: '', refs: [], faq: null, topDistance, faqDistances, sentSources: [] };
+return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [] };
 }
 // 命中标准问答时只留 2 块教材佐证（2026-10-22 优化）：标准答案已人工校准，
 // 全量 5 块拼进去只是白烧 token、拖慢回答；没命中时保持 topK 不变
@@ -301,12 +450,39 @@ return { context: '', refs: [], faq: null, topDistance, faqDistances, sentSource
 // 关键词独占块设门槛（2026-12-10 验收 Q2/Q3 引用杂根因修法）：通用词匹配的
 // 无关块在这里被清掉，由向量路下一名补位；再进前言过滤和 topK 截断。
 const fused = filterKeywordOnlyBlocks(rrfFuse(vecRows, kwRows), vecRows, dao.extractKeywordGrams(question));
-const nonPreface = fused.filter((r) => r.page_start > 0);
+// Q10 目录豁免（第六轮 GPT-B 裁决 2）：仅限课次意图；目录块须通过既有检索
+// 门槛（已在 fused 里），按融合原序混入候选、占现有 1 个来源名额。
+let directoryLessonNo = null;
+let directoryRow = null;
+if (isLessonQuestion(question)) {
+  const lessonName = extractLessonName(question);
+  if (lessonName) {
+    for (const r of fused) {
+      const dir = parseDirectoryBlock(r);
+      if (!dir) continue;
+      const num = directoryLessonMatch(dir, lessonName);
+      if (num != null) {
+        directoryRow = r; directoryLessonNo = num;
+        console.log('[rag] 目录豁免命中', JSON.stringify({ lesson: lessonName, lessonNo: num, book: r.book, pages: `${r.page_start}-${r.page_end}` }));
+        break;
+      }
+    }
+  }
+}
+const nonPreface = fused.filter((r) => r.page_start > 0 || r === directoryRow);
 // 第五轮 GPT-A 裁决 C2：展示身份归并发生在 topK 截断前，避免重复身份占名额；
 // 合并保留全部正文片段（bodyParts），fig/txt 同身份合成一条。
 const merged = mergeSourcesByIdentity(nonPreface.length ? nonPreface : fused);
 const uniq = merged.slice(0, faq ? 2 : topK);
-if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances, sentSources: [] };
+// Q13 同页图文绑定（第六轮 GPT-B 裁决 3A）：选中来源含图片描述片段时，批量补取
+// 其同身份文字块；补取失败 warn 后继续，不炸检索。
+try {
+  supplementStats = await supplementSamePageText(uniq, profileId);
+} catch (e) {
+  console.warn('[rag] 同页图文补取失败，继续用原检索结果：', e.message);
+  supplementStats = null;
+}
+if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [] };
 const fmtPage = (r) => {
 if (r.page_start <= 0) return '前言'; // 前言/导引块（PDF 前 7 页，无书页码）
 return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}-${r.page_end}页`;
@@ -397,7 +573,7 @@ if (faq) {
     });
   }
 }
-return { context, refs, faq, topDistance, faqDistances, sentSources };
+return { context, refs, faq, topDistance, faqDistances, faqGate, supplementStats, sentSources };
 }
 
 router.get('/status', ah(async (req, res) => {
@@ -497,6 +673,15 @@ distance: r.distance,
 
 module.exports = router;
 module.exports.searchKbContext = searchKbContext;
+module.exports.isElementNameQuestion = isElementNameQuestion;
+module.exports.extractElementNumbers = extractElementNumbers;
+module.exports.checkFaqElementGate = checkFaqElementGate;
+module.exports.decideFaqAdoption = decideFaqAdoption;
+module.exports.isLessonQuestion = isLessonQuestion;
+module.exports.extractLessonName = extractLessonName;
+module.exports.parseDirectoryBlock = parseDirectoryBlock;
+module.exports.directoryLessonMatch = directoryLessonMatch;
+module.exports.supplementSamePageText = supplementSamePageText;
 module.exports.buildRetrievalQuery = buildRetrievalQuery;
 module.exports.needsRetrievalContext = needsRetrievalContext;
 module.exports.isAnaphoricQuestion = isAnaphoricQuestion;

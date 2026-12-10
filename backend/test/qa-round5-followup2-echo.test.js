@@ -51,7 +51,7 @@ assert.throws(fn, (e) => e.code === 'abnormal_answer');
 describe('真实 P0 rep1、rep3：Form B 尾块可清除', () => {
 it('rep1：消费模板句号，只删尾块及尾部分隔符，保留前缀与来源 3', async () => {
 const out = await validateFinalAnswer(rawOf('P0', 'zhipu', 1), 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 });
 assert.equal(out, P0_PREFIX1);
 assert.equal(out.split('【教材来源3】').length - 1, 1, '原文两处来源 3，清理后只剩前缀一处');
@@ -59,7 +59,7 @@ assert.equal(stripTrailingSeparators(out), out, 'saveTurn 的分隔符处理对�
 });
 it('rep3：半角括号原文同样清除，保留前缀', async () => {
 const out = await validateFinalAnswer(rawOf('P0', 'zhipu', 3), 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 });
 assert.equal(out, P0_PREFIX3);
 });
@@ -73,7 +73,7 @@ assert.equal(cleaned, `${P0_PREFIX1}\n\n---`);
 describe('真实 P0 rep2：直弯引号及符号差异不得误判相等', () => {
 it('继续 abnormal_answer，不做引号统一或符号补删', async () => {
 await rejectsAbnormal(validateFinalAnswer(rawOf('P0', 'zhipu', 2), 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 }));
 throwsAbnormal(() => stripTrailingPromptEcho(rawOf('P0', 'zhipu', 2), CTX_Q7));
 });
@@ -84,13 +84,13 @@ describe('真实 P4 三份、P3 rep1：不扩展白名单，不做部分裁剪',
 it('P4 rep1–3：子问 108 不在白名单，继续 abnormal', async () => {
 for (const rep of [1, 2, 3]) {
 await rejectsAbnormal(validateFinalAnswer(rawOf('P4', 'zhipu', rep), 'stop', {
-diagrams: false, echoContext: ctxOf('P4'), headerTexts: headsOf('P4'),
+diagrams: false, echoContext: ctxOf('P4'), sentSources: headsOf('P4'),
 }));
 }
 });
 it('P3 rep1：两个子问块（107、108）均不满足条件，继续 abnormal', async () => {
 await rejectsAbnormal(validateFinalAnswer(rawOf('P3', 'zhipu', 1), 'stop', {
-diagrams: false, echoContext: ctxOf('P3'), headerTexts: headsOf('P3'),
+diagrams: false, echoContext: ctxOf('P3'), sentSources: headsOf('P3'),
 }));
 });
 });
@@ -101,7 +101,7 @@ it('尾问含“分别”，原样通过', async () => {
 const raw = rawOf('P2', 'zhipu', 1);
 assert.ok(raw.includes('第106、107、108号元素的中文名分别是什么'));
 const out = await validateFinalAnswer(raw, 'stop', {
-diagrams: false, echoContext: ctxOf('P2'), headerTexts: headsOf('P2'),
+diagrams: false, echoContext: ctxOf('P2'), sentSources: headsOf('P2'),
 });
 assert.equal(out, raw);
 });
@@ -339,19 +339,19 @@ const b = (prefix, tail, opts) => formB(prefix, tail, {question: CTX.question, .
 it('资料头伴随正文倾倒：继续拒绝（echo 合格也不救）', async () => {
 const dump = `${HEAD}\n与本题无关的正文内容不会出现在答案里\n列举法和描述法。`;
 await rejectsAbnormal(validateFinalAnswer(b(dump, '列举法和描述法。'), 'stop', {
-diagrams: false, echoContext: CTX, headerTexts: heads,
+diagrams: false, echoContext: CTX, sentSources: heads,
 }));
 });
 it('混合行资料头：继续拒绝', async () => {
 const mixed = `${HEAD}：集合的表示方法\n列举法和描述法。`;
 await rejectsAbnormal(validateFinalAnswer(b(mixed, '列举法和描述法。'), 'stop', {
-diagrams: false, echoContext: CTX, headerTexts: heads,
+diagrams: false, echoContext: CTX, sentSources: heads,
 }));
 });
 it('安全剥头后重新确认仍满足：头行删、尾块清、正文留', async () => {
 const raw = b(`${HEAD}\n列举法和描述法。`, '列举法和描述法。');
 const out = await validateFinalAnswer(raw, 'stop', {
-diagrams: false, echoContext: CTX, headerTexts: heads,
+diagrams: false, echoContext: CTX, sentSources: heads,
 });
 assert.equal(out, '列举法和描述法。');
 });
@@ -364,7 +364,7 @@ const raw = b('【教材来源1】《数学必修一》\n第一章，第3-4页\n
 const stripped = stripHeaderDumpLines('【教材来源1】《数学必修一》\n第一章，第3-4页\n列举法和描述法。', multiHeads);
 assert.equal(stripped.stripped, true, '对照：该多行头本身可安全剥离');
 await rejectsAbnormal(validateFinalAnswer(raw, 'stop', {
-diagrams: false, echoContext: CTX, headerTexts: multiHeads,
+diagrams: false, echoContext: CTX, sentSources: multiHeads,
 }));
 });
 });
@@ -374,10 +374,10 @@ describe('清理与核验一致性', () => {
 it('清理幂等：二次清理结果不变', async () => {
 const raw = rawOf('P0', 'zhipu', 1);
 const once = await validateFinalAnswer(raw, 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 });
 const twice = await validateFinalAnswer(once, 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 });
 assert.equal(twice, once);
 assert.equal(stripTrailingPromptEcho(stripTrailingPromptEcho(raw, CTX_Q7), CTX_Q7),
@@ -385,7 +385,7 @@ stripTrailingPromptEcho(raw, CTX_Q7));
 });
 it('不制造、迁移、改写标记：清理后只剩前缀的一处来源 3', async () => {
 const out = await validateFinalAnswer(rawOf('P0', 'zhipu', 1), 'stop', {
-diagrams: false, echoContext: CTX_Q7, headerTexts: headsOf('P0'),
+diagrams: false, echoContext: CTX_Q7, sentSources: headsOf('P0'),
 });
 assert.deepEqual(out.match(new RegExp('【教材来源\\d+】', 'g')), ['【教材来源3】']);
 assert.equal(stripTrailingSeparators(out), out);

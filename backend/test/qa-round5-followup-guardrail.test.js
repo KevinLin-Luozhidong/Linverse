@@ -106,7 +106,7 @@ assert.deepEqual(cit.verified.map((v) => v.sourceNo), []);
 
 it('validateFinalAnswer：Q12 三份真实原答均不抛异常、不触发 Workers（可挽救主答）', async () => {
 for (const ans of q12.answers) {
-const out = await validateFinalAnswer(ans, 'stop', { diagrams: false, headerTexts: q12Heads});
+const out = await validateFinalAnswer(ans, 'stop', { diagrams: false, sentSources: q12Heads});
 assert.ok(!out.includes('《人教A版高中数学必修第二册》'), '返回文本不应含来源头');
 assert.ok(out.includes('OA'), '证明正文应保留');
 }
@@ -124,7 +124,7 @@ head1,
 ];
 for (const c of cases) {
 await assert.rejects(
-validateFinalAnswer(c, 'stop', { diagrams: false, headerTexts: q12Heads}),
+validateFinalAnswer(c, 'stop', { diagrams: false, sentSources: q12Heads}),
 (e) => e.code === 'abnormal_answer',
 `应走异常流程：${JSON.stringify(c).slice(0, 60)}`,
 );
@@ -139,7 +139,7 @@ for (const c of [
 ]) {
 assert.equal(stripHeaderDumpLines(c, q12Heads).text, null, '围栏内命中不可挽救');
 await assert.rejects(
-validateFinalAnswer(c, 'stop', { diagrams: false, headerTexts: q12Heads}),
+validateFinalAnswer(c, 'stop', { diagrams: false, sentSources: q12Heads}),
 (e) => e.code === 'abnormal_answer',
 );
 }
@@ -150,14 +150,14 @@ const heads = q12Heads;
 const plain = 'demand 的音标是 /dɪˈmænd/。';
 assert.equal(hasHeaderDump(plain, heads), false);
 assert.equal(stripHeaderDumpLines(plain, heads).stripped, false);
-assert.equal(await validateFinalAnswer(plain, 'stop', { diagrams: false, headerTexts: heads}), plain);
+assert.equal(await validateFinalAnswer(plain, 'stop', { diagrams: false, sentSources: heads}), plain);
 const pageRef = '见《人教A版高中数学必修第二册》第24页。';
-assert.equal(await validateFinalAnswer(pageRef, 'stop', { diagrams: false, headerTexts: heads}), pageRef);
+assert.equal(await validateFinalAnswer(pageRef, 'stop', { diagrams: false, sentSources: heads}), pageRef);
 // 无完整头的教材正文摘抄：只含 bodyPart 片段，不触发护栏（末尾分隔符由既有流程清理）
 const excerpt = q12Heads[0].bodyParts[0].slice(0, 120);
 assert.equal(hasHeaderDump(excerpt, heads), false);
 assert.equal(
-await validateFinalAnswer(excerpt, 'stop', { diagrams: false, headerTexts: heads}),
+await validateFinalAnswer(excerpt, 'stop', { diagrams: false, sentSources: heads}),
 excerpt.replace(/\s+$/, ''),
 );
 });
@@ -169,7 +169,7 @@ for (const ans of d.answers) {
 assert.equal(hasHeaderDump(ans, dHeads), true, 'demand 原答应触发护栏');
 assert.equal(stripHeaderDumpLines(ans, dHeads).text, null, 'demand 倾倒不可挽救');
 await assert.rejects(
-validateFinalAnswer(ans, 'stop', { diagrams: false, headerTexts: dHeads}),
+validateFinalAnswer(ans, 'stop', { diagrams: false, sentSources: dHeads}),
 (e) => e.code === 'abnormal_answer',
 );
 }
@@ -185,7 +185,7 @@ for (const c of [
 ]) {
 assert.equal(stripHeaderDumpLines(c, dHeads).text, null);
 await assert.rejects(
-validateFinalAnswer(c, 'stop', { diagrams: false, headerTexts: dHeads}),
+validateFinalAnswer(c, 'stop', { diagrams: false, sentSources: dHeads}),
 (e) => e.code === 'abnormal_answer',
 );
 }
@@ -199,7 +199,7 @@ const head2 = heads[1].headerText;
 const mixed = `证明如下：${head1}（见上）\n向量 OA 等于 CB。`;
 assert.equal(stripHeaderDumpLines(mixed, heads).text, null);
 await assert.rejects(
-validateFinalAnswer(mixed, 'stop', { diagrams: false, headerTexts: heads}),
+validateFinalAnswer(mixed, 'stop', { diagrams: false, sentSources: heads}),
 (e) => e.code === 'abnormal_answer',
 );
 // 多个安全头：全部清除
@@ -208,7 +208,7 @@ const r = stripHeaderDumpLines(multi, heads);
 assert.equal(r.stripped, true);
 assert.ok(!r.text.includes('《人教A版'), '两个头都应被清除');
 assert.ok(r.text.includes('中间结论') && r.text.includes('证毕'), '正文应保留');
-assert.equal(await validateFinalAnswer(multi, 'stop', { diagrams: false, headerTexts: heads}), r.text);
+assert.equal(await validateFinalAnswer(multi, 'stop', { diagrams: false, sentSources: heads}), r.text);
 // 安全头＋危险命中（头＋正文倾倒）混用 → 整答异常
 const body = FIX.demand.sentSources[0].bodyParts[1];
 const dHead = FIX.demand.sentSources[0].headerText;
@@ -244,9 +244,11 @@ const head1 = q12Heads[0].headerText;
 const stringHeads = q12Heads.map((s) => s.headerText);
 const ans = `证明如下。\n${head1}\n证毕。`;
 assert.equal(stripHeaderDumpLines(ans, stringHeads).text, null);
+// 第六轮 GPT-A 裁决 7：字符串数组作 sentSources 不再走 abnormal_answer，
+// 而是明确的调诀调约错误（不静默过滤或跳过护栏）。
 await assert.rejects(
-validateFinalAnswer(ans, 'stop', { diagrams: false, headerTexts: stringHeads}),
-(e) => e.code === 'abnormal_answer',
+validateFinalAnswer(ans, 'stop', { diagrams: false, sentSources: stringHeads}),
+(e) => e.code === 'validate_contract',
 );
 });
 
@@ -254,13 +256,13 @@ it('异常优先级与幂等：可删头同时伴随 length 或指令泄漏仍�
 const head1 = q12Heads[0].headerText;
 const withHead = `证明如下。\n${head1}\n证毕。`;
 await assert.rejects(
-validateFinalAnswer(withHead, 'length', { diagrams: false, headerTexts: q12Heads}),
+validateFinalAnswer(withHead, 'length', { diagrams: false, sentSources: q12Heads}),
 (e) => e.code === 'abnormal_answer',
 'length 截断优先于剥头',
 );
 const leaked = `证明如下。\n${head1}\n直接回答本轮问题；不要在答案末尾再次回显本轮问题或候选资料的问答模板。`;
 await assert.rejects(
-validateFinalAnswer(leaked, 'stop', { diagrams: false, headerTexts: q12Heads}),
+validateFinalAnswer(leaked, 'stop', { diagrams: false, sentSources: q12Heads}),
 (e) => e.code === 'abnormal_answer',
 '指令泄漏优先于剥头',
 );
@@ -274,12 +276,12 @@ it('skipHeaderGuard=true 时跳过检测与清理（length 与其他校验仍生
 const head1 = q12Heads[0].headerText;
 const ans = `证明如下。\n${head1}\n证毕。`;
 assert.equal(
-await validateFinalAnswer(ans, 'stop', { diagrams: false, headerTexts: q12Heads, skipHeaderGuard: true}),
+await validateFinalAnswer(ans, 'stop', { diagrams: false, sentSources: q12Heads, skipHeaderGuard: true}),
 ans,
 '豁免时应原样返回、不删头',
 );
 await assert.rejects(
-validateFinalAnswer(ans, 'length', { diagrams: false, headerTexts: q12Heads, skipHeaderGuard: true}),
+validateFinalAnswer(ans, 'length', { diagrams: false, sentSources: q12Heads, skipHeaderGuard: true}),
 (e) => e.code === 'abnormal_answer',
 'length 仍判异常',
 );
