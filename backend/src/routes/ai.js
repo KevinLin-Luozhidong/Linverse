@@ -2921,6 +2921,56 @@ async function retrieveKbCleanFirst(retrievalText, historyMsgs, profileId, topic
   return kbResult;
 }
 
+// 关卡误拒答补查覆写（2026-12-11，星驰 GPT 裁决 B 修正版）：时效词（如
+// “今年”）让课文题跳过检索直进分类器，分类器判“否”即拒答，课本里明明
+// 有这篇课文也救不回来。修正：分类器判否＋题带《》＋检索是被时效跳过的，
+// 补跑一次检索再裁决。《》只触发补查、不直接放行（给天气题套个《》不能
+// 蒙混）；覆写放行须同时满足：
+//  ① 强命中：FAQ 已采用，或 topDistance 为数值且 ≤ 0.55（与检索先行同阈值）；
+//  ② 对象一致：采用的 FAQ 或最终教材材料能确认所问课文/对象——材料文本含
+//     《》内完整标题，或标题核心词（按 ·/—/： 等分隔拆出的 ≥2 字片段，
+//     如《沁园春·长沙》的“沁园春”）；标题对不上（如问《三体》、材料讲
+//     的是别的课文）哪怕距离再强也不放行；
+//  ③ 保留现有非空 context 条件：距离分支必须有非空 context（FAQ 分支的
+//     材料是 FAQ 本身，context 可为空）。
+// 补查异常由调用方就地兜住、维持拒答，不落外层 failed-open。
+function extractBookTitles(question) {
+  const titles = [];
+  for (const m of String(question || '').matchAll(/《([^》]{1,60})》/g)) {
+    const t = m[1].trim();
+    if (t) titles.push(t);
+  }
+  return titles;
+}
+function normalizeTitleText(s) {
+  return String(s || '').normalize('NFC').toLowerCase().replace(/[\p{P}\s]/gu, '');
+}
+function canOverrideGateRefusal(question, kbResult) {
+  const titles = extractBookTitles(question);
+  if (!titles.length || !kbResult) return false;
+  const context = String(kbResult.context || '');
+  const faq = kbResult.faq || null;
+  const strong = !!(faq || (context &&
+    typeof kbResult.topDistance === 'number' && kbResult.topDistance <= 0.55));
+  if (!strong) return false;
+  const materialParts = [context];
+  if (faq) materialParts.push(String(faq.question || ''), String(faq.answer || ''));
+  for (const s of Array.isArray(kbResult.sentSources) ? kbResult.sentSources : []) {
+    materialParts.push(String((s && s.headerText) || ''));
+    for (const p of (s && Array.isArray(s.bodyParts)) ? s.bodyParts : []) materialParts.push(String(p || ''));
+  }
+  const material = normalizeTitleText(materialParts.join('\n'));
+  if (!material) return false;
+  return titles.some((title) => {
+    const full = normalizeTitleText(title);
+    if (full && material.includes(full)) return true;
+    return title.split(/[·・\-—–:：/／]/)
+      .map((part) => normalizeTitleText(part))
+      .filter((part) => part.length >= 2)
+      .some((part) => material.includes(part));
+  });
+}
+
 // ---------- AI 问答 ----------
 // POST /api/ask  body: { profileId, conversationId?, question, imageUrl?, model, deepThink, aiKey?, modelName? }
 // 返回: { answer, thinkSeconds, conversationId, model }
@@ -3003,10 +3053,14 @@ router.post('/ask', ah(async (req, res) => {
   //     通常不增加主流程检索次数；上文兜底重查可能多一次，不能固定宣称每题
   //     只多烧 20 tokens。时效问题（今天天气怎么样）跳过检索先行、直进分类器：
   //     这类问题课本里本就没有，检索纯属浪费 embedding；分类器回“否”即拒答，
-  //     拒答仍不扣搜索额度（额度在下面解析），搜索调用本身也省了。
+  //     拒答仍不扣搜索额度（额度在下面解析），搜索调用本身也省了。例外
+  //     （2026-12-11 GPT 裁决 B）：判否＋题带《》＋检索被时效跳过时补跑
+  //     一次检索，强命中且材料确认标题一致才覆写放行（gate 记
+  //     retrieval-override），补查异常维持拒答；无《》不补查。
   //  2. 分类器直调：providers.classifyRelevance 直接 POST chat completions，
   //     不带 system、不经 ask()、不带图示协议，与离线验证同一请求体。提示词
-  //     V5 按学习任务判断，支持“是／否／待澄清”完整标签：只有裸“否”才拒答；
+  //     V6 按学习任务判断（必修和选择性必修都算），支持“是／否／待澄清”
+  //     完整标签：只有裸“否”才拒答；
   //     “待澄清”走澄清流程（主流程先追问）；“否，……”这类协议外回答、调用
   //     失败、超时一律放行（不确定分支，不记为已确认相关），并打日志记下原因。
   //  3. 不再无条件绕过：教材/练习册字样只是学习意图线索，不能覆盖明确的题外
@@ -3040,8 +3094,10 @@ router.post('/ask', ah(async (req, res) => {
         gatePath = 'clarify';
         console.log('[relevance] 指代追问无可确认先行词，走澄清', { q: question.trim().slice(0, 30) });
       } else {
-      // 时效问题跳过检索先行（见上条注释），直进分类器
-      if (!isTimeSensitive(question.trim())) {
+      // 时效问题跳过检索先行（见上条注释），直进分类器；记下这次跳过，
+      // 分类器判否且题带《》时要补跑检索裁决（见 canOverrideGateRefusal）
+      const retrievalSkippedForTime = isTimeSensitive(question.trim());
+      if (!retrievalSkippedForTime) {
         const kbResult = await retrieveKbCleanFirst(question.trim(), Array.isArray(historyMsgs) ? historyMsgs : [], profileId, followUp.topicQuestion);
         preRetrieved = kbResult;
         const strong = !!(kbResult.faq || (kbResult.context &&
@@ -3064,6 +3120,27 @@ router.post('/ask', ah(async (req, res) => {
         if (/^否[。！!？?\s]?$/.test(raw)) {
           refusedOffTopic = true;
           gatePath = 'refused';
+          // 误拒答补查（2026-12-11 GPT 裁决 B 修正版）：只有“检索被时效
+          // 跳过＋题带《》”才补跑一次检索；无《》不补查。覆写条件见
+          // canOverrideGateRefusal（强命中＋材料确认标题一致＋非空
+          // context）。补查异常就地兜住、维持拒答，不落外层 failed-open。
+          // 救回后材料缓存进 preRetrieved，主流程复用、不重复检索；联网
+          // 开启时 doKb 也须放行这份缓存（见 doKb 处注释）。
+          if (retrievalSkippedForTime && extractBookTitles(question.trim()).length) {
+            try {
+              const kbResult = await retrieveKbCleanFirst(question.trim(), Array.isArray(historyMsgs) ? historyMsgs : [], profileId, followUp.topicQuestion);
+              if (canOverrideGateRefusal(question.trim(), kbResult)) {
+                refusedOffTopic = false;
+                gatePath = 'retrieval-override';
+                preRetrieved = kbResult;
+                console.log('[relevance] 补查覆写放行', { q: question.trim().slice(0, 30), topDistance: kbResult.topDistance, hasFaq: !!kbResult.faq });
+              } else {
+                console.log('[relevance] 补查未达覆写条件，维持拒答', { q: question.trim().slice(0, 30), topDistance: kbResult.topDistance, hasFaq: !!kbResult.faq, hasContext: !!kbResult.context });
+              }
+            } catch (e) {
+              console.warn('[relevance] 补查失败，维持拒答：', e.message);
+            }
+          }
         } else if (/^待澄清[。！!？?\s]?$/.test(raw)) {
           needsClarification = true;
           gatePath = 'clarify';
@@ -3135,7 +3212,11 @@ router.post('/ask', ah(async (req, res) => {
   // 只有 0.54–0.65，全在 0.65 门槛内，isOffTopic 拦不住，打招呼也附了
   // 4 条无关来源。整句寒暄直接跳过检索，普通问答照常；带图的不跳过
   // （图片本身是题目，检索 query 靠 OCR 文字）。
-  const doKb = useKb && !(isSmallTalk(question.trim()) && !imageUrl) && !(webSearch && effSearchKey && isTimeSensitive(question.trim()));
+  // 例外（2026-12-11 GPT 裁决 B）：关卡补查覆写救回的题（retrieval-override）
+  // 已确认课本里有这篇材料，缓存材料必须进主流程——哪怕联网开启＋时效词
+  // 命中，也不能被这条 doKb 跳过教材处理，否则救回了却不用材料白救。
+  const doKb = useKb && !(isSmallTalk(question.trim()) && !imageUrl) &&
+    !(webSearch && effSearchKey && isTimeSensitive(question.trim()) && gatePath !== 'retrieval-override');
   // 流式先开 SSE 通道：状态事件立刻发出去，RAG 检索那 1-3 秒界面也不黑屏
   // （通道本身在 handler 顶部由 openStream 定义，关卡拒答时已可能开过）。
   openStream(doKb ? '正在查课本…' : '正在思考…');
@@ -3624,4 +3705,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, getVerbatimFaqAnswer, normalizeVerbatimQuestion, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, getVerbatimFaqAnswer, normalizeVerbatimQuestion, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer, extractBookTitles, canOverrideGateRefusal };

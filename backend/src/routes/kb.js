@@ -9,6 +9,8 @@
 // 否则"问题向量"和"库里向量"不在同一个坐标系，相似度毫无意义。
 const express = require('express');
 const dao = require('../db/dao');
+// 问题核心词规范化与 dao 关键词 gram 共用同一份（见 questionCore.js 头注释）
+const { normalizeQuestionCore, coreGrams } = require('../questionCore');
 const { ah, need} = require('./helpers');
 const { createKbPdfHandler } = require('../kbPdfProxy');
 
@@ -118,15 +120,23 @@ function matchedGrams(text, grams) {
 }
 // 关键词独占块设门槛（纯函数，可离线测，2026-12-10 验收 Q2/Q3 引用杂根因修法）：
 // 只来自关键词路的块（向量路按距离把它筛掉了，等于向量已判不相关），要求命中
-// gram 数 ≥ 4 且至少含 1 个非通用 gram；达不到就丢弃，由向量路下一名补位。
+// gram 数达标且至少含 1 个非通用 gram；达不到就丢弃，由向量路下一名补位。
 // 两路都有的块不受影响（向量距离已把过关）。通用 gram 块被清掉后，真正的精确
 // 术语匹配（card(A)、韦恩图、钪这种稀有 gram）不受影响——那正是关键词通道存在的意义。
+// 门槛随 gram 总数缩放（2026-12-11 盖斯定律修复，星驰 GPT 裁决 2）：剥套话后
+// “盖斯定律”只剩 3 个 gram，固定 ≥4 会把定义块永远挡在关键词路外；改
+// need=max(2,min(4,grams.length))——2 gram 须全中、3 gram 须全中、4 gram 起
+// 封顶 4。0/1 gram 时信息量太低，关键词独占块全拒（保守，向量路照常）。
+// “至少一个非通用 gram”护栏保留：全通用 gram 命中的块仍不可信。
 function filterKeywordOnlyBlocks(fused, vecRows, grams) {
   const vecKeys = new Set((vecRows || []).map((r) => rrfKeyOf(r)));
+  const gramList = grams || [];
+  const need = Math.max(2, Math.min(4, gramList.length));
   return (fused || []).filter((r) => {
     if (vecKeys.has(rrfKeyOf(r))) return true;
-    const matched = matchedGrams(r.text, grams);
-    if (matched.length < 4) return false;
+    if (gramList.length < 2) return false;
+    const matched = matchedGrams(r.text, gramList);
+    if (matched.length < need) return false;
     return matched.some((g) => !GENERIC_GRAMS.has(g));
   });
 }
@@ -290,8 +300,77 @@ function checkFaqElementGate(question, faqQuestion) {
   }
   return { allowed: true, reason: null };
 }
-// FAQ 采用决策（纯函数）：距离 < 0.3 才候选；候选须过探针 C 门禁；
-// 第 1 名被拒后本轮不采用，不顺手挑第 2 名。
+// FAQ 主题一致性门（纯函数，2026-12-11 盖斯定律修复，星驰 GPT 裁决 1 修正版）：
+// 距离 < 0.3 只说明问句长得像，不说明问的是同一件事——“盖斯定律的内容是
+// 什么？”与 FAQ“分离定律的内容是什么？”共享套话尾缀，距离 0.2518 被误
+// 采用，教材名额 5→2 把真正的盖斯块砍掉。采用前再核主题：
+//  1. 两边问题都剥问句套话尾缀取核心词（与 dao 关键词 gram 共用
+//     normalizeQuestionCore）；任一核心为空 → 拒绝（防 includes('') 恒真）。
+//  2. 关键限定冲突否决：对立限定词组里两边出现的集合必须完全一致，一方有
+//     一方无、或不同（如有丝/无丝、热力学第一/第二、必修/选修）→ 拒绝。
+//     这一步排在相似度之前：“有丝分裂的过程”与“无丝分裂的过程”2-gram
+//     Jaccard 恰好 0.5，只看相似度会误放行。
+//  3. 核心词一方包含另一方（如“孟德尔分离定律”⊃“分离定律”），或 2-gram
+//     Jaccard ≥ 0.5，才算同一主题。
+// 不动 0.3 距离阈值、不动 FAQ 数据；拒绝后不挑第 2 名（见 decideFaqAdoption）。
+const FAQ_QUALIFIER_GROUPS = [
+  ['有丝', '无丝'],
+  ['第一', '第二', '第三', '第四'],
+  // “选择性必修”含“必修”子串，匹配时先认长词并挖掉，再认必修/选修，
+  // 否则选择性必修会被误读成同时带“必修”。
+  ['选择性必修', '必修', '选修'],
+  ['有氧', '无氧'],
+  ['主动', '被动'],
+  ['显性', '隐性'],
+  ['原核', '真核'],
+  ['上册', '下册'],
+  ['酸性', '碱性'],
+  ['氧化', '还原'],
+  ['吸热', '放热'],
+  ['增大', '减小'],
+  ['升高', '降低'],
+];
+function qualifierSetOf(core, group) {
+  let rest = String(core || '');
+  const found = new Set();
+  // 长词优先：先匹配并挖掉长限定词，短词才不会在长词内部重复命中
+  for (const q of [...group].sort((a, b) => b.length - a.length)) {
+    if (rest.includes(q)) {
+      found.add(q);
+      rest = rest.split(q).join('');
+    }
+  }
+  return found;
+}
+function checkFaqTopicGate(question, faqQuestion) {
+  const qCore = normalizeQuestionCore(question);
+  const fCore = normalizeQuestionCore(faqQuestion);
+  if (!qCore || !fCore) return { allowed: false, reason: 'faq-topic-empty-core' };
+  for (const group of FAQ_QUALIFIER_GROUPS) {
+    const qs = qualifierSetOf(qCore, group);
+    const fs = qualifierSetOf(fCore, group);
+    if (qs.size !== fs.size || [...qs].some((q) => !fs.has(q))) {
+      return { allowed: false, reason: 'faq-topic-qualifier-conflict' };
+    }
+  }
+  // 语序改述兜底（2026-12-11 离线重跑实测）：「集合的表示方法有哪些」与 FAQ
+  // 「集合有哪些表示方法？」距离仅 0.038，却因「的/有哪些」位置不同被误拒。
+  // 比较前挖掉这类虚词再比包含/Jaccard；限定词冲突已在上面先判，不受影响。
+  const stripFiller = (s) => s.replace(/有哪些|的/g, '');
+  const qCmp = stripFiller(qCore);
+  const fCmp = stripFiller(fCore);
+  if (!qCmp || !fCmp) return { allowed: false, reason: 'faq-topic-empty-core' };
+  if (qCmp.includes(fCmp) || fCmp.includes(qCmp)) return { allowed: true, reason: null };
+  const qGrams = coreGrams(qCmp);
+  const fGrams = coreGrams(fCmp);
+  let inter = 0;
+  for (const g of qGrams) if (fGrams.has(g)) inter += 1;
+  const union = qGrams.size + fGrams.size - inter;
+  if (union > 0 && inter / union >= 0.5) return { allowed: true, reason: null };
+  return { allowed: false, reason: 'faq-topic-mismatch' };
+}
+// FAQ 采用决策（纯函数）：距离 < 0.3 才候选；候选须过探针 C 元素门禁与
+// 主题一致性门；第 1 名被拒后本轮不采用，不顺手挑第 2 名，拒绝原因记 faqGate。
 function decideFaqAdoption(question, frows) {
   if (!Array.isArray(frows) || !frows.length) return { faq: null, faqGate: null };
   if (!(typeof frows[0].distance === 'number' && frows[0].distance < FAQ_DISTANCE_THRESHOLD)) {
@@ -299,6 +378,8 @@ function decideFaqAdoption(question, frows) {
   }
   const gate = checkFaqElementGate(question, frows[0].question);
   if (!gate.allowed) return { faq: null, faqGate: gate.reason };
+  const topic = checkFaqTopicGate(question, frows[0].question);
+  if (!topic.allowed) return { faq: null, faqGate: topic.reason };
   return { faq: frows[0], faqGate: null };
 }
 // Q10 目录豁免（第六轮 GPT-B 裁决 2）：仅限课次意图（“哪一课／第几课／课次”）
@@ -804,6 +885,7 @@ module.exports.trimImageBlockForFaq = trimImageBlockForFaq;
 module.exports.isElementNameQuestion = isElementNameQuestion;
 module.exports.extractElementNumbers = extractElementNumbers;
 module.exports.checkFaqElementGate = checkFaqElementGate;
+module.exports.checkFaqTopicGate = checkFaqTopicGate;
 module.exports.decideFaqAdoption = decideFaqAdoption;
 module.exports.isLessonQuestion = isLessonQuestion;
 module.exports.extractLessonName = extractLessonName;

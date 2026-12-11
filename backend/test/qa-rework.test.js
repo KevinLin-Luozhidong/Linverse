@@ -127,13 +127,15 @@ assert.equal(r.verified.length, 0);
 });
 });
 
-describe('关卡 V5 提示词（GPT 方案 1 裁决）', () => {
-it('按学习任务判断，支持 是／否／待澄清 三标签', () => {
+describe('关卡 V6 提示词（GPT 方案 1 裁决＋2026-12-11 误拒答修复 A）', () => {
+it('按学习任务判断，支持 是／否／待澄清 三标签；必修和选择性必修都算', () => {
 const p = realProviders._test.RELEVANCE_GATE_PROMPT;
 assert.match(p, /待澄清/);
 assert.match(p, /学习任务/);
 assert.match(p, /demand/);
 assert.doesNotMatch(p, /我答不了课本外的事/); // 拒答理由不再是“课本里没有”
+assert.doesNotMatch(p, /选修内容不算/); // V6：33 本全入库，选修不再判题外
+assert.match(p, /选择性必修/);
 });
 });
 

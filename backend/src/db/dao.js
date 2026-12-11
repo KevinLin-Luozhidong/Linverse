@@ -13,6 +13,8 @@
 // ============================================================================
 const { query, pool } = require('./index');
 const { getBuiltinLine } = require('../builtin');
+// 问题核心词规范化与 kb.js 的 FAQ 主题门共用同一份（见 questionCore.js 头注释）
+const { normalizeQuestionCore } = require('../questionCore');
 
 // ---------- 鉴权短缓存（2026-10-22 优化） ----------
 // 人话：几乎每个接口进来都要查一次库验密码/账号凭证，其实这些值很少变。
@@ -1026,10 +1028,13 @@ async function kbFaqInsertBatch(items) {
 // 关键词检索：和向量检索互补。向量懂同义（如"定义"≈"含义"），关键词保精确
 // （如数学符号 card(A)、"韦恩图"这种生僻术语向量容易搜偏）。
 // 中文不分词，直接拆 2-gram 做 ILIKE 模糊匹配，按命中不同 gram 数排序。
-// 提取 2-gram（纯函数）：去标点后滑窗取 2 字，去重、最多 20 个；
-// kb.js 的关键词门槛复用它，保证两边算出来的 gram 完全一致。
+// 提取 2-gram（纯函数）：先剥问句套话尾缀（与 kb.js FAQ 主题门共用
+// normalizeQuestionCore，2026-12-11 盖斯定律修复），再去标点滑窗取 2 字，
+// 去重、最多 20 个；kb.js 的关键词门槛复用它，保证两边 gram 完全一致。
+// 不剥套话时“盖斯定律的内容是什么”拆出 9 个 gram，套话 gram 把真主题
+// gram 稀释到 3/9，定义块进不了关键词路；剥完只剩“盖斯定律”3 个 gram。
 function extractKeywordGrams(question) {
-  const t = String(question || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '');
+  const t = normalizeQuestionCore(question).replace(/[^\u4e00-\u9fa5a-z0-9]/g, '');
   const grams = [];
   const seen = new Set();
   for (let i = 0; i + 1 < t.length && grams.length < 20; i++) {
