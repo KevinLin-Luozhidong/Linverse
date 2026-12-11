@@ -322,7 +322,7 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
     const calls = [];
     routeFetch(calls, dsJson('单词一、单词二、单词三、', 'length'), wkJson('备用答案。', 'stop'));
     try {
-      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', fallbackToWorkers: true, sentSources: MATRIX_SS });
+      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', sentSources: MATRIX_SS });
       assert.equal(r.answer, WORD_FIND_REFUSAL_NO_IMAGE);
       assert.equal(r.fallback, false);
       assert.equal(workersCalls(calls), 0);
@@ -332,13 +332,15 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
     const calls = [];
     routeFetch(calls, dsJson('单词一、单词二、', 'length'), wkJson('备用答案。', 'stop'));
     try {
-      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, imageUrl: 'https://example.com/matrix.jpg', aiKey: 'k', fallbackToWorkers: true, sentSources: MATRIX_SS });
+      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, imageUrl: 'https://example.com/matrix.jpg', aiKey: 'k', sentSources: MATRIX_SS });
       assert.equal(r.answer, WORD_FIND_REFUSAL);
       assert.equal(r.fallback, false);
       assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
-  it('ask：主线失败后备用线 length → 同样直接拒答，不抛错', async () => {
+  it('ask：主线失败不再走备用线，直接生成异常（不请求 Workers）', async () => {
+    // 2026-12-11 备用链路拆掉后对账：原断言「备用线 length 同样拒答」作废——
+    // 主线非 length 失败不再有备用线接，直接统一成生成异常。
     const calls = [];
     global.fetch = async (url) => {
       const u = String(url);
@@ -348,9 +350,11 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
       throw new Error('unexpected fetch: ' + u);
     };
     try {
-      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', fallbackToWorkers: true, sentSources: MATRIX_SS });
-      assert.equal(r.answer, WORD_FIND_REFUSAL_NO_IMAGE);
-      assert.equal(r.fallback, false);
+      await assert.rejects(
+        ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', sentSources: MATRIX_SS }),
+        (e) => e.code === 'abnormal_answer',
+      );
+      assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
   it('ask：直接走 Workers 线 length → 同样拒答', async () => {
@@ -359,28 +363,33 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
       throw new Error('unexpected fetch: ' + String(url));
     };
     try {
-      const r = await ask({ model: 'workers', question: Q13, rawQuestion: Q13, fallbackToWorkers: true, sentSources: MATRIX_SS });
+      const r = await ask({ model: 'workers', question: Q13, rawQuestion: Q13, sentSources: MATRIX_SS });
       assert.equal(r.answer, WORD_FIND_REFUSAL_NO_IMAGE);
       assert.equal(r.fallback, false);
     } finally { global.fetch = origFetch; }
   });
-  it('ask：非找词题 length 仍走 Workers 备用', async () => {
+  it('ask：非找词题 length 不再走 Workers，直接生成异常', async () => {
+    // 2026-12-11 备用链路拆掉后对账：原断言「仍走 Workers 备用」作废。
     const calls = [];
     routeFetch(calls, dsJson('半截……', 'length'), wkJson('备用完整答案。', 'stop'));
     try {
-      const r = await ask({ model: 'deepseek', question: '牛顿第一定律是什么', rawQuestion: '牛顿第一定律是什么', aiKey: 'k', fallbackToWorkers: true, sentSources: [] });
-      assert.equal(r.answer, '备用完整答案。');
-      assert.equal(r.fallback, true);
+      await assert.rejects(
+        ask({ model: 'deepseek', question: '牛顿第一定律是什么', rawQuestion: '牛顿第一定律是什么', aiKey: 'k', sentSources: [] }),
+        (e) => e.code === 'abnormal_answer',
+      );
+      assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
-  it('ask：找词题指令泄漏（非 length）不分流，仍走 Workers', async () => {
+  it('ask：找词题指令泄漏（非 length）不分流、不走 Workers，直接生成异常', async () => {
+    // 2026-12-11 备用链路拆掉后对账：原断言「不分流，仍走 Workers」作废。
     const calls = [];
     routeFetch(calls, dsJson('本题答案是牛顿第一定律。简答题以150字以内为目标。', 'stop'), wkJson('备用完整答案。', 'stop'));
     try {
-      const r = await ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', fallbackToWorkers: true, sentSources: MATRIX_SS });
-      assert.equal(r.answer, '备用完整答案。');
-      assert.equal(r.fallback, true);
-      assert.equal(workersCalls(calls), 1);
+      await assert.rejects(
+        ask({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', sentSources: MATRIX_SS }),
+        (e) => e.code === 'abnormal_answer',
+      );
+      assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
   it('askStream：找词题主线 length → 直接拒答，不推词、不发 reset、不请求 Workers', async () => {
@@ -400,7 +409,7 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
     try {
       const tokens = [];
       let resets = 0;
-      const r = await askStream({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', fallbackToWorkers: true, sentSources: MATRIX_SS, onToken: (t) => tokens.push(t), onReset: () => resets++ });
+      const r = await askStream({ model: 'deepseek', question: Q13, rawQuestion: Q13, aiKey: 'k', sentSources: MATRIX_SS, onToken: (t) => tokens.push(t), onReset: () => resets++ });
       assert.equal(r.answer, WORD_FIND_REFUSAL_NO_IMAGE);
       assert.equal(r.fallback, false);
       assert.deepEqual(tokens, []);
@@ -408,7 +417,8 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
       assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
-  it('askStream：非找词题 length 仍走 Workers 备用（已推半截先 reset）', async () => {
+  it('askStream：非找词题 length 不再走 Workers，直接生成异常（不发 reset）', async () => {
+    // 2026-12-11 备用链路拆掉后对账：原断言「仍走 Workers 备用（先 reset）」作废。
     const calls = [];
     const sseLength = sseRes([
       'data: {"choices":[{"delta":{"content":"半截"}}]}\n\n',
@@ -425,10 +435,12 @@ describe('Round9 点 5：找词题 length 截断直接拒答（不走 Workers）
     try {
       const tokens = [];
       let resets = 0;
-      const r = await askStream({ model: 'deepseek', question: '牛顿第一定律是什么', rawQuestion: '牛顿第一定律是什么', aiKey: 'k', fallbackToWorkers: true, sentSources: [], onToken: (t) => tokens.push(t), onReset: () => resets++ });
-      assert.equal(r.answer, '备用完整答案。');
-      assert.equal(r.fallback, true);
-      assert.equal(resets, 1);
+      await assert.rejects(
+        askStream({ model: 'deepseek', question: '牛顿第一定律是什么', rawQuestion: '牛顿第一定律是什么', aiKey: 'k', sentSources: [], onToken: (t) => tokens.push(t), onReset: () => resets++ }),
+        (e) => e.code === 'abnormal_answer',
+      );
+      assert.equal(resets, 0);
+      assert.equal(workersCalls(calls), 0);
     } finally { global.fetch = origFetch; }
   });
 });
