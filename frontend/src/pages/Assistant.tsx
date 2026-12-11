@@ -56,7 +56,20 @@ function renderRich(text: string, streaming = false): ReactNode[] {
 function renderRichText(text: string): ReactNode[] {
   const out: ReactNode[] = []
   // 模型偶发连写几百行 ---（2026-11-28 实测 569 行），先压成一行再分行渲染
-  const lines = collapseSeparators(text).split('\n')
+  // 多行公式（\begin{aligned}…\end{aligned}、$$…$$、\[…\]）先合并成一行
+  // 再逐行渲染：逐行切开每行都缺闭合，必然变“公式暂无法渲染”（Q12）。
+  const rawLines = collapseSeparators(text).split('\n')
+  const lines: string[] = []
+  for (const raw of rawLines) {
+    const prev = lines[lines.length - 1]
+    const unclosed = prev !== undefined && (
+      ((prev.match(/\\begin\{/g) || []).length > (prev.match(/\\end\{/g) || []).length)
+      || ((prev.match(/\$\$/g) || []).length % 2 === 1)
+      || (prev.includes('\\[') && !prev.includes('\\]'))
+    )
+    if (unclosed) lines[lines.length - 1] = prev + ' ' + raw.trim()
+    else lines.push(raw)
+  }
   let listBuf: { ordered: boolean; items: string[] } | null = null
   const flushList = () => {
     if (!listBuf) return

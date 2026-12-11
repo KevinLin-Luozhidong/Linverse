@@ -121,7 +121,33 @@ try {
     assert.ok(!t.includes('katex'), '坏公式不得渲染成看似正确的公式');
   });
 
-  console.log(`\n数学扫描器回归：${n}/6 通过`);
+    // 7. aligned 环境整段渲染（& 与 \\ 不切段，Q12 公式占位形态）
+  check('aligned 环境完整渲染', () => {
+    const text = String.raw`计算得 \begin{aligned} \overrightarrow{OA} &= (r, 0) \\ \overrightarrow{CB} &= (r, 0) \end{aligned}，故相等`;
+    assert.ok(renders(text), 'aligned 应完整渲染');
+    assert.ok(renderText(text).includes('故相等'), '正文应保留');
+  });
+
+  // 8. align 环境（KaTeX 只许 display）走回退渲染
+  check('align 环境回退渲染', () => {
+    const text = String.raw`\begin{align} \overrightarrow{OA} &= (r, 0) \\ \overrightarrow{CB} &= (r, 0) \end{align}`;
+    assert.ok(renders(text), 'align 应完整渲染');
+  });
+
+  // 9. $$...$$ 展示公式
+  check('$$ 展示公式完整渲染', () => {
+    const text = String.raw`结论 $$\overrightarrow{OA} = \overrightarrow{CB}$$ 成立`;
+    assert.ok(renders(text), '$$ 应完整渲染');
+    assert.ok(renderText(text).includes('成立'), '正文应保留');
+  });
+
+  // 10. 多行 aligned（换行不切段）
+  check('多行 aligned 完整渲染', () => {
+    const text = '\\begin{aligned}\n\\overrightarrow{OA} &= (r, 0) \\\\\n\\overrightarrow{CB} &= (r, 0)\n\\end{aligned}';
+    assert.ok(renders(text), '多行 aligned 应完整渲染');
+  });
+
+  console.log(`\n数学扫描器回归：${n}/10 通过`);
 } finally {
   rmSync(outDir, { recursive: true, force: true });
 }

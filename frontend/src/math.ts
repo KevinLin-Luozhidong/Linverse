@@ -14,12 +14,12 @@ import 'katex/contrib/mhchem'
 // \vect{...} → \vec{...}（矢量统一画箭头，高中约定）。
 // 只是统一写法的宏，不等于加载 siunitx / physics 宏包（KaTeX 装了也扩展不了）。
 // 数值与单位之间留细空格 \,，变量斜体、单位正体，AI 输出约定见后端提示词。
-export function renderMathHtml(latex: string): string | null {
+export function renderMathHtml(latex: string, displayMode = false): string | null {
   try {
     return katex.renderToString(latex, {
       throwOnError: true,
       trust: false,
-      displayMode: false,
+      displayMode,
       macros: {
         '\\unit': '\\mathrm{#1}',
         '\\vect': '\\vec{#1}',

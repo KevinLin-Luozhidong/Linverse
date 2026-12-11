@@ -31,11 +31,21 @@ export function splitMathSegments(text: string): MathSegment[] {
     let end = pos
     let depth = 0
     let paren = 0
+    let envDepth = 0
     let has = false
     for (; end < text.length; end++) {
       const ch = text[end]
-      if (/[\r\n]/.test(ch)) break
+      // 环境（\begin{aligned}…\end{aligned}）内换行不切段：多行环境须整段送 KaTeX，
+      // 逐行切开每行都缺 \begin/\end，必然变“公式暂无法渲染”（Q12 实测形态）。
+      if (/[\r\n]/.test(ch) && envDepth === 0) break
       if (ch === '$') {
+        // $$...$$ 展示公式整体识别（模型常用；旧扫描器不认，$$ 裸露或公式被切碎）。
+        const display = matchDisplayDollarMath(text, end)
+        if (display) {
+          has = true
+          end += display.length - 1
+          continue
+        }
         // $...$ 行内公式（第九轮小修，2026-12-11）：模型有时用美元定界符写公式
         // （如 $a_n=v^2/r$），旧扫描器只认反斜杠命令，$ 号就原样裸露在正文里。
         // 只认“像公式”的 $...$：内容含 \ ^ _ = 等数学符号、不含中文、首尾无空格、
@@ -57,6 +67,13 @@ export function splitMathSegments(text: string): MathSegment[] {
           continue
         }
         has = true
+        const env = /^\\(begin|end)\{[A-Za-z*]+\}/.exec(text.slice(end))
+        if (env) {
+          if (env[1] === 'begin') envDepth++
+          else if (envDepth > 0) envDepth--
+          end += env[0].length - 1
+          continue
+        }
         const cmd = /^\\(?:[A-Za-z]+|.)/.exec(text.slice(end))
         if (!cmd) { depth = -1; end++; break }
         // \{ \} 是字面花括号（集合 {a, b} 就靠它）：同样按分组计深度
@@ -74,6 +91,8 @@ export function splitMathSegments(text: string): MathSegment[] {
         // 组内 ,;: 是公式的一部分（坐标里的逗号），不切段；其他字符
         // （中文、正文标点）照常切段，避免正文被吞进数学段。
         if (paren > 0 && (ch === ',' || ch === ';' || ch === ':')) continue
+        // 环境内 &（对齐符）、,;: 与中文不切段，整段环境一起送 KaTeX。
+        if (envDepth > 0) continue
         break
       }
     }
@@ -82,6 +101,16 @@ export function splitMathSegments(text: string): MathSegment[] {
     pos = end
   }
   return out
+}
+
+// 从 pos 处取一段完整的 $$...$$（含定界符，允许跨行）；无闭合返回 null。
+function matchDisplayDollarMath(text: string, pos: number): string | null {
+  if (!text.startsWith('$$', pos)) return null
+  const idx = text.indexOf('$$', pos + 2)
+  if (idx < 0) return null
+  const inner = text.slice(pos + 2, idx)
+  if (!inner.trim() || inner.length > 2000) return null
+  return text.slice(pos, idx + 2)
 }
 
 // 从 pos 处取一段完整的 $...$（含定界符）；不符合公式形态返回 null。
@@ -122,7 +151,25 @@ function matchDelimitedMath(text: string, pos: number): string | null {
 // 空白一并去掉——分段器会把公式前后的空格并进同一段，只剥行首行尾的 $ 会漏剥）。
 // 剥完为空（如只有定界符）返回空串，调用方回退纯文本。
 export function stripMathDelimiters(src: string): string {
-  return src.replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/^\s*\$/, '').replace(/\$\s*$/, '')
+  return src.replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/^\s*\$\$/, '').replace(/\$\$\s*$/, '').replace(/^\s*\$/, '').replace(/\$\s*$/, '')
+}
+
+// KaTeX 渲染回退链（Q12 公式占位修复）：先行内模式；align/equation/gather
+// 等环境 KaTeX 只许 display 模式，行内必抛错——再试 display；仍失败把
+// display-only 环境名归一成行内等价环境（align→aligned、gather→gathered、
+// equation 去壳）再试。全失败返回 null 走降级提示，不删片段、不改公式内容。
+export function renderMathWithFallbacks(latex: string): string | null {
+  const direct = renderMathHtml(latex) || renderMathHtml(latex, true)
+  if (direct) return direct
+  const normalized = latex
+    .replace(/\\begin\{(align|alignat|split)\*?\}/g, '\\begin{aligned}')
+    .replace(/\\end\{(align|alignat|split)\*?\}/g, '\\end{aligned}')
+    .replace(/\\begin\{(gather|multline)\*?\}/g, '\\begin{gathered}')
+    .replace(/\\end\{(gather|multline)\*?\}/g, '\\end{gathered}')
+    .replace(/\\begin\{equation\*?\}/g, '')
+    .replace(/\\end\{equation\*?\}/g, '')
+  if (normalized === latex) return null
+  return renderMathHtml(normalized) || renderMathHtml(normalized, true)
 }
 
 // 行内数学渲染：含反斜杠且括号配对的片段送 KaTeX；其余走 plain 回调
@@ -149,7 +196,7 @@ export function mathInline(
       try {
         // 先剥定界符再渲染：\(...\)、\[...\] 是模型包公式用的，KaTeX 不认。
         const stripped = stripMathDelimiters(seg.src)
-        html = stripped.trim() ? renderMathHtml(stripped) : null
+        html = stripped.trim() ? renderMathWithFallbacks(stripped) : null
       } catch {
         html = null
       }
