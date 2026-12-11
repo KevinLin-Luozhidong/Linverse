@@ -938,17 +938,25 @@ body {
 .brief-nav-title { flex: 1; text-align: center; font-size: calc(16px * var(--fss)); font-weight: 700; }
 .brief-nav-sp { width: 40px; flex: none; }
 .brief-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
-/* 原书 PDF 浮层：应用内全屏，顶部有关闭 × 回聊天；pdf.js 把指定页渲染成
-   贴合手机屏宽的图片，带上一页/下一页。PDF 文件 19–28MB，首开要加载一会儿，
-   属正常（整本都在这一个文件里）；浮层本身不卸载聊天，关掉就回原地。 */
+/* 原书 PDF 浮层：应用内全屏，顶部有关闭 × 回聊天；pdf.js 连续滚动渲染
+   （上下滑连着看多页，只渲染可见区附近页），底部页码可点输入跳转。
+   浮层本身不卸载聊天，关掉就回原地。 */
 .pdf-overlay { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg); }
 .pdf-nav { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .pdf-title { flex: 1; min-width: 0; text-align: center; font-size: calc(15px * var(--fss)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pdf-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: #fff; }
+.pdf-body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .pdf-status { padding: 32px 16px; text-align: center; color: var(--muted); font-size: calc(14px * var(--fss)); display: flex; flex-direction: column; gap: 12px; align-items: center; }
-.pdf-canvas { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-.pdf-pager { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; background: var(--bg); border-top: 1px solid var(--line); }
-.pdf-pageno { font-size: calc(14px * var(--fss)); color: var(--muted); }
+.pdf-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: rgba(127, 127, 127, 0.28); -webkit-overflow-scrolling: touch; }
+.pdf-pages { position: relative; width: 100%; }
+.pdf-page-slot { position: absolute; left: 50%; transform: translateX(-50%); background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25); overflow: hidden; }
+.pdf-page-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #999; font-size: calc(14px * var(--fss)); }
+.pdf-canvas { position: relative; display: block; width: 100%; height: 100%; transition: opacity 0.15s; }
+.pdf-pager { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; background: var(--bg); border-top: 1px solid var(--line); }
+.pdf-pageno { font-size: calc(14px * var(--fss)); color: var(--muted); white-space: nowrap; }
+.pdf-pageno-btn { background: none; border: none; padding: 6px 4px; cursor: pointer; font-family: inherit; }
+.pdf-jump { display: flex; align-items: center; gap: 8px; }
+/* 输入框字号 16px 起步，免得 iOS 聚焦时自动放大页面 */
+.pdf-jump-input { width: 72px; padding: 6px 8px; font-size: 16px; text-align: center; color: var(--ink); background: var(--card, transparent); border: 1px solid var(--line); border-radius: 8px; }
 
 /* ============ 错题本 ============ */
 .mistake-sec { padding: 6px 14px 90px; }
