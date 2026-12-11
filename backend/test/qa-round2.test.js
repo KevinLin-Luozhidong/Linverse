@@ -148,6 +148,7 @@ stubModule(require.resolve('../src/ai/providers.js'), {
   stripTrailingSeparators: realProviders.stripTrailingSeparators,
   classifyRelevance: async () => '是',
   answerHasProse: realProviders.answerHasProse,
+  MAINLINE_RETRY_CONFIG: realProviders.MAINLINE_RETRY_CONFIG,
   REFUSAL_ANSWER: realProviders.REFUSAL_ANSWER,
 });
 stubModule(require.resolve('../src/routes/kb.js'), {

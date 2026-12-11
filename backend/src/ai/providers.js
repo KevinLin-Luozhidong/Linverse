@@ -80,18 +80,24 @@ const BUILTIN_QUOTA_MESSAGE = '内置额度已用完，在设置里填自己的 
 const USER_QUOTA_MESSAGE = '你的 Key 额度已用完，请检查 Key 的余额或换一个 Key';
 // 额度类错误判定（纯函数，可单测）：只认上游回包里的额度信号——402、或正文含
 // 余额/额度/quota/insufficient 字样。401 不算（多半是 Key 错，不是额度用完）。
-// 429 要分两类：正文讲速率（每分钟请求数、RPM/TPM、rate limit）是限流，不算
-// 额度用完——哪怕写了 "Quota exceeded: requests per minute"；反过来 429 配
-// 计费额度信号（insufficient_quota、You exceeded your current quota）就是
-// 额度用完（OpenAI 的额度错就是 429）。词序两种都认："quota exceeded" 与
-// "exceeded … quota"（后者是 OpenAI 原文 "You exceeded your current quota"）。
-// providerErrorText 会把结构化 error.code 也拼进 message（code=…），
-// 只看 message 就够了。
+// 判定顺序（2026-12-11 GPT 审稿第 1 项）：明确计费码最先判——429 正文是泛化的
+// "Too Many Requests"、code=insufficient_quota 时也是额度耗尽，不能被限流词
+// 先排除掉；Gemini 每分钟配额（error.details 的 quotaId 含 PerMinute）是速率
+// 限制不是额度耗尽，正文同样是泛化的 "You exceeded your current quota…"，
+// 靠 details 区分。429 正文讲速率（每分钟请求数、RPM/TPM、rate limit）是
+// 限流，不算额度用完——哪怕写了 "Quota exceeded: requests per minute"。
+// 词序两种都认："quota exceeded" 与 "exceeded … quota"。
+// providerError 把 status/providerCode/quotaIds 挂在错误对象上；没有字段时
+// （旧调用方、测试桩）回落到 message 解析。
 function isQuotaExhaustedError(err) {
-  const m = String((err && err.message) || '');
-  if (!m) return false;
-  if (/请求失败：429/.test(m) && /per minute|per-minute|\brpm\b|\btpm\b|rate limit|too many requests|请求过于频繁|请求次数过多/i.test(m)) return false;
-  if (/请求失败：402/.test(m)) return true;
+  if (!err) return false;
+  const m = String(err.message || '');
+  const code = String(err.providerCode || '');
+  if (/insufficient[_ ]quota|insufficient[_ ]balance/i.test(code) || /code=insufficient[_ ](quota|balance)/i.test(m)) return true;
+  if (Array.isArray(err.quotaIds) && err.quotaIds.some((id) => /perminute/i.test(id))) return false;
+  const status = err.status ?? Number((m.match(/请求失败：(\d{3})/) || [])[1]);
+  if (status === 402) return true;
+  if (status === 429 && /per minute|per-minute|\brpm\b|\btpm\b|rate limit|too many requests|请求过于频繁|请求次数过多/i.test(m)) return false;
   return /余额不足|余额耗尽|额度不足|额度已用完|insufficient[_ ]balance|insufficient[_ ]quota|quota[_ ]exceeded|exceeded.{0,24}quota|out of quota/i.test(m);
 }
 function abnormalAnswerError(reason) {
@@ -104,36 +110,58 @@ function abnormalAnswerError(reason) {
 // 等一会再试一次，不要切备用模型。只重试一时性失败；额度、截断不重试。
 // 总共最多试 2 次（初次＋重试 1 次，同错最多试两次的老规矩）；两次都不行再
 // 按拆除分支现有设计报异常／额度文案。Workers 保持断开，一次也不请求。
-// 退避固定 2 秒（providerErrorText 不保留 Retry-After 头，解析不到供应商
-// 建议的等待时间；2 秒是短退避，够躲开一次限流/抖动，不拖垮首字延迟）。
-const MAINLINE_RETRY_CONFIG = { maxAttempts: 2, delayMs: 2000 };
+// 退避：供应商给了 Retry-After 就按提示等，没给就固定 2 秒。
+// 总预算（2026-12-11 GPT 审稿第 3 项）：两次尝试＋退避共享一个共同 deadline
+// （默认从路由开始计时 115 秒，早于前端 120 秒总超时；每次尝试的超时取
+// min(单次上限, 剩余预算)）。不共享的话流式两次各 120 秒会拖到 242 秒，
+// 前端先超时还会回落整段 ask() 再发一次，绕过“一次提问最多试两次”。
+// 预算耗尽直接按生成异常返回；等待超过剩余预算也结束，不再重试。
+const MAINLINE_RETRY_CONFIG = { maxAttempts: 2, delayMs: 2000, totalBudgetMs: 115000 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// 一时性失败判定（纯函数，可单测）：429 限流、5xx、网络抖动才算。
-// 额度错（isQuotaExhaustedError 已认）不算——额度没了等几秒也没用；
-// 生成异常／契约错是校验结论不是上游失败，也不算。
+// 一时性失败判定（纯函数，可单测）。顺序（2026-12-11 GPT 审稿第 1 项）：
+// 校验错／主动取消／额度 → 已知 HTTP 状态 → 错误码链 → 有限文本兜底。
+// 额度没了等几秒也没用，不重试；生成异常／契约错是校验结论不是上游失败。
+const NETWORK_ERROR_CODES = new Set(['EAI_AGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+const CERT_ERROR_CODES = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'ERR_TLS_CERT_ALTNAME_INVALID']);
 function isTransientProviderError(err) {
   if (!err) return false;
   if (err.code === 'abnormal_answer' || err.code === 'validate_contract') return false;
+  if (err.name === 'AbortError') return false; // 主动取消不再重试（超时是 TimeoutError，见下）
   if (isQuotaExhaustedError(err)) return false;
   const m = String(err.message || '');
-  if (/请求失败：429/.test(m)) return true;
-  if (/请求失败：5\d\d/.test(m)) return true;
-  if (/fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|TimeoutError|The operation was aborted/i.test(m)) return true;
-  return false;
+  const status = err.status ?? Number((m.match(/请求失败：(\d{3})/) || [])[1]);
+  if (Number.isFinite(status) && status > 0) {
+    // 已知 HTTP 状态先判：408/429/5xx 可重试；其余（401/403/400…）是永久错，
+    // 不再落到网络词兜底（401 正文含 "network error" 不是网络抖动）。
+    return status === 408 || status === 429 || status >= 500;
+  }
+  const codes = [err.code, err.cause && err.cause.code].filter((c) => typeof c === 'string');
+  if (codes.some((c) => CERT_ERROR_CODES.has(c))) return false; // 证书过期等永久配置错
+  if (codes.some((c) => NETWORK_ERROR_CODES.has(c))) return true;
+  if (err.name === 'TimeoutError') return true;
+  // 文本兜底只认明确的网络形态；ENOTFOUND 不在内——错误域名也会报它，
+  // 单独出现证明不了是抖动（DNS 临时失败是 EAI_AGAIN，上面已认）。
+  return /fetch failed|socket hang up|network error|The operation was aborted/i.test(m);
 }
-async function callMainLineWithRetry(attemptFn) {
-  let lastErr;
+// attemptFn(timeoutMs)：单次尝试，超时由调用方按剩余预算算好传进来。
+async function callMainLineWithRetry(attemptFn, { deadlineAt, attemptCapMs } = {}) {
+  const budgetEnd = deadlineAt ?? (Date.now() + MAINLINE_RETRY_CONFIG.totalBudgetMs);
+  const cap = attemptCapMs ?? FETCH_TIMEOUT_MS;
   for (let attempt = 1; attempt <= MAINLINE_RETRY_CONFIG.maxAttempts; attempt++) {
+    const remaining = budgetEnd - Date.now();
+    if (remaining <= 0) throw abnormalAnswerError(); // 总预算耗尽：按生成异常返回
+    const budgetCapped = remaining < cap; // 这次尝试的超时被总预算封顶
     try {
-      return await attemptFn();
+      return await attemptFn(Math.min(cap, remaining));
     } catch (err) {
-      lastErr = err;
+      if (budgetCapped && err && err.name === 'TimeoutError') throw abnormalAnswerError();
       if (attempt >= MAINLINE_RETRY_CONFIG.maxAttempts || !isTransientProviderError(err)) throw err;
-      console.error(`[mainline-retry] 主线路一时性失败（第 ${attempt} 次），${MAINLINE_RETRY_CONFIG.delayMs}ms 后重试：`, err && err.message ? err.message : err);
-      await sleep(MAINLINE_RETRY_CONFIG.delayMs);
+      const waitMs = err.retryAfterMs ?? MAINLINE_RETRY_CONFIG.delayMs;
+      if (Date.now() + waitMs >= budgetEnd) throw abnormalAnswerError(); // 等待超过剩余预算就结束
+      console.error(`[mainline-retry] 主线路一时性失败（第 ${attempt} 次），${waitMs}ms 后重试：`, err && err.message ? err.message : err);
+      await sleep(waitMs);
     }
   }
-  throw lastErr;
 }
 // 输出端复写判定（纯函数，可单测）：finish_reason=length，或答案逐字复写了
 // 本次注入的指令长句，判本次生成异常。空白去重后比对，模型中途换行不断句。
@@ -283,7 +311,7 @@ function parseWorkersAIResponse(data) {
   return '';
 }
 
-async function askWorkersAI({ question, imageUrl, historyMsgs, diagrams = true }) {
+async function askWorkersAI({ question, imageUrl, historyMsgs, diagrams = true, timeoutMs = FETCH_TIMEOUT_MS }) {
   // 系统提示与智谱/DeepSeek 线路同款（分步骤、中文、LaTeX 公式），直接复用
   // openAICompatibleBody 的 messages[0]（system 消息），不另写一份。
   const systemMsg = openAICompatibleBody({ question: '', modelName: '', diagrams }).messages[0];
@@ -293,9 +321,9 @@ async function askWorkersAI({ question, imageUrl, historyMsgs, diagrams = true }
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages: [systemMsg, ...sanitizeHistory(historyMsgs), { role: 'user', content: q }] }),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(await providerErrorText(res, 'Workers AI'));
+  if (!res.ok) throw await providerError(res, 'Workers AI');
   const data = await res.json();
   const fr = data && data.response && typeof data.response === 'object'
     ? data.response.choices?.[0]?.finish_reason || null
@@ -305,25 +333,57 @@ async function askWorkersAI({ question, imageUrl, historyMsgs, diagrams = true }
 
 // DeepSeek：OpenAI 兼容接口
 // 中文注释：DeepSeek 的 API 完全兼容 OpenAI 格式，直接调 /chat/completions
-// 把供应商返回的错误体解析成一句人话：优先取后端 error.message，没有就只报状态码
-async function providerErrorText(res, name) {
-  let detail = ''
-  let code = ''
+// 把供应商错误回包解析成一个带结构化字段的 Error（2026-12-11 GPT 审稿第 1、4 项）：
+// message 格式不变（人话＋状态码＋code=…，旧判定与日志都靠它）；另保留 status、
+// providerCode、quotaIds（Gemini error.details 的配额 ID，分每分钟/每日）、
+// retryAfterMs（Retry-After 头的秒数/HTTP 日期，或 Gemini RetryInfo 的 retryDelay），
+// 分类与退避直接读字段，不再只靠 message 猜。Key 只在请求头里，报错里不带。
+async function providerError(res, name) {
+  let detail = '';
+  let code = '';
+  const quotaIds = [];
+  let retryAfterMs = null;
   try {
-    const body = await res.json()
-    detail = body?.error?.message || body?.message || body?.error || ''
-    if (typeof detail !== 'string') detail = ''
+    const body = await res.json();
+    detail = body?.error?.message || body?.message || body?.error || '';
+    if (typeof detail !== 'string') detail = '';
     // 结构化错误码也保留（比如 OpenAI 把 insufficient_quota 只放 error.code，
     // 正文却是 "You exceeded your current quota"）：isQuotaExhaustedError 靠它认额度错。
     // code 不是字符串时丢弃（Gemini 的 code 是数字 429，状态码里已有）。
-    code = body?.error?.code || ''
-    if (typeof code !== 'string') code = ''
+    code = body?.error?.code || '';
+    if (typeof code !== 'string') code = '';
+    const details = Array.isArray(body?.error?.details) ? body.error.details : [];
+    for (const d of details) {
+      for (const v of (Array.isArray(d?.violations) ? d.violations : [])) {
+        if (typeof v?.quotaId === 'string') quotaIds.push(v.quotaId);
+      }
+      if (typeof d?.retryDelay === 'string') {
+        const m = d.retryDelay.match(/^([\d.]+)s$/);
+        if (m) retryAfterMs = Math.round(Number(m[1]) * 1000);
+      }
+    }
   } catch {}
-  const parts = [detail, code ? `code=${code}` : ''].filter(Boolean)
-  return parts.length ? `${name}请求失败：${res.status}（${parts.join('；')}）` : `${name}请求失败：${res.status}`
+  if (retryAfterMs == null && res.headers && typeof res.headers.get === 'function') {
+    const ra = res.headers.get('retry-after');
+    if (ra != null) {
+      const secs = Number(ra);
+      if (Number.isFinite(secs) && secs >= 0) retryAfterMs = Math.round(secs * 1000);
+      else {
+        const when = Date.parse(ra);
+        if (Number.isFinite(when)) retryAfterMs = Math.max(0, when - Date.now());
+      }
+    }
+  }
+  const parts = [detail, code ? `code=${code}` : ''].filter(Boolean);
+  const err = new Error(parts.length ? `${name}请求失败：${res.status}（${parts.join('；')}）` : `${name}请求失败：${res.status}`);
+  err.status = res.status;
+  err.providerCode = code;
+  err.quotaIds = quotaIds;
+  err.retryAfterMs = retryAfterMs;
+  return err;
 }
 
-async function askDeepSeek({ question, imageUrl, aiKey, modelName, deepThink, historyMsgs, diagrams = true }) {
+async function askDeepSeek({ question, imageUrl, aiKey, modelName, deepThink, historyMsgs, diagrams = true, timeoutMs = FETCH_TIMEOUT_MS }) {
 // DeepSeek 现在只有 deepseek-flash / deepseek-v4-pro 两个模型（deepseek-chat 已退役）；
 // flash 能看图，是默认选择。深度思考是请求参数：开就 enabled，关就 disabled
 //（不填时服务端默认开着，开关关了就必须显式关掉，否则开关等于没用）。
@@ -333,9 +393,9 @@ headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}`}
 body: JSON.stringify(
 openAICompatibleBody({ modelName: modelName || 'deepseek-flash', question, imageUrl, thinking: deepThink ? 'enabled' : 'disabled', history: historyMsgs, diagrams })
 ),
-signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+signal: AbortSignal.timeout(timeoutMs),
 });
-if (!res.ok) throw new Error(await providerErrorText(res, 'DeepSeek'));
+if (!res.ok) throw await providerError(res, 'DeepSeek');
 const data = await res.json();
 const choice = data.choices?.[0] || {};
 return { text: choice.message?.content || '', finishReason: choice.finish_reason || null };
@@ -343,16 +403,16 @@ return { text: choice.message?.content || '', finishReason: choice.finish_reason
 
 // OpenAI：官方接口
 // 中文注释：和 DeepSeek 一样走 OpenAI 兼容的 /chat/completions，只是地址和模型名不同
-async function askOpenAI({ question, imageUrl, aiKey, modelName, historyMsgs, diagrams = true }) {
+async function askOpenAI({ question, imageUrl, aiKey, modelName, historyMsgs, diagrams = true, timeoutMs = FETCH_TIMEOUT_MS }) {
 const res = await fetchWithSafeRedirects('https://api.openai.com/v1/chat/completions', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}`},
 body: JSON.stringify(
 openAICompatibleBody({ modelName: modelName || 'gpt-4o-mini', question, imageUrl, history: historyMsgs, diagrams })
 ),
-signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+signal: AbortSignal.timeout(timeoutMs),
 });
-if (!res.ok) throw new Error(await providerErrorText(res, 'OpenAI'));
+if (!res.ok) throw await providerError(res, 'OpenAI');
 const data = await res.json();
 const choice = data.choices?.[0] || {};
 return { text: choice.message?.content || '', finishReason: choice.finish_reason || null };
@@ -382,7 +442,7 @@ function geminiContents(history, currentParts) {
   return items;
 }
 
-async function askGemini({ question, imageUrl, aiKey, modelName, historyMsgs, diagrams = true }) {
+async function askGemini({ question, imageUrl, aiKey, modelName, historyMsgs, diagrams = true, timeoutMs = FETCH_TIMEOUT_MS }) {
 const model = modelName || 'gemini-2.0-flash';
 const parts = [{ text: question}];
 if (imageUrl) {
@@ -405,10 +465,10 @@ body: JSON.stringify(withPhysicsDiagrams({
 systemInstruction: { parts: [{ text: GEMINI_SYSTEM_PROMPT }] },
 contents: geminiContents(historyMsgs, parts),
 }, diagrams)),
-signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+signal: AbortSignal.timeout(timeoutMs),
 }
 );
-if (!res.ok) throw new Error(await providerErrorText(res, 'Gemini'));
+if (!res.ok) throw await providerError(res, 'Gemini');
 const data = await res.json();
 const cand = data.candidates?.[0] || {};
 const text = (cand.content?.parts || []).map((p) => p.text || '').join('');
@@ -468,8 +528,10 @@ async function assertSafeEndpoint(endpoint) {
   let addrs;
   try {
     addrs = await dns.promises.lookup(host, { all: true });
-  } catch {
-    throw new Error('自定义接口地址解析失败，检查一下地址');
+  } catch (lookupErr) {
+    const e = new Error('自定义接口地址解析失败，检查一下地址');
+    e.cause = lookupErr; // 保留原始 DNS 错：EAI_AGAIN 是抖动可重试，ENOTFOUND 多半是地址写错
+    throw e;
   }
   if (addrs.some((a) => isBlockedIp(a.address))) {
     throw new Error('自定义接口地址不合法');
@@ -570,7 +632,7 @@ async function ollamaMessages({ question, imageUrl, historyMsgs, diagrams = true
 
 // Custom：用户自己填的接口（兼容 Ollama 本地模型）
 // 中文注释：Ollama 的 /api/chat 和 OpenAI 的 /chat/completions 请求/响应格式不同，这里分别处理
-async function askCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs, diagrams = true, maxTokens }) {
+async function askCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs, diagrams = true, maxTokens, timeoutMs = FETCH_TIMEOUT_MS }) {
 const { url, format} = await resolveCustomEndpoint(endpoint);
 const headers = { 'Content-Type': 'application/json'};
 if (aiKey) headers.Authorization = `Bearer ${aiKey}`; // Ollama 本地一般不需要 Key，有就带上
@@ -579,8 +641,8 @@ let res;
 if (format === 'ollama') {
 // Ollama 格式：{ model, messages, stream:false}，返回 message.content
 body = { model: modelName || 'llama3', messages: await ollamaMessages({ question, imageUrl, historyMsgs, diagrams }), stream: false};
-res = await fetchWithSafeRedirects(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
-if (!res.ok) throw new Error(await providerErrorText(res, '自定义接口'));
+res = await fetchWithSafeRedirects(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)});
+if (!res.ok) throw await providerError(res, '自定义接口');
 const data = await res.json();
 return { text: data.message?.content || '', finishReason: data.done_reason || null };
 }
@@ -597,9 +659,9 @@ res = await fetchWithSafeRedirects(url, {
 method: 'POST',
 headers,
 body: JSON.stringify(openAiBody),
-signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+signal: AbortSignal.timeout(timeoutMs),
 });
-if (!res.ok) throw new Error(await providerErrorText(res, '自定义接口'));
+if (!res.ok) throw await providerError(res, '自定义接口');
 const data = await res.json();
 const choice = data.choices?.[0] || {};
 return { text: choice.message?.content || '', finishReason: choice.finish_reason || null };
@@ -644,7 +706,7 @@ publish_date: normalizePublishDate(it.publish_date),
 
 // 搜索失败分类：401/403 = Key 无效，其他 4xx/5xx/超时一律算失败，不猜原因。
 async function searchProviderError(res, name) {
-  const err = new Error(await providerErrorText(res, name));
+  const err = await providerError(res, name);
   if (res.status === 401 || res.status === 403) err.code = 'invalid_key';
   else err.code = 'failed';
   return err;
@@ -1109,7 +1171,7 @@ async function listModels({ model, aiKey, endpoint }) {
     if (e && e.name === 'AbortError') throw new Error('拉取模型列表超时，供应商 15 秒没回应，重试一次试试');
     throw e;
   }
-  if (!res.ok) throw new Error(await providerErrorText(res, '模型列表'));
+  if (!res.ok) throw await providerError(res, '模型列表');
   const data = await res.json();
   return normalizeModelIds(kind, data);
 }
@@ -1901,7 +1963,7 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   return a;
 }
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance, deadlineAt }) {
 // Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
 // 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
 // 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
@@ -1912,6 +1974,9 @@ async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, e
 // WORKERS_AI_URL 上方的再接说明。
 const key = aiKey || '';
 const started = Date.now();
+// 共同 deadline（2026-12-11 GPT 审稿第 3 项）：路由从请求开始计时传进来，
+// 覆盖检索/搜索等前置处理；没传就从这里起算。两次尝试＋退避共享这个预算。
+const budgetEnd = deadlineAt ?? (started + MAINLINE_RETRY_CONFIG.totalBudgetMs);
 
 // 没 Key 就直说：演示的假答案已删，没 Key 问不了，别给假回答糊弄人
 // （workers 模型不用 Key，不走这条）
@@ -1978,25 +2043,26 @@ let answer;
 let finishReason = null;
 let fallback = false; // 备用链路已断开：恒为 false，字段保留供再接时恢复
 try {
-  // 主线路一时性失败（429/5xx/网络抖动）等 2 秒重试 1 次（callMainLineWithRetry）；
-  // 最终校验（length 截断／指令复写）不在重试里——截断重试只会再截断。
-  const runProvider = async () => {
+  // 主线路一时性失败（429/5xx/网络抖动）等一会重试 1 次（callMainLineWithRetry，
+  // 与退避共享 budgetEnd 总预算）；最终校验（length 截断／指令复写）不在重试里——
+  // 截断重试只会再截断。
+  const runProvider = async (timeoutMs) => {
     switch (model) {
       case 'deepseek':
-        return askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, diagrams });
+        return askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, diagrams, timeoutMs });
       case 'gemini':
-        return askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams });
+        return askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams, timeoutMs });
       case 'openai':
-        return askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams });
+        return askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams, timeoutMs });
       case 'custom':
-        return askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, diagrams, maxTokens });
+        return askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, diagrams, maxTokens, timeoutMs });
       case 'workers':
-        return askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
+        return askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams, timeoutMs });
       default:
         throw new Error(`不支持的模型类型：${model}`);
     }
   };
-  ({ text: answer, finishReason } = await callMainLineWithRetry(runProvider));
+  ({ text: answer, finishReason } = await callMainLineWithRetry(runProvider, { deadlineAt: budgetEnd, attemptCapMs: FETCH_TIMEOUT_MS }));
   // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判，
   // 抛错后由下面的 catch 直接抛出，不再走 Workers 备用。
   answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
@@ -2098,39 +2164,42 @@ async function pumpSseStream(res, extract, onToken) {
 }
 
 // OpenAI 兼容接口的流式调用：body 里加 stream:true，上游就按行推词
-async function streamOpenAICompatible({ url, body, headers, name, onToken }) {
+async function streamOpenAICompatible({ url, body, headers, name, onToken, timeoutMs = 120000 }) {
   const res = await fetchWithSafeRedirects(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({ ...body, stream: true }),
-    // 流式回答整体可能超过 60 秒（长回答边写边推），按前端同款 120 秒兜底
-    signal: AbortSignal.timeout(120000),
+    // 流式回答整体可能超过 60 秒（长回答边写边推），单次上限 120 秒；
+    // 重试时由总预算再收紧（见 callMainLineWithRetry 的 deadline）。
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(await providerErrorText(res, name));
+  if (!res.ok) throw await providerError(res, name);
   return pumpSseStream(res, extractOpenAIDelta, onToken);
 }
 
-async function streamDeepSeek({ question, imageUrl, aiKey, modelName, deepThink, historyMsgs, onToken, diagrams = true }) {
+async function streamDeepSeek({ question, imageUrl, aiKey, modelName, deepThink, historyMsgs, onToken, diagrams = true, timeoutMs = 120000 }) {
   return streamOpenAICompatible({
     url: 'https://api.deepseek.com/chat/completions',
     body: openAICompatibleBody({ modelName: modelName || 'deepseek-flash', question, imageUrl, thinking: deepThink ? 'enabled' : 'disabled', history: historyMsgs, diagrams }),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
     name: 'DeepSeek',
     onToken,
+    timeoutMs,
   });
 }
 
-async function streamOpenAI({ question, imageUrl, aiKey, modelName, historyMsgs, onToken, diagrams = true }) {
+async function streamOpenAI({ question, imageUrl, aiKey, modelName, historyMsgs, onToken, diagrams = true, timeoutMs = 120000 }) {
   return streamOpenAICompatible({
     url: 'https://api.openai.com/v1/chat/completions',
     body: openAICompatibleBody({ modelName: modelName || 'gpt-4o-mini', question, imageUrl, history: historyMsgs, diagrams }),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
     name: 'OpenAI',
     onToken,
+    timeoutMs,
   });
 }
 
-async function streamGemini({ question, imageUrl, aiKey, modelName, historyMsgs, onToken, diagrams = true }) {
+async function streamGemini({ question, imageUrl, aiKey, modelName, historyMsgs, onToken, diagrams = true, timeoutMs = 120000 }) {
   const model = modelName || 'gemini-2.0-flash';
   const parts = [{ text: question }];
   if (imageUrl) {
@@ -2152,14 +2221,14 @@ async function streamGemini({ question, imageUrl, aiKey, modelName, historyMsgs,
         systemInstruction: { parts: [{ text: GEMINI_SYSTEM_PROMPT }] },
         contents: geminiContents(historyMsgs, parts),
       }, diagrams)),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(timeoutMs),
     }
   );
-  if (!res.ok) throw new Error(await providerErrorText(res, 'Gemini'));
+  if (!res.ok) throw await providerError(res, 'Gemini');
   return pumpSseStream(res, extractGeminiText, onToken);
 }
 
-async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs, onToken, diagrams = true, maxTokens }) {
+async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, deepThink, historyMsgs, onToken, diagrams = true, maxTokens, timeoutMs = 120000 }) {
   const { url, format } = await resolveCustomEndpoint(endpoint);
   const headers = { 'Content-Type': 'application/json' };
   if (aiKey) headers.Authorization = `Bearer ${aiKey}`;
@@ -2169,9 +2238,9 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
       method: 'POST',
       headers,
       body: JSON.stringify({ model: modelName || 'llama3', messages: await ollamaMessages({ question, imageUrl, historyMsgs, diagrams }), stream: true }),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(await providerErrorText(res, '自定义接口'));
+    if (!res.ok) throw await providerError(res, '自定义接口');
     return pumpSseStream(res, extractOllamaText, onToken);
   }
   // 深度思考 + 智谱线路：加 thinking 开关（与 askCustom 同款）
@@ -2185,17 +2254,20 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
     headers,
     name: '自定义接口',
     onToken,
+    timeoutMs,
   });
 }
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance, deadlineAt }) {
   // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
   // 例外：model='workers'（Cloudflare Workers AI）不用 Key。
   // isBuiltinLine：只用来挑额度用完的文案（见 ask()）；备用链路已断开，不再请求 Workers AI。
   const key = aiKey || '';
   const started = Date.now();
+  // 共同 deadline（同 ask）：路由从请求开始计时传进来；没传就从这里起算。
+  const budgetEnd = deadlineAt ?? (started + MAINLINE_RETRY_CONFIG.totalBudgetMs);
   let answer = '';
   let fallback = false; // 备用链路已断开：恒为 false，字段保留供再接时恢复
   // 新闻结构化时逐条推：模型出 JSON，写完一条就校验渲染一条推给前端，
@@ -2283,22 +2355,26 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
     // 之前（典型如 429）才安全；已推半截内容再重试会造成前端重复，直接报异常。
     // word-find 缓冲模式下 answer 也会累积（未推前端），同样以 answer 为准。
     for (let attempt = 1; ; attempt++) {
+      const remaining = budgetEnd - Date.now();
+      if (remaining <= 0) throw abnormalAnswerError(); // 总预算耗尽：按生成异常返回
+      const timeoutMs = Math.min(120000, remaining);
+      const budgetCapped = remaining < 120000; // 这次尝试的超时被总预算封顶
       try {
         switch (model) {
           case 'deepseek':
-            streamFinishReason = await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams });
+            streamFinishReason = await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, timeoutMs });
             break;
           case 'gemini':
-            streamFinishReason = await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
+            streamFinishReason = await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams, timeoutMs });
             break;
           case 'openai':
-            streamFinishReason = await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
+            streamFinishReason = await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams, timeoutMs });
             break;
           case 'custom':
-            streamFinishReason = await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, maxTokens });
+            streamFinishReason = await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, maxTokens, timeoutMs });
             break;
           case 'workers': {
-            const w0 = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
+            const w0 = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams, timeoutMs });
             streamFinishReason = w0.finishReason;
             emit(w0.text);
             break;
@@ -2308,9 +2384,12 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
         }
         break;
       } catch (streamErr) {
+        if (budgetCapped && streamErr && streamErr.name === 'TimeoutError') throw abnormalAnswerError();
         if (attempt >= MAINLINE_RETRY_CONFIG.maxAttempts || !isTransientProviderError(streamErr) || answer !== '' || pushedTokens) throw streamErr;
-        console.error(`[mainline-retry] 流式主线路一时性失败（第 ${attempt} 次），${MAINLINE_RETRY_CONFIG.delayMs}ms 后重试：`, streamErr && streamErr.message ? streamErr.message : streamErr);
-        await sleep(MAINLINE_RETRY_CONFIG.delayMs);
+        const waitMs = streamErr.retryAfterMs ?? MAINLINE_RETRY_CONFIG.delayMs;
+        if (Date.now() + waitMs >= budgetEnd) throw abnormalAnswerError(); // 等待超过剩余预算就结束
+        console.error(`[mainline-retry] 流式主线路一时性失败（第 ${attempt} 次），${waitMs}ms 后重试：`, streamErr && streamErr.message ? streamErr.message : streamErr);
+        await sleep(waitMs);
       }
     }
     answer = await validateFinalAnswer(answer, streamFinishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
@@ -2395,6 +2474,6 @@ async function classifyRelevance(question, builtin) {
   }
 }
 
-module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE };
+module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, MAINLINE_RETRY_CONFIG };
 // 导出纯函数供自动化测试
-module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
+module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, providerError, abnormalAnswerError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };

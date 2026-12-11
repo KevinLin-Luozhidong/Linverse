@@ -56,6 +56,7 @@ isNewsQuestion: realProviders.isNewsQuestion,
 stripTrailingSeparators: realProviders.stripTrailingSeparators,
 classifyRelevance: async (...args) => routeClassify(...args),
 answerHasProse: realProviders.answerHasProse,
+MAINLINE_RETRY_CONFIG: realProviders.MAINLINE_RETRY_CONFIG,
 REFUSAL_ANSWER: realProviders.REFUSAL_ANSWER,
 });
 stubModule(require.resolve('../src/routes/kb.js'), {

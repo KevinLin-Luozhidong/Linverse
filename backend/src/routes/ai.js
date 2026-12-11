@@ -3,7 +3,7 @@
 const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
-const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse } = require('../ai/providers');
+const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, MAINLINE_RETRY_CONFIG } = require('../ai/providers');
 const { getBuiltinLine } = require('../builtin');
 const { ah, need } = require('./helpers');
 const { isSmallTalk, isAnaphoricQuestion, resolveFollowUp } = require('./kb');
@@ -2930,6 +2930,7 @@ router.post('/ask', ah(async (req, res) => {
   if (need(res, profileId, 'profileId 必填')) return;
   if (need(res, question && question.trim(), 'question 不能为空')) return;
   const started = Date.now();
+  const deadlineAt = started + MAINLINE_RETRY_CONFIG.totalBudgetMs;
 
   // 流式 SSE 通道抽成 openStream（2026-12-10 相关性关卡用）：关卡在检索/搜索
   // 之前就要能回拒答，流式请求也得先开 SSE 再发 done；正常路径仍在下面按
@@ -3277,6 +3278,7 @@ router.post('/ask', ah(async (req, res) => {
         sentSources: kbSentSources,
         maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
         proofGuidance,
+        deadlineAt,
         onToken: gateBuffer ? (t) => { gatedTokens += t; } : (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -3332,6 +3334,7 @@ router.post('/ask', ah(async (req, res) => {
     sentSources: kbSentSources,
     maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
     proofGuidance,
+    deadlineAt,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });

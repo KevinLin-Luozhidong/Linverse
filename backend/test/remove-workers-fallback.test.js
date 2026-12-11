@@ -167,7 +167,7 @@ describe('ask()：主模型失败直接报用户可见提示，不再切 Workers
       assert.ok(restore.calls[0].includes('api.deepseek.com/chat/completions'));
     } finally { restore(); }
   });
-  it('error.code 是 insufficient_quota、正文倒序 → 报额度文案（providerErrorText 保留 code）', async () => {
+  it('error.code 是 insufficient_quota、正文倒序 → 报额度文案（providerError 保留 code）', async () => {
     const origFetch = global.fetch;
     const calls = [];
     global.fetch = async (url) => {
