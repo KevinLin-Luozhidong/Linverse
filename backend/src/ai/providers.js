@@ -100,6 +100,41 @@ function abnormalAnswerError(reason) {
   if (reason) err.reason = reason;
   return err;
 }
+// 主线路重试（2026-12-11 用户令“等一会再让智谱答”）：主模型一时答不上来时
+// 等一会再试一次，不要切备用模型。只重试一时性失败；额度、截断不重试。
+// 总共最多试 2 次（初次＋重试 1 次，同错最多试两次的老规矩）；两次都不行再
+// 按拆除分支现有设计报异常／额度文案。Workers 保持断开，一次也不请求。
+// 退避固定 2 秒（providerErrorText 不保留 Retry-After 头，解析不到供应商
+// 建议的等待时间；2 秒是短退避，够躲开一次限流/抖动，不拖垮首字延迟）。
+const MAINLINE_RETRY_CONFIG = { maxAttempts: 2, delayMs: 2000 };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// 一时性失败判定（纯函数，可单测）：429 限流、5xx、网络抖动才算。
+// 额度错（isQuotaExhaustedError 已认）不算——额度没了等几秒也没用；
+// 生成异常／契约错是校验结论不是上游失败，也不算。
+function isTransientProviderError(err) {
+  if (!err) return false;
+  if (err.code === 'abnormal_answer' || err.code === 'validate_contract') return false;
+  if (isQuotaExhaustedError(err)) return false;
+  const m = String(err.message || '');
+  if (/请求失败：429/.test(m)) return true;
+  if (/请求失败：5\d\d/.test(m)) return true;
+  if (/fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network error|TimeoutError|The operation was aborted/i.test(m)) return true;
+  return false;
+}
+async function callMainLineWithRetry(attemptFn) {
+  let lastErr;
+  for (let attempt = 1; attempt <= MAINLINE_RETRY_CONFIG.maxAttempts; attempt++) {
+    try {
+      return await attemptFn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= MAINLINE_RETRY_CONFIG.maxAttempts || !isTransientProviderError(err)) throw err;
+      console.error(`[mainline-retry] 主线路一时性失败（第 ${attempt} 次），${MAINLINE_RETRY_CONFIG.delayMs}ms 后重试：`, err && err.message ? err.message : err);
+      await sleep(MAINLINE_RETRY_CONFIG.delayMs);
+    }
+  }
+  throw lastErr;
+}
 // 输出端复写判定（纯函数，可单测）：finish_reason=length，或答案逐字复写了
 // 本次注入的指令长句，判本次生成异常。空白去重后比对，模型中途换行不断句。
 function isAbnormalAnswer(answer, finishReason) {
@@ -1943,25 +1978,25 @@ let answer;
 let finishReason = null;
 let fallback = false; // 备用链路已断开：恒为 false，字段保留供再接时恢复
 try {
-  switch (model) {
-    case 'deepseek':
-      ({ text: answer, finishReason } = await askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, diagrams }));
-      break;
-    case 'gemini':
-      ({ text: answer, finishReason } = await askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams }));
-      break;
-    case 'openai':
-      ({ text: answer, finishReason } = await askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams }));
-      break;
-    case 'custom':
-      ({ text: answer, finishReason } = await askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, diagrams, maxTokens }));
-      break;
-    case 'workers':
-      ({ text: answer, finishReason } = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams }));
-      break;
-    default:
-      throw new Error(`不支持的模型类型：${model}`);
-  }
+  // 主线路一时性失败（429/5xx/网络抖动）等 2 秒重试 1 次（callMainLineWithRetry）；
+  // 最终校验（length 截断／指令复写）不在重试里——截断重试只会再截断。
+  const runProvider = async () => {
+    switch (model) {
+      case 'deepseek':
+        return askDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, diagrams });
+      case 'gemini':
+        return askGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams });
+      case 'openai':
+        return askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams });
+      case 'custom':
+        return askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, diagrams, maxTokens });
+      case 'workers':
+        return askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
+      default:
+        throw new Error(`不支持的模型类型：${model}`);
+    }
+  };
+  ({ text: answer, finishReason } = await callMainLineWithRetry(runProvider));
   // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判，
   // 抛错后由下面的 catch 直接抛出，不再走 Workers 备用。
   answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
@@ -2244,27 +2279,39 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   // validateFinalAnswer 里判，抛错后由 catch 直接抛出（不再走 Workers 备用）。
   let streamFinishReason = null;
   try {
-    switch (model) {
-      case 'deepseek':
-        streamFinishReason = await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams });
+    // 流式重试：只在一时性失败且本轮还没攒过任何词时重试——失败发生在首词
+    // 之前（典型如 429）才安全；已推半截内容再重试会造成前端重复，直接报异常。
+    // word-find 缓冲模式下 answer 也会累积（未推前端），同样以 answer 为准。
+    for (let attempt = 1; ; attempt++) {
+      try {
+        switch (model) {
+          case 'deepseek':
+            streamFinishReason = await streamDeepSeek({ question: finalQuestion, imageUrl, aiKey: key, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams });
+            break;
+          case 'gemini':
+            streamFinishReason = await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
+            break;
+          case 'openai':
+            streamFinishReason = await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
+            break;
+          case 'custom':
+            streamFinishReason = await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, maxTokens });
+            break;
+          case 'workers': {
+            const w0 = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
+            streamFinishReason = w0.finishReason;
+            emit(w0.text);
+            break;
+          }
+          default:
+            throw new Error(`不支持的模型类型：${model}`);
+        }
         break;
-      case 'gemini':
-        streamFinishReason = await streamGemini({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
-        break;
-      case 'openai':
-        streamFinishReason = await streamOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams });
-        break;
-      case 'custom':
-        streamFinishReason = await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, maxTokens });
-        break;
-      case 'workers': {
-        const w0 = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
-        streamFinishReason = w0.finishReason;
-        emit(w0.text);
-        break;
+      } catch (streamErr) {
+        if (attempt >= MAINLINE_RETRY_CONFIG.maxAttempts || !isTransientProviderError(streamErr) || answer !== '' || pushedTokens) throw streamErr;
+        console.error(`[mainline-retry] 流式主线路一时性失败（第 ${attempt} 次），${MAINLINE_RETRY_CONFIG.delayMs}ms 后重试：`, streamErr && streamErr.message ? streamErr.message : streamErr);
+        await sleep(MAINLINE_RETRY_CONFIG.delayMs);
       }
-      default:
-        throw new Error(`不支持的模型类型：${model}`);
     }
     answer = await validateFinalAnswer(answer, streamFinishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
   } catch (err) {
@@ -2350,4 +2397,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
+module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };

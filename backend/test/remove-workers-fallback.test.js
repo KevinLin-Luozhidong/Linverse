@@ -5,7 +5,12 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { ask, askStream, _test } = require('../src/ai/providers.js');
-const { ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, WORKERS_AI_URL, isQuotaExhaustedError, sanitizeHistory } = _test;
+const { ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, WORKERS_AI_URL, isQuotaExhaustedError, sanitizeHistory, MAINLINE_RETRY_CONFIG } = _test;
+
+// 主线路重试（2026-12-11 用户令“等一会再让智谱答”）：一时性失败重试 1 次。
+// 测试里退避归零（只验次数，不等 2 秒）；本文件与 mainline-retry.test.js 各跑
+// 在独立进程，改这里不影响其他文件。
+MAINLINE_RETRY_CONFIG.delayMs = 0;
 
 const WORKERS_HOST = 'ai.kevinlin.us.ci';
 const WORKERS_ORIGIN = new URL(WORKERS_AI_URL).origin;
@@ -157,7 +162,9 @@ describe('ask()：主模型失败直接报用户可见提示，不再切 Workers
         (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
       );
       assertNoWorkersCall(restore.calls);
-      assert.equal(restore.calls.length, 1, '失败不重试');
+      // 500 一时性失败：重试 1 次（共 2 次），再报生成异常。
+      assert.equal(restore.calls.length, 2);
+      assert.ok(restore.calls[0].includes('api.deepseek.com/chat/completions'));
     } finally { restore(); }
   });
   it('error.code 是 insufficient_quota、正文倒序 → 报额度文案（providerErrorText 保留 code）', async () => {
@@ -186,6 +193,8 @@ describe('ask()：主模型失败直接报用户可见提示，不再切 Workers
         (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
       );
       assertNoWorkersCall(restore.calls);
+      // 限流重试 1 次（共 2 次），两次都 429 才报生成异常。
+      assert.equal(restore.calls.length, 2);
     } finally { restore(); }
   });
   it('主模型 length 截断 → 报“本次回答生成异常，请重试”', async () => {
@@ -239,7 +248,8 @@ describe('askStream()：主模型失败直接报用户可见提示，不再切 W
       );
       assert.equal(resets, 0, '不再切备用，onReset 不得被调');
       assertNoWorkersCall(restore.calls);
-      assert.equal(restore.calls.length, 1, '失败不重试');
+      // 500 一时性失败：重试 1 次（共 2 次），再报生成异常。
+      assert.equal(restore.calls.length, 2);
     } finally { restore(); }
   });
 });
