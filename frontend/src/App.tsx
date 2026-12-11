@@ -6,7 +6,7 @@ import Settings from './pages/Settings'
 import Report from './pages/Report'
 import SiteGate from './SiteGate'
 import { I, Toast, Spin } from './components'
-import { listProfiles, createProfile, claimProfile, getSettings, siteStatus, getPid, setPid, getProfileToken, setProfileToken, accountLogin } from '@api'
+import { listProfiles, createProfile, claimProfile, getSettings, siteStatus, getPid, setPid, getProfileToken, setProfileToken, accountLogin, getStats, checkin, checkinDateKey, isCheckedInToday } from '@api'
 
 // App：底部三栏导航（AI助手 / 学习工具 / 个人中心）
 // 个人中心内嵌设置 / 学习报告 / 我的收藏三个二级页；负责账号初始化与外观偏好应用
@@ -126,6 +126,33 @@ export default function App() {
     })()
     return () => { alive = false }
   }, [gate])
+
+  // 桌面左边栏底部打卡入口：连续天数 + 今日状态，数据和个人中心同一份。
+  // 边栏只在 1024px 以上显示，但状态照常维护，手机上不渲染也不碍事。
+  const [streakDays, setStreakDays] = useState<number | null>(null)
+  const [checkedToday, setCheckedToday] = useState(false)
+  const [sidebarCheckinBusy, setSidebarCheckinBusy] = useState(false)
+  useEffect(() => {
+    if (!profileId) { setStreakDays(null); setCheckedToday(false); return }
+    setCheckedToday(isCheckedInToday(profileId))
+    getStats(profileId).then((s) => setStreakDays(s.streakDays)).catch(() => {})
+  }, [profileId, tab]) // 切 tab 时同步：在个人中心打完卡，切回来边栏立刻是新状态
+  const sidebarCheckin = async () => {
+    if (!profileId || sidebarCheckinBusy) return
+    if (checkedToday) { goTab('me'); return } // 已打卡：点一下去个人中心看详情
+    setSidebarCheckinBusy(true)
+    try {
+      const r = await checkin(profileId)
+      localStorage.setItem(checkinDateKey(profileId), new Date().toISOString().slice(0, 10))
+      setCheckedToday(true)
+      if (typeof r.streakDays === 'number') setStreakDays(r.streakDays)
+      setToast('打卡成功')
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : '打卡失败')
+    } finally {
+      setSidebarCheckinBusy(false)
+    }
+  }
 
   // 应用外观偏好：主题跟随系统时不写 data-theme，交给 CSS 媒体查询
   useEffect(() => {
@@ -352,7 +379,20 @@ export default function App() {
               onClick={() => goMeView('report')}>学习报告</button>
           </div>
         )}
-        <div className="sidebar-foot">AI 学习助手</div>
+        {/* 边栏底部：紧凑打卡入口（连续天数 + 今日状态），没打卡点一下直接打，已打卡点进个人中心 */}
+        <button className={'sidebar-checkin' + (checkedToday ? ' done' : '')}
+          onClick={sidebarCheckin} disabled={sidebarCheckinBusy || !profileId}
+          aria-label={checkedToday ? '今日已打卡，去个人中心' : '每日打卡'}>
+          <I n="flame" size={18} />
+          <span className="sidebar-checkin-text">
+            <span className="sidebar-checkin-main">
+              {streakDays === null ? '每日打卡' : `连续打卡 ${streakDays} 天`}
+            </span>
+            <span className="sidebar-checkin-sub">
+              {sidebarCheckinBusy ? '打卡中…' : checkedToday ? '✓ 今日已打卡' : '今日未打卡，点一下打卡'}
+            </span>
+          </span>
+        </button>
       </aside>
       <div className="main">
         {visitedTabs.includes('assistant') && (

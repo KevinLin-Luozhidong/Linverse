@@ -294,6 +294,9 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport, activ
           </div>
         </div>
       )) : (<>
+        {/* 统计卡 + 打卡卡：手机上 display:contents 上下排（和原来一样），
+            桌面 1024px 以上横排并排，不再一列拉满宽屏 */}
+        <div className="me-cards">
         {/* 双栏统计卡：连续打卡 / 累计刷题 */}
         <div className="me-stat-card">
           <div className="me-stat">
@@ -329,6 +332,7 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport, activ
             {checkinDone ? '✓ 今日已打卡' : checkinBusy ? '打卡中…' : '每日打卡'}
           </button>
         </div>
+        </div>{/* me-cards 结束 */}
 
         {/* 成长记录 / 成就徽章：横向滚动大卡片 */}
         <div className="me-sec-kicker">成长记录</div>

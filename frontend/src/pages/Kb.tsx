@@ -48,6 +48,24 @@ export const KB_PDF: Record<string, { file: string; size: string; off: number; l
   '人教版高中生物学选择性必修3 生物技术与工程': { file: 'bio-x3.pdf', size: '38.6MB', off: 9, lastBookPage: 117 },
 }
 
+// 最近阅读：纯前端记在 localStorage（桌面宽屏右侧小栏用），只存书名和时间，
+// 不分账号——书是全站共享的课本，没有隐私问题。最多留 6 本，新的排前面。
+const RECENT_KEY = 'linverse.kb.recent'
+function loadRecent(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    if (!Array.isArray(raw)) return []
+    return raw.filter((b): b is string => typeof b === 'string' && !!KB_PDF[b]).slice(0, 6)
+  } catch { return [] }
+}
+function recordRecent(book: string) {
+  try {
+    const next = [book, ...loadRecent().filter((b) => b !== book)].slice(0, 6)
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+    return next
+  } catch { return loadRecent() }
+}
+
 // 知识库页（2026-12-11 用户定）：整页只留书名和原书 PDF，不再展开看知识块，
 // 不显示块数/日期，也没有删书按钮。kb_chunks 数据与后端接口不动，照常供检索问答。
 // active prop 保留与 Tools 页的调用兼容，本页已无需要按可见性重置的状态。
@@ -57,6 +75,14 @@ export default function Kb(_props: { active?: boolean }) {
   const [toastMsg, toastKey, setToast] = useToast()
   const [pdfView, setPdfView] = useState<{ book: string; file: string; off: number; lastBookPage?: number } | null>(null)
   const [downloadingBook, setDownloadingBook] = useState('')
+  const [recent, setRecent] = useState<string[]>(() => loadRecent())
+
+  // 打开一本书：记进最近阅读，再开 PDF 查看器
+  const openBook = (book: string) => {
+    if (!KB_PDF[book]) return
+    setRecent(recordRecent(book))
+    setPdfView({ book, ...KB_PDF[book] })
+  }
 
   useEffect(() => {
     kbBooks()
@@ -84,10 +110,12 @@ export default function Kb(_props: { active?: boolean }) {
         </div>
       </div>
 
-      {/* 书目列表：书名 + 原书 PDF */}
+      {/* 书目列表：书名 + 原书 PDF。桌面宽屏（1440px 以上）右侧多一栏最近阅读，
+          手机/平板上 .kb-recent 不显示，布局和原来一模一样 */}
       {books.length === 0
         ? <Empty text="还没有入库的书，把 PDF 发给助手即可入库" />
         : (
+        <div className="kb-layout">
           <div className="kb-list">
             {books.map((b, i) => (
               <div key={b.book} className="kb-item" style={{ animationDelay: `${i * 40}ms` }}>
@@ -107,7 +135,7 @@ export default function Kb(_props: { active?: boolean }) {
                       <span className="kb-pdf-name">原书 PDF · {KB_PDF[b.book].size}</span>
                       <button
                         className="mini-btn"
-                        onClick={() => setPdfView({ book: b.book, ...KB_PDF[b.book] })}
+                        onClick={() => openBook(b.book)}
                       >
                         在线查阅
                       </button>
@@ -131,6 +159,20 @@ export default function Kb(_props: { active?: boolean }) {
               </div>
             ))}
           </div>
+
+          {/* 最近阅读：只在桌面宽屏显示（CSS 控制），没记录时整栏不渲染，不留空面板 */}
+          {recent.length > 0 && (
+            <aside className="kb-recent">
+              <div className="kb-recent-title"><I n="clock" size={14} />最近阅读</div>
+              {recent.map((book) => (
+                <button key={book} className="kb-recent-item" onClick={() => openBook(book)}>
+                  <span className="kb-recent-book">《{book}》</span>
+                  <span className="kb-recent-size">原书 PDF · {KB_PDF[book].size}</span>
+                </button>
+              ))}
+            </aside>
+          )}
+        </div>
         )
       }
 

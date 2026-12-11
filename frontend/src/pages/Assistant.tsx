@@ -1137,6 +1137,18 @@ export default function Assistant({ profileId, active = true }: { profileId: str
     ? null
     : { t: '未填 Key', cls: 'demo' }
 
+  // 桌面宽屏（1440px 以上）右侧引用栏：放最近一条带核验引用回答的参考课本，
+  // 点开定位到原书 PDF 对应页。没有引用时整栏不渲染，不留空面板；
+  // 手机/平板上 .ref-rail 不显示，引用仍在回答卡片里（和原来一样）。
+  const railMsg = [...msgs].reverse().find((m) => m.role !== 'user' && (m.kbRefs?.length ?? 0) > 0)
+  const railRefs = railMsg ? dedupeKbRefs(railMsg.kbRefs || []) : []
+  const openRailRef = (r: KbRef) => {
+    const pdf = KB_PDF[r.book]
+    if (!pdf) return
+    const pdfPage = r.page_start > 0 ? r.page_start + pdf.off : 1
+    setPdfView({ url: kbPdfUrl(r.book), page: pdfPage, title: r.book, off: pdf.off, bookPage: r.page_start, lastBookPage: pdf.lastBookPage, file: pdf.file })
+  }
+
   return (
     <div className="chat-wrap">
       {/* 桌面端会话栏：1024px 以上常驻左侧（.conv-rail 默认 display:none），手机上仍走左侧抽屉 */}
@@ -1176,7 +1188,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       <div className="chat-main">
       {/* 顶栏：汉堡 / 模型胶囊 / 状态胶囊 */}
       <div className="chat-topbar" style={{ flexWrap: 'wrap', gap: 4 }}>
-        <button className="icon-btn" onClick={() => setDrawerOpen(true)} aria-label="会话列表">
+        {/* 汉堡只在手机/平板用：桌面会话栏已常驻，顶栏再留一个是冗余（CSS 在 1024px 以上隐藏） */}
+        <button className="icon-btn chat-menu-btn" onClick={() => setDrawerOpen(true)} aria-label="会话列表">
           <I n="menu" />
         </button>
         <div className="model-wrap" ref={menuWrapRef}>
@@ -1493,6 +1506,23 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         </div>
       )}
       </div>{/* chat-main 结束：早报覆盖层在 chat-main 里，桌面只盖聊天列、手机上仍盖全屏 */}
+      {/* 右侧引用栏：只在 1440px 以上显示（CSS 控制），无引用时不渲染 */}
+      {railRefs.length > 0 && (
+        <aside className="ref-rail">
+          <div className="ref-rail-title"><I n="book" size={14} />参考课本</div>
+          <div className="ref-rail-list">
+            {railRefs.map((r, i) => (
+              <button key={i} className="ans-ref" onClick={() => openRailRef(r)} disabled={!KB_PDF[r.book]}>
+                <span className="ans-ref-text">
+                  <span className="ans-ref-book">{r.book}</span>
+                  <span className="ans-ref-loc">{[r.chapter, r.section].filter(Boolean).join(' · ')}{r.page_start > 0 ? ` · 第${r.page_start}${r.page_end > r.page_start ? `–${r.page_end}` : ''}页` : ' · 前言'}</span>
+                </span>
+                {!KB_PDF[r.book] && <span className="ans-ref-nopdf">暂无 PDF</span>}
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
       <Toast msg={toastMsg} tkey={toastKey} />
       {cropSrc && (
         <Cropper src={cropSrc} onDone={onCropDone} onCancel={onCropCancel} />

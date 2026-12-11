@@ -730,17 +730,6 @@ body {
 .kb-count-num { display: block; font-size: calc(28px * var(--fss)); font-weight: 800; color: var(--blue); line-height: 1; font-variant-numeric: tabular-nums; }
 .kb-count-label { font-size: calc(11px * var(--fss)); color: var(--ink3); font-weight: 600; }
 
-/* 汇总统计条 */
-.kb-stats-bar {
-  display: flex; align-items: center;
-  margin: 0 16px 14px;
-  background: var(--blue-soft); border-radius: 14px;
-  padding: 12px 0;
-}
-.kb-stat { flex: 1; text-align: center; }
-.kb-stat-num { display: block; font-size: calc(18px * var(--fss)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; line-height: 1.1; }
-.kb-stat-label { font-size: calc(11px * var(--fss)); color: var(--ink2); margin-top: 3px; font-weight: 600; }
-.kb-stat-divider { width: 1px; background: var(--line); align-self: stretch; margin: 4px 0; }
 
 /* 书目列表：iOS 分组列表风格，圆角分组卡 */
 .kb-list {
@@ -778,50 +767,9 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   margin-bottom: 5px;
 }
-.kb-item-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.kb-badge {
-  font-size: calc(11px * var(--fss)); font-weight: 700;
-  padding: 2px 7px; border-radius: 7px;
-}
-.kb-badge-blue { background: var(--blue-soft); color: var(--blue-deep); }
-.kb-badge-purple { background: rgba(139, 92, 246, 0.12); color: #7c3aed; }
-@media (prefers-color-scheme: dark) { .kb-badge-purple { color: #c4b5fd; } }
-:root[data-theme='dark'] .kb-badge-purple { color: #c4b5fd; }
-.kb-item-date { font-size: calc(11px * var(--fss)); color: var(--ink3); margin-left: 2px; }
-/* 知识库书详情：点书名展开，原书 PDF 行 + 按页码排序的知识块 */
-.kb-detail { padding: 10px 12px 12px 46px; border-bottom: 1px solid var(--line); }
 .kb-pdf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .kb-pdf-name { font-size: calc(13px * var(--fss)); color: var(--ink2); }
-.kb-chunk { padding: 10px 0; border-top: 1px solid var(--line); }
-.kb-chunk-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
-.kb-chunk-text { font-size: calc(13px * var(--fss)); line-height: 1.6; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 
-/* 删除按钮：默认透明图标，confirm 变红药丸 */
-.kb-del-btn {
-  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
-  border: 0; background: transparent; color: var(--ink3);
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  cursor: pointer; white-space: nowrap;
-  transition: background 0.2s var(--ease), color 0.2s var(--ease), width 0.25s var(--ease), border-radius 0.25s var(--ease), padding 0.25s var(--ease);
-  overflow: hidden;
-}
-/* 悬停只在能悬停的设备上生效：手机上点一下 :hover 会粘住，看着像一直选中（better-ui） */
-@media (hover: hover) {
-  .kb-del-btn:hover { background: rgba(239, 68, 68, 0.1); color: var(--red); }
-  .kb-del-btn.confirm:hover { background: #dc2626; }
-}
-.kb-del-btn.confirm {
-  width: auto; padding: 0 12px 0 10px;
-  background: var(--red); color: #fff;
-  font-size: calc(12px * var(--fss)); font-weight: 700;
-}
-.kb-del-btn:disabled { opacity: 0.5; }
-/* 删除中的小旋转圈 */
-.kb-del-spin {
-  width: 14px; height: 14px; border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
-  animation: spin 0.7s linear infinite;
-}
 
 /* 底部提示 */
 .kb-footer-tip {
@@ -948,7 +896,7 @@ body {
 .pdf-status { padding: 32px 16px; text-align: center; color: var(--muted); font-size: calc(14px * var(--fss)); display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .pdf-scroll-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
 /* 原生滚动条藏掉：右侧快速滑动手柄就是滚动条，两条并排反而打架 */
-.pdf-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: rgba(127, 127, 127, 0.28); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.pdf-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: color-mix(in srgb, var(--blue) 9%, var(--bg)); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .pdf-scroll::-webkit-scrollbar { display: none; }
 /* 快速滑动手柄：贴右边缘的半透明胶囊，56px 高好按；平时不挡内容，
    拖动时变实。位置由 JS 写 transform（滚动比例 × 可移动距离）。 */
@@ -1866,7 +1814,6 @@ body::before {
     .sidebar-subitem:hover { background: var(--blue-soft); }
   }
   .sidebar-subitem.active { color: var(--blue-deep); font-weight: 700; }
-  .sidebar-foot { margin-top: auto; padding: 10px 12px 0; font-size: 12px; color: var(--ink3); }
 
   /* 学习工具首页：4 张卡一排铺满（auto-fit：窄屏自动回落到 3 列 / 2 列） */
   .tool-stream {
@@ -1912,9 +1859,6 @@ body::before {
   .dict-sec.sub-dict .dict-col-vocab, .dict-sec.sub-vocab .dict-col-main { display: block; }
   .dict-col { min-width: 0; }
 
-  /* 知识库：展开的知识块改两列，单列长文不再拉满整行 */
-  .kb-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
-  .kb-detail > :not(.kb-chunk) { grid-column: 1 / -1; }
 
   /* 设置：一级菜单三组卡片改两列，8 行单列不再拖满屏；子页面表单放宽到 880px */
   .settings-page:not(.settings-over) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start; }
@@ -1933,4 +1877,123 @@ body::before {
   .chat-main > .chat-topbar, .chat-main > .brief-strip,
   .chat-main > .composer, .chat-main > .math-wrap { max-width: 1020px; }
   .chat-list > .msg, .chat-list > .chat-welcome, .chat-list > .spin-slot { max-width: 1020px; }
+}
+
+/* ============ 桌面响应式 v3（2026-12-11）：宽屏别浪费，塞有用的 UI + 低对比装饰 ============
+   断点不动：平板 768–1023 不变，桌面 ≥1024，常驻右栏类 ≥1440 才加（1024 不加右栏，
+   正文保底 640px）。装饰只在外缘/页头/边栏品牌区，正文背后保持干净，无动画。 */
+/* 最近阅读栏 / 引用栏默认不显示：手机平板上不存在这两栏 */
+.kb-recent { display: none; }
+.ref-rail { display: none; }
+/* 个人中心统计+打卡包装层：手机上不占位，上下排和原来一模一样 */
+.me-cards { display: contents; }
+
+@media (min-width: 1024px) {
+  /* 边栏品牌区：顶部一层低对比静态渐变，向下淡出，正文区不受影响 */
+  .sidebar {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--blue) 9%, var(--card)), var(--card) 340px);
+  }
+  /* 边栏底部打卡入口：紧凑一行，连续天数 + 今日状态 */
+  .sidebar-checkin {
+    margin-top: auto; width: 100%;
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    border: 1px solid var(--line); border-radius: 14px;
+    background: var(--blue-soft); color: var(--ink);
+    padding: 11px 12px; cursor: pointer; font-family: inherit;
+    transition: background 0.15s var(--ease), transform 0.15s var(--ease);
+  }
+  .sidebar-checkin svg { color: var(--orange); flex-shrink: 0; }
+  .sidebar-checkin.done { background: transparent; color: var(--ink2); }
+  .sidebar-checkin.done svg { color: var(--green); }
+  .sidebar-checkin:active { transform: scale(0.98); }
+  .sidebar-checkin:disabled { opacity: 0.6; cursor: default; }
+  @media (hover: hover) {
+    .sidebar-checkin:hover { background: var(--blue-soft2); }
+    .sidebar-checkin.done:hover { background: var(--blue-soft); }
+  }
+  .sidebar-checkin-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sidebar-checkin-main { font-size: 14px; font-weight: 700; line-height: 1.3; }
+  .sidebar-checkin-sub { font-size: 12px; color: var(--ink2); line-height: 1.3; }
+
+  /* 聊天顶栏汉堡：会话栏已常驻，桌面隐藏这个冗余按钮 */
+  .chat-menu-btn { display: none; }
+
+  /* 知识库：书卡网格两列，不再单列拉满、内容只占左 350px */
+  .kb-header {
+    background-image: linear-gradient(120deg, color-mix(in srgb, #8b5cf6 14%, transparent), transparent 55%), var(--g-noise);
+  }
+  .kb-list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+    background: transparent; border: 0; border-radius: 0; overflow: visible;
+  }
+  .kb-item {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    align-items: flex-start; padding: 16px;
+  }
+  .kb-item + .kb-item { border-top: 1px solid var(--line); }
+  .kb-item-title {
+    white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    line-height: 1.45; min-height: calc(14px * var(--fss) * 1.45 * 2);
+  }
+  .kb-pdf-row { margin-bottom: 0; }
+
+  /* 个人中心：内容限宽 880 居中收拢，统计卡与打卡卡横排，徽章紧凑一行 */
+  .me-sec { max-width: 880px; margin: 0 auto; width: 100%; padding: 28px 24px 56px; }
+  .me-top {
+    background: linear-gradient(120deg, color-mix(in srgb, var(--blue) 10%, transparent), transparent 60%);
+    border-radius: 20px; padding: 16px;
+  }
+  .me-cards { display: flex; gap: 14px; align-items: stretch; margin-bottom: 14px; }
+  .me-cards > .me-stat-card { flex: 1; margin-bottom: 0; }
+  .me-cards > .me-week-card { flex: 1.25; margin-bottom: 0; }
+  .me-badge { padding: 12px 8px 10px; }
+  .me-badge-icon { width: 36px; height: 36px; }
+}
+
+@media (min-width: 1440px) {
+  /* 知识库：三列网格 + 右侧最近阅读小栏（无记录时不渲染，网格自动占满） */
+  .kb-layout { display: flex; gap: 16px; padding: 0 16px; align-items: flex-start; }
+  .kb-list { flex: 1; min-width: 0; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kb-recent {
+    display: block; width: 260px; flex-shrink: 0;
+    position: sticky; top: 14px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 14px 10px 8px;
+    background-image: linear-gradient(180deg, color-mix(in srgb, #8b5cf6 8%, transparent), transparent 160px);
+  }
+  .kb-recent-title {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 13px; font-weight: 800; color: var(--ink2); padding: 0 8px 8px;
+  }
+  .kb-recent-item {
+    display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left;
+    border: 0; background: none; cursor: pointer; font-family: inherit;
+    padding: 9px 8px; border-radius: 12px; color: var(--ink);
+    transition: background 0.15s var(--ease);
+  }
+  @media (hover: hover) {
+    .kb-recent-item:hover { background: var(--blue-soft); }
+  }
+  .kb-recent-book {
+    font-size: 13.5px; font-weight: 600; line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .kb-recent-size { font-size: 12px; color: var(--ink3); }
+
+  /* 聊天右侧引用栏：当前回答的参考课本 + 页码，点开定位 PDF。
+     宽度 240–280 之间随屏宽走；1440 时正文列仍有 640px 以上，放不下（<1440）整栏不出现 */
+  .ref-rail {
+    display: flex; flex-direction: column;
+    width: clamp(240px, 18vw, 280px); flex-shrink: 0; height: 100%;
+    border-left: 1px solid var(--line);
+    padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--blue) 6%, transparent), transparent 260px);
+  }
+  .ref-rail-title {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 13px; font-weight: 800; color: var(--ink2); padding: 2px 8px 10px;
+  }
+  .ref-rail-list { display: flex; flex-direction: column; gap: 4px; }
+  .ref-rail .ans-ref { padding: 10px; }
+  .ref-rail .ans-ref:disabled { cursor: default; opacity: 0.75; }
 }
