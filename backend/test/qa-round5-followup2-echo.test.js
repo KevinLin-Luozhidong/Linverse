@@ -479,7 +479,7 @@ assert.equal(r.fallback, false);
 assert.equal(r.answer, PRE);
 } finally { restore();}
 });
-it('askStream()：主线路不可挽救时直接报生成异常，不调 onReset、不调 Workers', async () => {
+it('askStream()：主线路不可挽救时 reset 重生成一次，仍异常才报生成异常，不调 Workers', async () => {
 const chunks = [sse({ choices: [{ delta: { content: BAD_B}}]}), 'data: [DONE]\n\n'];
 const restore = stubFetch(null, workersOk('列举法和描述法。'), chunks);
 try {
@@ -489,7 +489,7 @@ await rejectsAbnormal(realProviders.askStream({
 ...askOpts({ isBuiltinLine: true}),
 onToken: (t) => tokens.push(t), onReset: () => { resets += 1;},
 }));
-assert.equal(resets, 0, '不再切备用，onReset 不得被调');
+assert.equal(resets, 1, '校验异常重生成一次：onReset 清半截后重试（2026-12-11 Q12）');
 assert.ok(tokens.join('').includes('只有列举法'), '实时 token 仍可能短暂展示清理前内容');
 assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
 } finally { restore();}

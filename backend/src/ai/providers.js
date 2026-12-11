@@ -1277,16 +1277,25 @@ function stripHeaderDumpLines(answer, sentSources) {
   }
   const normLines = lines.map(norm);
   const headerParts = headers.map((h) => h.split('\n').map(norm));
+  // 行尾标点差异（2026-12-11 Q2 抽查）：模型把来源头整行复写后顺手加句号
+  // （“…第43页。”），旧判定要求整行逐字相等，剥不掉、整题判生成异常。
+  // 只放宽最后一行的行尾句末标点（。．.；;，,、！!？?）有无/多少，
+  // 其余字符仍须逐字相等；冒号不在内（尾冒号仍按混合行不可挽救），
+  // 混合行、正文倾倒否决等保守边界不变。
+  const stripTailPunct = (s) => s.replace(/[。．.；;，,、！!？?]+$/u, '');
   const drop = new Set();
   for (let i = 0; i < lines.length; i++) {
     if (drop.has(i)) continue;
     for (const parts of headerParts) {
       if (parts.length === 1) {
-        if (normLines[i] === parts[0]) { drop.add(i); break; }
+        if (stripTailPunct(normLines[i]) === stripTailPunct(parts[0])) { drop.add(i); break; }
       } else if (i + parts.length <= lines.length) {
         let ok = true;
         for (let k = 0; k < parts.length; k++) {
-          if (normLines[i + k] !== parts[k]) { ok = false; break; }
+          const last = k === parts.length - 1;
+          const lineN = last ? stripTailPunct(normLines[i + k]) : normLines[i + k];
+          const partN = last ? stripTailPunct(parts[k]) : parts[k];
+          if (lineN !== partN) { ok = false; break; }
         }
         if (ok) { for (let k = 0; k < parts.length; k++) drop.add(i + k); break; }
       }
@@ -1680,6 +1689,28 @@ function stripTrailingGuidance(answer, guidance) {
   return a;
 }
 
+// 证明指导任意位置回显剥离（2026-12-11 Q12 跟进重验：答案漏两段内部指令）：
+// stripTrailingGuidance 只剥文末尾串，模型把指导段抄在答案中间（后面还有
+// 结论句）时漏网，且指导句不在 INJECTED_INSTRUCTION_SENTENCES 里、泄漏
+// 检查也拦不住。这里按本轮实际注入的 guidance 逐块精确匹配（只忽略空白
+// 变化，sentencePattern 同款），在任意位置删掉整块；【本题坐标证明…】/
+// 【向量证明范式…】块的正文是可用的证明内容，只删内部标题、保留正文。
+// 改写过的指导不在此列（不做语义匹配），仍靠异常重生成兜底。
+function stripGuidanceEcho(answer, guidance) {
+  let a = String(answer || '');
+  const g = String(guidance || '');
+  if (!a || !g) return a;
+  const blocks = g.split('\n').map((s) => s.trim()).filter(Boolean);
+  if (blocks.length < 2) return a;
+  for (const block of blocks) {
+    const headerMatch = block.match(/^【[^】]*(?:坐标证明|证明范式)[^】]*】/);
+    const target = headerMatch ? headerMatch[0] : block;
+    if (target.length < 6) continue;
+    a = a.replace(sentencePattern(target), '');
+  }
+  return a.replace(/\n{3,}/g, '\n\n');
+}
+
 // ---------- Q13 找词护栏（第七轮跟进 GPT 裁决包 3） ----------
 // 硬门放在 validateFinalAnswer 完成清理之后、答案返回与 done 事件之前；
 // 只对明确找词意图生效，普通词汇表、语法表、图片 OCR、让模型列举单词不触发。
@@ -1950,7 +1981,7 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   // 注入的证明指导时精确剥尾；剥后无正文走异常流程；随后重新核验引用
   // （调用方在 validateFinalAnswer 之后对最终文本核验）。
   if (proofGuidance) {
-    const stripped = stripTrailingGuidance(a, proofGuidance);
+    const stripped = stripGuidanceEcho(stripTrailingGuidance(a, proofGuidance), proofGuidance);
     if (stripped !== a) {
       a = stripped;
       if (!(await answerHasProse(a))) throw abnormalAnswerError('empty');
@@ -2062,10 +2093,23 @@ try {
         throw new Error(`不支持的模型类型：${model}`);
     }
   };
-  ({ text: answer, finishReason } = await callMainLineWithRetry(runProvider, { deadlineAt: budgetEnd, attemptCapMs: FETCH_TIMEOUT_MS }));
-  // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判，
-  // 抛错后由下面的 catch 直接抛出，不再走 Workers 备用。
-  answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
+  // 异常重生成一次（2026-12-11 Q12 首次提问直接失败）：最终校验判异常
+  // （指令泄漏/资料头/空回答，length 截断除外）时旧逻辑直接报生成异常、
+  // 用户须手动重问；模型时对时错，重生成一次大概率能过。只重生成 1 次，
+  // 与一时性重试共享 budgetEnd 总预算；length 不重生成（截断重试只会再截断，
+  // Q3 口径不变），契约错/额度错不重生成。
+  for (let genAttempt = 1; ; genAttempt++) {
+    try {
+      ({ text: answer, finishReason } = await callMainLineWithRetry(runProvider, { deadlineAt: budgetEnd, attemptCapMs: FETCH_TIMEOUT_MS }));
+      // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判。
+      answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
+      break;
+    } catch (genErr) {
+      const retryable = genErr && genErr.code === 'abnormal_answer' && genErr.reason !== 'length';
+      if (!retryable || genAttempt >= 2 || budgetEnd - Date.now() <= 5000) throw genErr;
+      console.error(`[mainline-retry] 最终校验异常（${genErr.reason || 'abnormal'}），重生成一次`);
+    }
+  }
 } catch (err) {
   // 第六轮 GPT-A 裁决 7：调用契约错误是程序错误，不得用备用线掩盖，直接抛出。
   if (err && err.code === 'validate_contract') throw err;
@@ -2126,6 +2170,17 @@ async function pumpSseStream(res, extract, onToken) {
     const fr = d && (d.choices?.[0]?.finish_reason || d.candidates?.[0]?.finishReason || d.done_reason);
     if (fr) { finishReason = fr; console.error('[stream] finish_reason:', fr); }
   };
+  // 流内 error 行（2026-12-11）：Ollama 中途推 {"error":"..."}、OpenAI 兼容
+  // 推 {"error":{"message":...}}、Gemini 推 {"error":{...}} 时，旧逻辑被
+  // extract 吞成空文本，最终当空答案或静默截断。统一抛错走生成失败
+  // （上层 askStream 按一时性/异常分流），不把半截当完整答案。
+  const throwIfStreamError = (d) => {
+    if (!d || !d.error) return;
+    const detail = typeof d.error === 'string' ? d.error : (d.error.message || d.error.code || '上游流式接口报错');
+    const err = new Error(`上游流式接口报错：${detail}`);
+    if (d.error && typeof d.error === 'object' && d.error.code) err.code = String(d.error.code);
+    throw err;
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -2140,6 +2195,7 @@ async function pumpSseStream(res, extract, onToken) {
         if (payload === '[DONE]') return finishReason;
         let d;
         try { d = JSON.parse(payload); } catch { continue; } // 半行 JSON 等下一包拼全
+        throwIfStreamError(d);
         noteFinish(d);
         const text = extract(d);
         if (text) onToken(text);
@@ -2152,9 +2208,10 @@ async function pumpSseStream(res, extract, onToken) {
       if (payload && payload !== '[DONE]') {
         try {
           const d = JSON.parse(payload);
+          throwIfStreamError(d);
           noteFinish(d);
           const text = extract(d); if (text) onToken(text);
-        } catch {}
+        } catch (e) { if (e && /上游流式接口报错/.test(e.message || '')) throw e; }
       }
     }
   } finally {
@@ -2350,9 +2407,13 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   // 最终校验与 ask() 共用（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在
   // validateFinalAnswer 里判，抛错后由 catch 直接抛出（不再走 Workers 备用）。
   let streamFinishReason = null;
+  // 异常重生成一次（同 ask()，2026-12-11 Q12 首次直接失败）：最终校验判
+  // 异常（length 除外）或已推词后流一时性中断时，reset 前端半截内容后
+  // 重生成 1 次，共享 budgetEnd；旧逻辑这两类都直接报生成异常须手动重问。
+  for (let genAttempt = 1; ; genAttempt++) {
   try {
     // 流式重试：只在一时性失败且本轮还没攒过任何词时重试——失败发生在首词
-    // 之前（典型如 429）才安全；已推半截内容再重试会造成前端重复，直接报异常。
+    // 之前（典型如 429）才安全；已推半截内容由外层 genAttempt reset 后重生成。
     // word-find 缓冲模式下 answer 也会累积（未推前端），同样以 answer 为准。
     for (let attempt = 1; ; attempt++) {
       const remaining = budgetEnd - Date.now();
@@ -2393,7 +2454,18 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       }
     }
     answer = await validateFinalAnswer(answer, streamFinishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
+    break;
   } catch (err) {
+    const retryable = err && err.code === 'abnormal_answer' && err.reason !== 'length';
+    if (retryable && genAttempt < 2 && budgetEnd - Date.now() > 5000 && !isWordFindLengthError(err, qForSearch)) {
+      console.error(`[mainline-retry] 流式生成异常（${(err && (err.reason || err.message)) || 'unknown'}），reset 后重生成一次`);
+      answer = '';
+      pushedTokens = false;
+      lastPartial = '';
+      streamFinishReason = null;
+      if (onReset) onReset();
+      continue;
+    }
     // 第六轮 GPT-A 裁决 7：调用契约错误是程序错误，不得用备用线掩盖，直接抛出。
     if (err && err.code === 'validate_contract') throw err;
     // 第九轮点 5：找词题主线 length 截断 → 直接拒答，不请求 Workers。
@@ -2414,6 +2486,7 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       console.error('[ask] 主线路失败，转生成异常：', err && err.message ? err.message : err);
     }
     throw abnormalAnswerError();
+  }
   }
   // 第七轮跟进 GPT 裁决包 3：找词硬门（同 ask）；找词题终检通过后再一次性推词。
   const gate = checkWordFindAnswer(answer, { question: qForSearch, imageUrl, sentSources });
@@ -2476,4 +2549,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, MAINLINE_RETRY_CONFIG };
 // 导出纯函数供自动化测试
-module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, providerError, abnormalAnswerError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
+module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, stripGuidanceEcho, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, providerError, abnormalAnswerError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
