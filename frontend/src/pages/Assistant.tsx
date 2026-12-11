@@ -929,8 +929,13 @@ export default function Assistant({ profileId, active = true }: { profileId: str
     const aiIdx = msgs.length + 1
     try {
       setCurrentModel(model, profileId)
-      // 构造历史消息（不含刚追加的用户消息，最多取最近 8 条）
-      const historyMsgs = msgs.slice(-8).map((m) => ({ role: m.role, content: m.content }))
+      // 构造历史消息（不含刚追加的用户消息，最多取最近 8 条）；生成异常／额度
+      // 提示不是答案，不得进下一轮送模历史（2026-12-11 GPT 审稿第 3 项）——
+      // 后端 sanitizeHistory 也有同款兜底，这里是前端第一道。
+      const historyMsgs = msgs
+        .filter((m) => !isPersistentAssistantError(m.content))
+        .slice(-8)
+        .map((m) => ({ role: m.role, content: m.content }))
       const params = {
         profileId,
         conversationId: convIdRef.current || undefined, // 用同步镜像：旧闭包里的 convId 可能是切会话前的值

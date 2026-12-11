@@ -5,9 +5,10 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { ask, askStream, _test } = require('../src/ai/providers.js');
-const { ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError } = _test;
+const { ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, WORKERS_AI_URL, isQuotaExhaustedError, sanitizeHistory } = _test;
 
 const WORKERS_HOST = 'ai.kevinlin.us.ci';
+const WORKERS_ORIGIN = new URL(WORKERS_AI_URL).origin;
 const WORKERS_OK = {
   response: {
     response: '备用答案',
@@ -15,6 +16,8 @@ const WORKERS_OK = {
   },
 };
 const assertNoWorkersCall = (calls) => {
+  // 按实际配置的 Workers 地址断言零调用（不只写死域名：WORKERS_AI_URL 可被环境变量覆盖）。
+  assert.ok(!calls.some((u) => String(u).startsWith(WORKERS_ORIGIN)), `不得请求配置的 Workers 地址 ${WORKERS_ORIGIN}`);
   assert.ok(!calls.some((u) => u.includes(WORKERS_HOST)), 'Workers 地址不得被请求');
 };
 const abnormalRe = new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -92,8 +95,20 @@ describe('isQuotaExhaustedError：只认 402 或含余额／额度／quota 字�
   it('quota exceeded 认作额度用完', () => {
     assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：401（quota exceeded）')), true);
   });
-  it('insufficient_quota 认作额度用完', () => {
-    assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：402（insufficient_quota）')), true);
+  it('insufficient_quota 认作额度用完（401 下靠词认，不能只靠 402）', () => {
+    assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：401（insufficient_quota）')), true);
+  });
+  it('纯 402、无正文也认作额度用完', () => {
+    assert.equal(isQuotaExhaustedError(new Error('智谱请求失败：402')), true);
+  });
+  it('429＋“Quota exceeded: requests per minute”是限流，不认作额度用完', () => {
+    assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：429（Quota exceeded: requests per minute）')), false);
+  });
+  it('429＋计费额度信号（You exceeded your current quota）认作额度用完', () => {
+    assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：429（You exceeded your current quota；code=insufficient_quota）')), true);
+  });
+  it('倒序词形 “You exceeded your current quota” 认作额度用完', () => {
+    assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：401（You exceeded your current quota）')), true);
   });
   it('401 但只是 Key 无效不认作额度用完', () => {
     assert.equal(isQuotaExhaustedError(new Error('自定义接口请求失败：401（invalid api key）')), false);
@@ -119,6 +134,9 @@ describe('ask()：主模型失败直接报用户可见提示，不再切 Workers
         (err) => err.message === BUILTIN_QUOTA_MESSAGE,
       );
       assertNoWorkersCall(restore.calls);
+      // 无搜索的 provider 用例：只请求预期主线路一次（失败不重试、不切备用）。
+      assert.equal(restore.calls.length, 1);
+      assert.ok(restore.calls[0].includes('api.deepseek.com/chat/completions'));
     } finally { restore(); }
   });
   it('用户线路 401 额度用完 → 报用户额度文案', async () => {
@@ -131,12 +149,41 @@ describe('ask()：主模型失败直接报用户可见提示，不再切 Workers
       assertNoWorkersCall(restore.calls);
     } finally { restore(); }
   });
-  it('主模型 500 非额度失败 → 原样抛上游错，不切 Workers', async () => {
+  it('主模型 500 非额度失败 → 统一报生成异常（2026-12-11 GPT 审稿第 3 项），不切 Workers', async () => {
     const restore = stubFetchError(500, 'internal error');
     try {
       await assert.rejects(
         () => ask(deepseekOpts({ isBuiltinLine: true })),
-        /请求失败：500/,
+        (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
+      );
+      assertNoWorkersCall(restore.calls);
+      assert.equal(restore.calls.length, 1, '失败不重试');
+    } finally { restore(); }
+  });
+  it('error.code 是 insufficient_quota、正文倒序 → 报额度文案（providerErrorText 保留 code）', async () => {
+    const origFetch = global.fetch;
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes(WORKERS_HOST)) {
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => WORKERS_OK };
+      }
+      return { ok: false, status: 401, json: async () => ({ error: { message: 'You exceeded your current quota', code: 'insufficient_quota' } }) };
+    };
+    try {
+      await assert.rejects(
+        () => ask(deepseekOpts({ isBuiltinLine: true })),
+        (err) => err.message === BUILTIN_QUOTA_MESSAGE,
+      );
+      assertNoWorkersCall(calls);
+    } finally { global.fetch = origFetch; }
+  });
+  it('429＋“Quota exceeded: requests per minute”是限流 → 报生成异常，不是额度文案', async () => {
+    const restore = stubFetchError(429, 'Quota exceeded: requests per minute');
+    try {
+      await assert.rejects(
+        () => ask(deepseekOpts({ isBuiltinLine: true })),
+        (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
       );
       assertNoWorkersCall(restore.calls);
     } finally { restore(); }
@@ -181,6 +228,45 @@ describe('askStream()：主模型失败直接报用户可见提示，不再切 W
       assert.equal(resets, 0, '不再切备用，onReset 不得被调');
       assertNoWorkersCall(restore.calls);
     } finally { restore(); }
+  });
+  it('主模型流式 500 非额度失败 → 统一报生成异常，不调 onReset、不调 Workers', async () => {
+    const restore = stubFetchError(500, 'internal error');
+    try {
+      let resets = 0;
+      await assert.rejects(
+        () => askStream(deepseekOpts({ isBuiltinLine: true, onToken: () => {}, onReset: () => { resets += 1; } })),
+        (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
+      );
+      assert.equal(resets, 0, '不再切备用，onReset 不得被调');
+      assertNoWorkersCall(restore.calls);
+      assert.equal(restore.calls.length, 1, '失败不重试');
+    } finally { restore(); }
+  });
+});
+
+describe('sanitizeHistory：生成异常／额度提示不进送模历史（2026-12-11 GPT 审稿第 3 项）', () => {
+  const history = [
+    { role: 'user', content: '集合有哪些表示方法？' },
+    { role: 'assistant', content: ABNORMAL_ANSWER_MESSAGE },
+    { role: 'user', content: '那列举法呢？' },
+    { role: 'assistant', content: BUILTIN_QUOTA_MESSAGE },
+    { role: 'assistant', content: USER_QUOTA_MESSAGE },
+    { role: 'assistant', content: '列举法是把集合中的元素一一列举出来。' },
+  ];
+  it('三句提示都被排除，正常问答与用户问题保留', () => {
+    const out = sanitizeHistory(history);
+    assert.deepEqual(out.map((m) => m.content), [
+      '集合有哪些表示方法？',
+      '那列举法呢？',
+      '列举法是把集合中的元素一一列举出来。',
+    ]);
+  });
+  it('提示前后带空白也排除（trim 后精确匹配）', () => {
+    const out = sanitizeHistory([
+      { role: 'assistant', content: `  ${BUILTIN_QUOTA_MESSAGE}\n` },
+      { role: 'assistant', content: '正常答案。' },
+    ]);
+    assert.deepEqual(out.map((m) => m.content), ['正常答案。']);
   });
 });
 

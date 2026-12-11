@@ -351,7 +351,7 @@ describe('parseWorkersAIResponse（Workers AI 回包解析）', () => {
 
 describe('ask() 备用链路已断开：主线路失败不再切 Workers AI（2026-12-11）', () => {
   const { ask, _test } = require('../src/ai/providers');
-  const { BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE } = _test;
+  const { ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE } = _test;
   // 桩 fetch：智谱报 401（额度用完），Workers AI 正常回答案；记录所有请求 URL，
   // 断言 Workers 地址一次也没被请求。
   function stubFetchFailover() {
@@ -400,7 +400,7 @@ describe('ask() 备用链路已断开：主线路失败不再切 Workers AI（20
       assertNoWorkersCall(urls);
     } finally { global.fetch = origFetch; }
   });
-  test('用户自填 Key 的线路非额度失败 → 原样抛上游错，Workers 一次也没请求', async () => {
+  test('用户自填 Key 的线路非额度失败 → 统一报生成异常（2026-12-11 GPT 审稿第 3 项），Workers 一次也没请求', async () => {
     const origFetch = global.fetch;
     const urls = [];
     global.fetch = async (url) => {
@@ -417,7 +417,8 @@ describe('ask() 备用链路已断开：主线路失败不再切 Workers AI（20
           endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
           isBuiltinLine: false,
         }),
-        /自定义接口请求失败：500/,
+        // 主线路 500 不再原样抛上游错：统一成生成异常，前端就地显示、不重问。
+        (err) => err.message === ABNORMAL_ANSWER_MESSAGE,
       );
       assertNoWorkersCall(urls);
     } finally { global.fetch = origFetch; }
