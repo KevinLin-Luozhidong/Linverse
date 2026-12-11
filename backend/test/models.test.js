@@ -349,47 +349,83 @@ describe('parseWorkersAIResponse（Workers AI 回包解析）', () => {
   });
 });
 
-describe('ask() 内置线路失败自动切 Workers AI', () => {
-  const { ask } = require('../src/ai/providers');
-  // 桩 fetch：智谱报 401（额度用完），Workers AI 正常回答案
+describe('ask() 备用链路已断开：主线路失败不再切 Workers AI（2026-12-11）', () => {
+  const { ask, _test } = require('../src/ai/providers');
+  const { BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE } = _test;
+  // 桩 fetch：智谱报 401（额度用完），Workers AI 正常回答案；记录所有请求 URL，
+  // 断言 Workers 地址一次也没被请求。
   function stubFetchFailover() {
-    return async (url) => {
+    const urls = [];
+    const fetch = async (url) => {
+      urls.push(String(url));
       if (String(url).includes('ai.kevinlin.us.ci')) {
         return { ok: true, json: async () => ({ response: { choices: [{ message: { content: '备用答案' } }], response: '备用答案' } }) };
       }
       return { ok: false, status: 401, json: async () => ({ error: { message: 'quota exceeded' } }) };
     };
+    return { fetch, urls };
   }
-  test('内置线路 401 + fallbackToWorkers → 走备用，fallback=true', async () => {
+  const assertNoWorkersCall = (urls) => {
+    assert.ok(!urls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
+  };
+  test('内置线路 401 额度用完 → 报内置额度文案，Workers 一次也没请求', async () => {
     const origFetch = global.fetch;
-    global.fetch = stubFetchFailover();
+    const { fetch, urls } = stubFetchFailover();
+    global.fetch = fetch;
     try {
-      const r = await ask({
-        model: 'custom', question: '你好', aiKey: 'builtin-key',
-        endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
-        fallbackToWorkers: true,
-      });
-      assert.equal(r.answer, '备用答案');
-      assert.equal(r.fallback, true);
+      await assert.rejects(
+        () => ask({
+          model: 'custom', question: '你好', aiKey: 'builtin-key',
+          endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
+          isBuiltinLine: true,
+        }),
+        (err) => err.message === BUILTIN_QUOTA_MESSAGE,
+      );
+      assertNoWorkersCall(urls);
     } finally { global.fetch = origFetch; }
   });
-  test('用户自填 Key 的线路不自动切备用（fallbackToWorkers=false 时原样抛错）', async () => {
+  test('用户自填 Key 的线路额度用完 → 报用户额度文案，Workers 一次也没请求', async () => {
     const origFetch = global.fetch;
-    global.fetch = stubFetchFailover();
+    const { fetch, urls } = stubFetchFailover();
+    global.fetch = fetch;
     try {
       await assert.rejects(
         () => ask({
           model: 'custom', question: '你好', aiKey: 'user-key',
           endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
-          fallbackToWorkers: false,
+          isBuiltinLine: false,
         }),
-        /自定义接口请求失败：401/
+        (err) => err.message === USER_QUOTA_MESSAGE,
       );
+      assertNoWorkersCall(urls);
     } finally { global.fetch = origFetch; }
   });
-  test("model='workers' 不用 Key 就能问", async () => {
+  test('用户自填 Key 的线路非额度失败 → 原样抛上游错，Workers 一次也没请求', async () => {
     const origFetch = global.fetch;
-    global.fetch = stubFetchFailover();
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(String(url));
+      if (String(url).includes('ai.kevinlin.us.ci')) {
+        return { ok: true, json: async () => ({ response: { choices: [{ message: { content: '备用答案' } }], response: '备用答案' } }) };
+      }
+      return { ok: false, status: 500, json: async () => ({ error: { message: 'internal error' } }) };
+    };
+    try {
+      await assert.rejects(
+        () => ask({
+          model: 'custom', question: '你好', aiKey: 'user-key',
+          endpoint: 'https://open.bigmodel.cn/api/paas/v4', modelName: 'glm-4v-flash',
+          isBuiltinLine: false,
+        }),
+        /自定义接口请求失败：500/,
+      );
+      assertNoWorkersCall(urls);
+    } finally { global.fetch = origFetch; }
+  });
+  test("model='workers' 不用 Key 就能问（provider 留着，再接时恢复）", async () => {
+    const origFetch = global.fetch;
+    const { fetch } = stubFetchFailover();
+    global.fetch = fetch;
     try {
       const r = await ask({ model: 'workers', question: '你好' });
       assert.equal(r.answer, '备用答案');

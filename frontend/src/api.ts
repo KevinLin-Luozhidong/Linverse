@@ -216,8 +216,18 @@ export const searchAvailability = () =>
   get<{ builtinAvailable: boolean; builtinProvider: string; searchSupported: boolean }>('/search/availability')
 
 // 生成异常文案（与后端 providers.js 的 ABNORMAL_ANSWER_MESSAGE 同款）：
-// 主线路与备用线都异常时，后端报这一句；前端收到后就地显示、不重问、不存档。
+// 主线路异常时，后端报这一句；前端收到后就地显示、不重问、不存档。
 export const ABNORMAL_ANSWER_MESSAGE = '本次回答生成异常，请重试'
+
+// 额度用完文案（与后端 providers.js 的 BUILTIN_QUOTA_MESSAGE / USER_QUOTA_MESSAGE 同款）：
+// 备用链路已断开（2026-12-11），主线路额度用完不再切备用，后端直接报这一句；
+// 前端收到后就地显示、不重问、不存档（与生成异常同款处理）。
+export const BUILTIN_QUOTA_MESSAGE = '内置额度已用完，在设置里填自己的 Key 就可以继续提问'
+export const USER_QUOTA_MESSAGE = '你的 Key 额度已用完，请检查 Key 的余额或换一个 Key'
+
+// 生成异常与额度用完：就地显示、不重问、不存档的常驻提示
+export const isPersistentAssistantError = (msg: string) =>
+  msg === ABNORMAL_ANSWER_MESSAGE || msg === BUILTIN_QUOTA_MESSAGE || msg === USER_QUOTA_MESSAGE
 
 // ---- AI 问答（流式） ----
 // 流式：POST /api/ask 带 stream:true，后端按 SSE 推词；
@@ -230,7 +240,7 @@ export async function askStream(
   onToken: (t: string) => void,
   onStatus?: (text: string) => void,
   onPartial?: (text: string) => void,
-  // 切备用前后端发 reset：已推的半截主线路内容作废，前端清空再推备用答案
+  // onReset：备用链路断开后后端不再发 reset（2026-12-11 去掉 Workers 备用），回调保留待再接。
   onReset?: () => void,
 ): Promise<AskResult> {
   const token = getSiteToken()
@@ -536,11 +546,13 @@ function adoptLegacyOnce() {
   } catch {}
 }
 // 当前选中供应商：按账号取，没存过回落到启动兜底 'custom'（最终默认以后端为准，见 Assistant）。
+// 备用链路已断开（2026-12-11）：老存量里若还是 'workers'，按 'custom' 处理（菜单已无此项）。
 export const getCurrentModel = (profileId?: string | null): string => {
   adoptLegacyOnce()
   const pid = pidFor(profileId)
   const map = readJsonMap(MODEL_BY_PROFILE)
-  return (pid && map[pid]) || 'custom'
+  const stored = (pid && map[pid]) || 'custom'
+  return stored === 'workers' ? 'custom' : stored
 }
 export const setCurrentModel = (m: string, profileId?: string | null, manual = false) => {
   const pid = pidFor(profileId)

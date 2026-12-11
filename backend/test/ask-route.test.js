@@ -149,4 +149,20 @@ describe('/ask 路由 doKb 作用域回归', () => {
       kbStub.searchKbContext = origSearch;
     }
   });
+
+  it("model='workers'（老账号存量）重映射为空、走内置／默认线路，响应 model 不是 'workers'", async () => {
+    // 2026-12-11 拆备用链路：菜单已去掉 Workers 直选；老账号本地还存着 'workers' 时，
+    // 路由按没选模型处理（reqModel='' → effModel 默认 deepseek 或内置线）。
+    // ai.js 在加载时把 providers.ask 解构出来，桩拦不到调用本身；改断言真实 handler
+    // 的响应：重映射失败时 effModel 会是 'workers'，响应 model 就会是 'workers'。
+    const handle = findAskHandler();
+    const req = { body: { profileId: '3', question: '集合的定义是什么', model: 'workers', useKb: true, historyMsgs: [] } };
+    const res = mockRes();
+    let err = null;
+    await handle(req, res, (e) => { err = e; });
+    assert.equal(err, null, err && err.message);
+    assert.ok(res.jsonBody && typeof res.jsonBody.answer === 'string');
+    assert.notEqual(res.jsonBody.model, 'workers', "model='workers' 不得一路传到响应里");
+    assert.equal(res.jsonBody.fallback, false, '拆掉备用链路后 fallback 恒为 false');
+  });
 });

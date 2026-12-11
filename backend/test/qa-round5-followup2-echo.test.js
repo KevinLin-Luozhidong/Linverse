@@ -408,7 +408,9 @@ const ECHO_B = formB(PRE, '列举法和描述法。', { question: CTX.question})
 const BAD_B = formB(PRE, '只有列举法。', { question: CTX.question});
 function stubFetch(mainJson, workersJson, streamChunks) {
 const orig = global.fetch;
+const calls = [];
 global.fetch = async (url) => {
+calls.push(String(url));
 const u = String(url);
 if (u.includes('ai.kevinlin.us.ci')) {
 return { ok: true, status: 200, headers: { get: () => null}, json: async () => workersJson};
@@ -434,7 +436,9 @@ releaseLock() {},
 }
 return { ok: true, status: 200, headers: { get: () => null}, json: async () => mainJson};
 };
-return () => { global.fetch = orig;};
+const restore = () => { global.fetch = orig;};
+restore.calls = calls;
+return restore;
 }
 const sse = (obj) => `data: ${JSON.stringify(obj)}\n\n`;
 const workersOk = (content) => ({
@@ -448,57 +452,56 @@ modelName: 'deepseek-flash', historyMsgs: [], echoContext: CTX,...extra,
 it('ask()：可挽救主答被清理，不切备用', async () => {
 const restore = stubFetch(mainOk(ECHO_B), workersOk('备用答案'));
 try {
-const r = await realProviders.ask(askOpts({ fallbackToWorkers: true}));
+const r = await realProviders.ask(askOpts({ isBuiltinLine: true}));
 assert.equal(r.fallback, false);
 assert.equal(r.answer, PRE);
 } finally { restore();}
 });
-it('ask()：不可挽救主答走 Workers 恢复，最多一次', async () => {
+it('ask()：不可挽救主答直接报生成异常，不再走 Workers 恢复', async () => {
 const restore = stubFetch(mainOk(BAD_B), workersOk('列举法和描述法。'));
 try {
-const r = await realProviders.ask(askOpts({ fallbackToWorkers: true}));
-assert.equal(r.fallback, true);
-assert.equal(r.answer, '列举法和描述法。');
+await rejectsAbnormal(realProviders.ask(askOpts({ isBuiltinLine: true})));
+assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
 } finally { restore();}
 });
 it('ask()：用户线路备用开关关时，不可挽救直接抛 abnormal，不悄悄切备用', async () => {
 const restore = stubFetch(mainOk(BAD_B), workersOk('列举法和描述法。'));
 try {
-await rejectsAbnormal(realProviders.ask(askOpts({ fallbackToWorkers: false})));
+await rejectsAbnormal(realProviders.ask(askOpts({ isBuiltinLine: false})));
 } finally { restore();}
 });
 it('askStream()：主线路 Form B 被清理，返回清理后全文', async () => {
 const chunks = [sse({ choices: [{ delta: { content: ECHO_B}}]}), 'data: [DONE]\n\n'];
 const restore = stubFetch(null, workersOk('备用答案'), chunks);
 try {
-const r = await realProviders.askStream({...askOpts({ fallbackToWorkers: false}), onToken: () => {}});
+const r = await realProviders.askStream({...askOpts({ isBuiltinLine: false}), onToken: () => {}});
 assert.equal(r.fallback, false);
 assert.equal(r.answer, PRE);
 } finally { restore();}
 });
-it('askStream()：主线路不可挽救时先 reset 再推备用答案', async () => {
+it('askStream()：主线路不可挽救时直接报生成异常，不调 onReset、不调 Workers', async () => {
 const chunks = [sse({ choices: [{ delta: { content: BAD_B}}]}), 'data: [DONE]\n\n'];
 const restore = stubFetch(null, workersOk('列举法和描述法。'), chunks);
 try {
 let resets = 0;
 const tokens = [];
-const r = await realProviders.askStream({
-...askOpts({ fallbackToWorkers: true}),
+await rejectsAbnormal(realProviders.askStream({
+...askOpts({ isBuiltinLine: true}),
 onToken: (t) => tokens.push(t), onReset: () => { resets += 1;},
-});
-assert.equal(resets, 1, '切备用前须通知前端重置');
-assert.equal(r.fallback, true);
-assert.equal(r.answer, '列举法和描述法。');
+}));
+assert.equal(resets, 0, '不再切备用，onReset 不得被调');
 assert.ok(tokens.join('').includes('只有列举法'), '实时 token 仍可能短暂展示清理前内容');
+assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
 } finally { restore();}
 });
-it('askStream()：备用也失败时抛 abnormal，不返回成功答案', async () => {
+it('askStream()：主线路异常时抛 abnormal，不返回成功答案', async () => {
 const chunks = [sse({ choices: [{ delta: { content: BAD_B}}]}), 'data: [DONE]\n\n'];
 const restore = stubFetch(null, workersOk(BAD_B), chunks);
 try {
 await rejectsAbnormal(realProviders.askStream({
-...askOpts({ fallbackToWorkers: true}), onToken: () => {}, onReset: () => {},
+...askOpts({ isBuiltinLine: true}), onToken: () => {}, onReset: () => {},
 }));
+assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
 } finally { restore();}
 });
 });

@@ -47,9 +47,12 @@ function mockSseRes(chunks) {
 }
 const sse = (obj) => 'data: ' + JSON.stringify(obj) + '\n\n';
 // 按 URL 分发桩 fetch：DeepSeek 主线路 / Workers 备用线
+// restore.calls 记下所有请求 URL，供“Workers 不得被请求”断言用。
 function stubFetch(mainJson, workersJson, streamChunks) {
   const orig = global.fetch;
+  const calls = [];
   global.fetch = async (url) => {
+    calls.push(String(url));
     const u = String(url);
     if (u.includes('ai.kevinlin.us.ci')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => workersJson };
@@ -57,7 +60,9 @@ function stubFetch(mainJson, workersJson, streamChunks) {
     if (streamChunks) return mockSseRes(streamChunks);
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => mainJson };
   };
-  return () => { global.fetch = orig; };
+  const restore = () => { global.fetch = orig; };
+  restore.calls = calls;
+  return restore;
 }
 const workersOk = (content) => ({
   response: {
@@ -185,36 +190,37 @@ describe('P2 sanitizeHistory：只排除命中泄漏模板的 assistant 消息',
   });
 });
 
-describe('P0-3 ask()：异常走 Workers 备用线（最多一次），不存异常正文', () => {
-  it('Q18 回归：主线路 length 截断＋复写指令 → 备用线干净答案，不带异常输出', async () => {
+describe('P0-3 ask()：异常直接报生成异常，不再走 Workers 备用线（2026-12-11 拆掉）', () => {
+  it('Q18 回归：主线路 length 截断＋复写指令 → 报“本次回答生成异常，请重试”，不调 Workers', async () => {
     const restore = stubFetch(
       { choices: [{ message: { content: LEAKED_Q18 }, finish_reason: 'length' }] },
       workersOk(WORKERS_CLEAN),
     );
     try {
-      const r = await ask({
-        model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-        historyMsgs: HIST_Q17, fallbackToWorkers: true,
-      });
-      assert.equal(r.fallback, true, '应走 Workers 备用线');
-      assert.equal(r.answer, WORKERS_CLEAN, '最终答案应是备用线的干净答案');
-      assert.ok(!r.answer.includes('要求：'), '正文不得含指令原文');
-      assert.ok(!r.answer.includes('严禁用'), '正文不得含指令原文');
-      assert.ok(!r.answer.includes('用户问题：'), '正文不得含复写的问答模板');
+      await assert.rejects(
+        ask({
+          model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
+          historyMsgs: HIST_Q17, isBuiltinLine: true,
+        }),
+        new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      );
+      assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
     } finally { restore(); }
   });
-  it('主线路只复写（finish_reason=stop）同样走恢复', async () => {
+  it('主线路只复写（finish_reason=stop）同样直接报生成异常', async () => {
     const restore = stubFetch(
       { choices: [{ message: { content: LEAKED_Q18 }, finish_reason: 'stop' }] },
       workersOk(WORKERS_CLEAN),
     );
     try {
-      const r = await ask({
-        model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-        historyMsgs: HIST_Q17, fallbackToWorkers: true,
-      });
-      assert.equal(r.fallback, true);
-      assert.equal(r.answer, WORKERS_CLEAN);
+      await assert.rejects(
+        ask({
+          model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
+          historyMsgs: HIST_Q17, isBuiltinLine: true,
+        }),
+        new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      );
+      assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
     } finally { restore(); }
   });
   it('主线路干净时不切备用', async () => {
@@ -225,13 +231,13 @@ describe('P0-3 ask()：异常走 Workers 备用线（最多一次），不存异
     try {
       const r = await ask({
         model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-        historyMsgs: HIST_Q17, fallbackToWorkers: true,
+        historyMsgs: HIST_Q17, isBuiltinLine: true,
       });
       assert.equal(r.fallback, false, '干净答案不得切备用');
       assert.match(r.answer, /列举法/);
     } finally { restore(); }
   });
-  it('备用线也异常 → 报“本次回答生成异常，请重试”，不返回异常正文', async () => {
+  it('主线路异常时直接报生成异常（Workers 回什么都不再看）', async () => {
     const restore = stubFetch(
       { choices: [{ message: { content: LEAKED_Q18 }, finish_reason: 'length' }] },
       workersOk(LEAKED_Q18),
@@ -240,16 +246,17 @@ describe('P0-3 ask()：异常走 Workers 备用线（最多一次），不存异
       await assert.rejects(
         ask({
           model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-          historyMsgs: HIST_Q17, fallbackToWorkers: true,
+          historyMsgs: HIST_Q17, isBuiltinLine: true,
         }),
         new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
       );
+      assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
     } finally { restore(); }
   });
 });
 
-describe('P0-3 askStream()：Q18 流式恢复（onReset 后重推）', () => {
-  it('流式主线路 length 截断＋复写 → onReset 后推备用线干净答案', async () => {
+describe('P0-3 askStream()：Q18 流式异常直接报生成异常，不再走 Workers 备用线', () => {
+  it('流式主线路 length 截断＋复写 → 报生成异常，不调 onReset、不调 Workers', async () => {
     const chunks = [
       sse({ choices: [{ delta: { content: '列举法和描述法。要求：教材内容只在与本轮问题和对话主题相关时才作为回答依据；' } }] }),
       sse({ choices: [{ delta: { content: '严禁用"第X页"三个字原文输出，严禁编造书名、页码或来源编号。' } }] }),
@@ -260,20 +267,21 @@ describe('P0-3 askStream()：Q18 流式恢复（onReset 后重推）', () => {
     try {
       const tokens = [];
       let resets = 0;
-      const r = await askStream({
-        model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-        historyMsgs: HIST_Q17, fallbackToWorkers: true,
-        onToken: (t) => tokens.push(t),
-        onReset: () => { resets += 1; },
-      });
-      assert.equal(r.fallback, true, '应走 Workers 备用线');
-      assert.equal(r.answer, WORKERS_CLEAN, '最终答案应是备用线的干净答案');
-      assert.ok(resets >= 1, '流式恢复前应调 onReset 清除异常占位内容');
-      assert.ok(!r.answer.includes('要求：'), '正文不得含指令原文');
-      assert.ok(tokens.length > 0, '主线路的词应已推过（恢复才需要 onReset）');
+      await assert.rejects(
+        askStream({
+          model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
+          historyMsgs: HIST_Q17, isBuiltinLine: true,
+          onToken: (t) => tokens.push(t),
+          onReset: () => { resets += 1; },
+        }),
+        new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      );
+      assert.equal(resets, 0, '不再切备用，onReset 不得被调');
+      assert.ok(tokens.length > 0, '主线路的词应已推过');
+      assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
     } finally { restore(); }
   });
-  it('流式备用线也异常 → 报“本次回答生成异常，请重试”', async () => {
+  it('流式主线路异常 → 报“本次回答生成异常，请重试”', async () => {
     const chunks = [
       sse({ choices: [{ delta: { content: LEAKED_Q18 } }] }),
       sse({ choices: [{ delta: {}, finish_reason: 'length' }] }),
@@ -284,11 +292,12 @@ describe('P0-3 askStream()：Q18 流式恢复（onReset 后重推）', () => {
       await assert.rejects(
         askStream({
           model: 'deepseek', question: Q18, aiKey: 'k', modelName: 'deepseek-flash',
-          historyMsgs: HIST_Q17, fallbackToWorkers: true,
+          historyMsgs: HIST_Q17, isBuiltinLine: true,
           onToken: () => {},
         }),
         new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
       );
+      assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
     } finally { restore(); }
   });
 });

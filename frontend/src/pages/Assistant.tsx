@@ -15,7 +15,7 @@ import {
   toggleConversationFavorite, batchDeleteConversations,
   getSettings, getAiKey, effectiveModelName, getCustomName, seedCustomModel, uploadImage, imgSrc, createMistake, getStats, listMistakes,
   getCurrentModel, setCurrentModel, hasManualModelChoice,
-  getLatestBriefing, getLatestShantouBoard, searchAvailability, ABNORMAL_ANSWER_MESSAGE,
+  getLatestBriefing, getLatestShantouBoard, searchAvailability, isPersistentAssistantError,
   type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard,
 } from '@api'
 import { toggleFav, isFav } from '../favs'
@@ -33,9 +33,9 @@ const MODELS = [
   { v: 'gemini', label: 'Gemini' },
   { v: 'openai', label: 'OpenAI' },
   { v: 'custom', label: '智谱' },
-  // Workers AI：站主自建的 Cloudflare 免费备用模型（llama-3.2-3b-instruct），
-  // 不用填 Key；平时默认走内置智谱，智谱挂了才自动切过来，这里也能直接选它。
-  { v: 'workers', label: 'Workers AI' },
+  // Workers AI 备用模型已去掉（2026-12-11 用户令“去掉，以后再接”）：菜单不再提供
+  // 'workers' 直选；老账号本地存量若还存着 'workers'，getCurrentModel 会按 'custom'
+  // 处理（见 api.ts），路由层也会重映射到内置线路（见 ai.js）。再接时把这一行加回来。
 ]
 
 // 'YYYY-MM-DD' → 「10月22日」：纯字符串拆拼，不用 Date，避免时区差一天（早报入口横条用）
@@ -968,7 +968,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
           // 新闻逐条渲染：partial 是当前完整全文，整体替换（不是追加）；
           // 普通问答不走 partial，full 仍由 onToken 追加。
           (text) => { if (isCurrent()) full = text },
-          // 切备用前：清空已推的半截主线路内容（full 和占位消息），再推备用答案
+          // onReset：备用链路断开后后端不再发 reset（2026-12-11 去掉 Workers 备用），回调保留待再接
           () => { if (isCurrent()) { full = ''; setMsgs((v) => v.map((m, i) => (i === aiIdx ? { ...m, content: '' } : m))) } },
         )
         stopFlush()
@@ -990,15 +990,15 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         reloadConvs()
       } catch (streamErr) {
         stopFlush()
-        // 生成异常（主线路＋备用线都复写了同一条指令/截断）：不回落整段 ask()，
-        // 不重问；删掉占位消息，就地留一句“本次回答生成异常，请重试”，不存档
+        // 生成异常或额度用完（主线路复写了同一条指令/截断，或额度用完）：不回落整段 ask()，
+        // 不重问；删掉占位消息，就地留一句提示，不存档
         // （第四轮 GPT 裁决缺陷 1 P0：异常不进历史；后端已排除了该文本进历史，
         // 前端这里同样不把它当作正常回答归档）。
-        if (streamErr instanceof Error && streamErr.message === ABNORMAL_ANSWER_MESSAGE && isCurrent()) {
+        if (streamErr instanceof Error && isPersistentAssistantError(streamErr.message) && isCurrent()) {
           setMsgs((v) => v.filter((_, i) => i !== aiIdx))
           setStreamingFor(-1)
           setMsgs((v) => [...v, {
-            role: 'assistant' as const, content: ABNORMAL_ANSWER_MESSAGE, createdAt: new Date().toISOString(),
+            role: 'assistant' as const, content: streamErr.message, createdAt: new Date().toISOString(),
           }])
           return
         }
@@ -1037,10 +1037,10 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       // 出错时：如果还在同一会话，移除用户消息并恢复图片、弹失败提示；已切走就不动也不弹（别在新会话里报旧会话的错）
       if (isCurrent()) {
         const msg = e instanceof Error ? e.message : '发送失败'
-        // 生成异常：问题留在对话里，留一句异常提示，不重问、不回落、不存档
-        if (msg === ABNORMAL_ANSWER_MESSAGE) {
+        // 生成异常或额度用完：问题留在对话里，留一句提示，不重问、不回落、不存档
+        if (isPersistentAssistantError(msg)) {
           setMsgs((v) => [...v, {
-            role: 'assistant' as const, content: ABNORMAL_ANSWER_MESSAGE, createdAt: new Date().toISOString(),
+            role: 'assistant' as const, content: msg, createdAt: new Date().toISOString(),
           }])
           setTypingFor(-1)
           return

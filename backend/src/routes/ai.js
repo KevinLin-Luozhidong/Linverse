@@ -2950,11 +2950,16 @@ router.post('/ask', ah(async (req, res) => {
     sendEvent('status', { text: statusText });
   };
 
+  // 备用链路已断开（2026-12-11 用户令“去掉 Workers AI 备用模型，以后要再接”）：
+  // 菜单已去掉 Workers AI 直选；老账号本地存量里若还存着 'workers'，按没选模型处理、
+  // 走内置线路（provider 代码留着，见 providers.js WORKERS_AI_URL 上方的再接说明）。
+  // model 是 const，用 reqModel 承载重映射后的值。
+  const reqModel = model === 'workers' ? '' : model;
   // 模型名：前端请求里带的为准（用户在设置里每个供应商自己选的，深度思考换推理模型也在前端算好）；
   // 自定义没带时才读设置表里的旧值（老版本兼容）；接口地址仍从设置表里取
   let endpoint = '';
   let modelName = reqModelName || '';
-  if (model === 'custom') {
+  if (reqModel === 'custom') {
     const s = await dao.getSettings(profileId);
     // 自定义没配地址/模型时默认走内置智谱：老账号（建行时还是旧默认）切到自定义也能直接用，不用先填地址
     endpoint = s.aiEndpoint || 'https://open.bigmodel.cn/api/paas/v4';
@@ -2965,17 +2970,14 @@ router.post('/ask', ah(async (req, res) => {
   // 没填 → 兜底走内置供应商的线路（供应商 + 地址 + 模型 + Key 全套换过去），
   // 不能拿内置 Key 去调用户线路的接口（比如拿智谱 Key 调 DeepSeek 会 401）。
   // 内置供应商由环境变量 AI_API_PROVIDER 定（默认智谱），Key 是 AI_API_KEY。
-  // 例外：model='workers' 是用户直接选的 Cloudflare Workers AI，不用 Key、
-  // 也不走内置兜底（否则选它还是会被内置智谱盖掉）。
-  // usedBuiltin：本次实际走的是内置线路——只有这时主线路失败才自动切 Workers AI
-  // 备用（见 providers.ask/askStream 的 fallbackToWorkers）；用户自填 Key 的
-  // 线路挂了不自动切，决定权在用户。
-  let effModel = model || 'deepseek';
+  // usedBuiltin：本次实际走的是内置线路——只用来告诉 providers 挑哪句额度文案
+  // （见 providers.ask/askStream 的 isBuiltinLine）；备用链路已断开，不再切 Workers。
+  let effModel = reqModel || 'deepseek';
   let effEndpoint = endpoint;
   let effModelName = modelName;
   let effAiKey = (aiKey || '').trim();
   let usedBuiltin = false;
-  if (!effAiKey && model !== 'workers') {
+  if (!effAiKey) {
     const builtin = getBuiltinLine();
     if (builtin.apiKey) {
       effModel = builtin.provider;
@@ -3269,7 +3271,7 @@ router.post('/ask', ah(async (req, res) => {
         searchProvider: effSearchProvider,
         searchKeySource: effSearchKeySource,
         historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
-        fallbackToWorkers: usedBuiltin,
+        isBuiltinLine: usedBuiltin,
         kbUsed,
         echoContext,
         sentSources: kbSentSources,
@@ -3324,7 +3326,7 @@ router.post('/ask', ah(async (req, res) => {
     searchKey: effSearchKey,
     searchProvider: effSearchProvider,
     searchKeySource: effSearchKeySource,
-    fallbackToWorkers: usedBuiltin,
+    isBuiltinLine: usedBuiltin,
     kbUsed,
     echoContext,
     sentSources: kbSentSources,

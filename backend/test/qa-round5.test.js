@@ -610,7 +610,9 @@ faqAnswer: '列举法和描述法。',
 };
 function stubFetch(mainJson, workersJson, streamChunks) {
 const orig = global.fetch;
+const calls = [];
 global.fetch = async (url) => {
+calls.push(String(url));
 const u = String(url);
 if (u.includes('ai.kevinlin.us.ci')) {
 return { ok: true, status: 200, headers: { get: () => null}, json: async () => workersJson};
@@ -636,7 +638,9 @@ releaseLock() {},
 }
 return { ok: true, status: 200, headers: { get: () => null}, json: async () => mainJson};
 };
-return () => { global.fetch = orig;};
+const restore = () => { global.fetch = orig;};
+restore.calls = calls;
+return restore;
 }
 const sse = (obj) => 'data: ' + JSON.stringify(obj) + '\n\n';
 const workersOk = (content) => ({
@@ -654,25 +658,27 @@ workersOk('备用答案'),
 try {
 const r = await realProviders.ask({
 model: 'deepseek', question: '集合有哪些表示方法？', aiKey: 'k', modelName: 'deepseek-flash',
-historyMsgs: [], fallbackToWorkers: false, echoContext: CTX,
+historyMsgs: [], isBuiltinLine: false, echoContext: CTX,
 });
 assert.equal(r.fallback, false);
 assert.equal(r.answer, '列举法和描述法。【教材来源1】');
 } finally { restore();}
 });
-it('ask()：答文不同的 echo 触发 abnormal，走 Workers 恢复', async () => {
+it('ask()：答文不同的 echo 触发 abnormal，不再走 Workers 恢复，直接报生成异常', async () => {
 const bad = '列举法和描述法。\n用户问题：集合有哪些表示方法？\n答：只有列举法。';
 const restore = stubFetch(
 { choices: [{ message: { content: bad}, finish_reason: 'stop'}]},
 workersOk('列举法和描述法。'),
 );
 try {
-const r = await realProviders.ask({
+await assert.rejects(
+() => realProviders.ask({
 model: 'deepseek', question: '集合有哪些表示方法？', aiKey: 'k', modelName: 'deepseek-flash',
-historyMsgs: [], fallbackToWorkers: true, echoContext: CTX,
-});
-assert.equal(r.fallback, true);
-assert.equal(r.answer, '列举法和描述法。');
+historyMsgs: [], isBuiltinLine: true, echoContext: CTX,
+}),
+new RegExp(ABNORMAL_ANSWER_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+);
+assert.ok(!restore.calls.some((u) => u.includes('ai.kevinlin.us.ci')), 'Workers 地址不得被请求');
 } finally { restore();}
 });
 it('askStream()：流式尾部 echo 被清理，done 答案即清理后文本', async () => {
@@ -684,7 +690,7 @@ const restore = stubFetch(null, workersOk('备用答案'), chunks);
 try {
 const r = await realProviders.askStream({
 model: 'deepseek', question: '集合有哪些表示方法？', aiKey: 'k', modelName: 'deepseek-flash',
-historyMsgs: [], fallbackToWorkers: false, echoContext: CTX,
+historyMsgs: [], isBuiltinLine: false, echoContext: CTX,
 onToken: () => {},
 });
 assert.equal(r.answer, '列举法和描述法。');

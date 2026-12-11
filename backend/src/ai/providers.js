@@ -72,6 +72,21 @@ const ABNORMAL_ANSWER_MESSAGE = '本次回答生成异常，请重试';
 // 第九轮点 5：异常须带机器可读原因（reason），调用方据此分流——
 // length 截断与指令泄漏／资料头倾倒／空回答是不同失效模式，不能只看统一的
 // abnormal_answer 字符串。reason 只用于内部分流，不改变对外文案与 code。
+// 额度用完文案（2026-12-11 备用链路拆掉后新增）：主线路报额度类错误时直接明说，
+// 不再悄悄切备用。两句按线路分：内置线路（站主 Key）用完 → 让用户填自己的 Key；
+// 用户自填 Key 的线路用完 → 让用户查自己 Key 的余额。前端就地显示、不重问、不存档，
+// 与 ABNORMAL_ANSWER_MESSAGE 同款处理（见 frontend/src/api.ts）。
+const BUILTIN_QUOTA_MESSAGE = '内置额度已用完，在设置里填自己的 Key 就可以继续提问';
+const USER_QUOTA_MESSAGE = '你的 Key 额度已用完，请检查 Key 的余额或换一个 Key';
+// 额度类错误判定（纯函数，可单测）：只认上游回包里的额度信号——402、或正文含
+// 余额/额度/quota/insufficient 字样。401 不算（多半是 Key 错，不是额度用完）；
+// 429 限流也不算（过一会儿自己恢复，不是额度用完）。providerErrorText 把状态码
+// 和正文都拼进 message，所以只看 message 就够了。
+function isQuotaExhaustedError(err) {
+  const m = String((err && err.message) || '');
+  if (/请求失败：402/.test(m)) return true;
+  return /余额不足|余额耗尽|额度不足|额度已用完|insufficient[_ ]balance|insufficient[_ ]quota|quota[_ ]exceeded|out of quota/i.test(m);
+}
 function abnormalAnswerError(reason) {
   const err = new Error(ABNORMAL_ANSWER_MESSAGE);
   err.code = 'abnormal_answer';
@@ -184,6 +199,22 @@ messages: [
 //   {response: {choices:[{message:{content:"…"}}], response:"…", model:"@cf/meta/llama-3.2-3b-instruct-v2", ...}}
 // 外层 response 里既有 choices 又有平铺的 response 字符串；两种都认，
 // 优先取平铺的 response（和 choices 里的内容是一样的）。
+// 【备用链路已断开】2026-12-11 用户令“去掉 Workers AI 备用模型，以后要再接”。
+// 断开点（只断调用链路，Worker、provider、配置都留着）：
+//   1. ask() / askStream() 的 catch 不再请求 askWorkersAI（原 fallbackToWorkers
+//      参数已改名为 isBuiltinLine，只用于额度提示选文案）。
+//   2. 路由层 ai.js：model='workers' 会被重映射到内置线路（见 usedBuiltin 处注释）。
+//   3. 前端 Assistant.tsx 的 MODELS 菜单去掉 'workers' 直选入口；“备用模型回答”
+//      角标与 fallback 字段保留（恒为 false），再接时不用补。
+// 再接时改回（小改动）：
+//   1. ask()/askStream() catch 里恢复“主线路失败 → askWorkersAI → validateFinalAnswer”
+//      （恢复前先确认 Workers 地址 WORKERS_AI_URL 仍有效）；
+//   2. ai.js 恢复 model='workers' 直选（去掉重映射）；
+//   3. 前端 MODELS 加回 { v: 'workers', label: 'Workers AI' }；
+//   4. 补测试：主线路失败 → fallback=true 且答案为备用答案。
+// Worker 本体：Cloudflare 账号 polesmini1，Worker 名 shiny-sun-e1f4，模型
+// @cf/meta/llama-3.2-3b-instruct，地址 https://ai.kevinlin.us.ci/（workers.dev 全坏，
+// 报 1101，只能用自定义域名）。askWorkersAI / parseWorkersAIResponse 未动。
 const WORKERS_AI_URL = (process.env.WORKERS_AI_URL || 'https://ai.kevinlin.us.ci/').replace(/\/+$/, '') || 'https://ai.kevinlin.us.ci';
 function parseWorkersAIResponse(data) {
   const r = data && data.response;
@@ -1808,13 +1839,15 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   return a;
 }
 
-async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, fallbackToWorkers, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
+async function ask({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
 // Key 由调用方（ai.js 路由层）解析好再传进来：用户填了当前线路的 Key 就走用户线路，
 // 没填就兜底走内置供应商的线路（供应商 + Key + 模型全套换过去）。这里不再直接读
 // 环境变量 AI_API_KEY——问答用的 Key 绝不能顺手拿去搜（搜索有自己的 Key 和额度）。
 // 例外：model='workers'（Cloudflare Workers AI）不用 Key，见 askWorkersAI。
-// fallbackToWorkers：路由层只在"当前走的是内置线路"时才传 true——用户自填 Key
-// 的线路挂了不自动切备用（不能悄悄拿站主的备用额度替用户线路兜底，决定权在用户）。
+// isBuiltinLine：路由层只在"当前走的是内置线路"时才传 true——只用来挑额度用完的
+// 文案（内置线路用 BUILTIN_QUOTA_MESSAGE，自填线路用 USER_QUOTA_MESSAGE）。
+// 备用链路已断开（2026-12-11 用户令）：主线路失败不再请求 Workers AI，见本文件
+// WORKERS_AI_URL 上方的再接说明。
 const key = aiKey || '';
 const started = Date.now();
 
@@ -1875,13 +1908,13 @@ console.error('[web_search] 搜索失败，降级为普通问答：', err && err
 }
 
 // 有 Key：按供应商分发（模型名是前端传来的有效名：用户选的，深度思考换推理模型也在前端算好）
-// 主线路失败 + 允许备用（当前走的是内置线路）→ 自动改走 Workers AI；
-// 备用也失败时报主线路的错（更有参考价值），不把备用的错盖上去。
-// 例外：主线路或备用答案被最终校验判为异常（复写指令/length 截断）时，
+// 主线路失败直接抛错，不再自动改走 Workers AI（备用链路已断开，见再接说明）。
+// 主线路或答案被最终校验判为异常（复写指令/length 截断）时，
 // 报“本次回答生成异常，请重试”，不把异常正文当答案返回。
+// 额度用完时报额度文案（isQuotaExhaustedError 判定），明说额度用完。
 let answer;
 let finishReason = null;
-let fallback = false;
+let fallback = false; // 备用链路已断开：恒为 false，字段保留供再接时恢复
 try {
   switch (model) {
     case 'deepseek':
@@ -1903,7 +1936,7 @@ try {
       throw new Error(`不支持的模型类型：${model}`);
   }
   // 最终校验（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在这里判，
-  // 抛错后由下面的 catch 走 Workers 备用（最多一次）。
+  // 抛错后由下面的 catch 直接抛出，不再走 Workers 备用。
   answer = await validateFinalAnswer(answer, finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
 } catch (err) {
   // 第六轮 GPT-A 裁决 7：调用契约错误是程序错误，不得用备用线掩盖，直接抛出。
@@ -1913,28 +1946,15 @@ try {
   if (isWordFindLengthError(err, qForSearch)) {
     return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
   }
-  if (fallbackToWorkers && model !== 'workers') {
-    try {
-      console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
-      const fb = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
-      answer = await validateFinalAnswer(fb.text, fb.finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
-      fallback = true;
-    } catch (fbErr) {
-      if (fbErr && fbErr.code === 'validate_contract') throw fbErr;
-      // 第九轮点 5：备用线自身 length 截断时同样直接返回找词拒答，不抛错。
-      if (isWordFindLengthError(fbErr, qForSearch)) {
-        return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
-      }
-      console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
-      if (fbErr && fbErr.code === 'abnormal_answer') throw fbErr;
-      throw err;
-    }
-  } else {
-    throw err;
+  // 备用链路已断开（2026-12-11）：主线路失败不再请求 Workers AI。
+  // 额度用完明说额度用完；其余失败原样抛（上游人话已在 providerErrorText 里）。
+  if (isQuotaExhaustedError(err)) {
+    throw new Error(isBuiltinLine ? BUILTIN_QUOTA_MESSAGE : USER_QUOTA_MESSAGE);
   }
+  throw err;
 }
   // 第七轮跟进 GPT 裁决包 3：找词硬门——validateFinalAnswer 清理之后、返回之前；
-  // 不通过直接改拒答，不触发备用（备用答案同样须过此门——同一返回点覆盖，不重试绕过）。
+  // 不通过直接改拒答。备用链路已断开（2026-12-11），不再有备用答案过此门。
   const gate = checkWordFindAnswer(answer, { question: qForSearch, imageUrl, sentSources });
   if (!gate.ok) answer = gate.answer;
 return { answer, thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback };
@@ -2103,13 +2123,14 @@ async function streamCustom({ question, imageUrl, aiKey, endpoint, modelName, de
 
 // 流式统一入口：与 ask() 同款分发，只是把回答一个词一个词推给 onToken；
 // 返回 { answer, thinkSeconds, webSearched }（answer 是全量文本，路由拿它存档）。
-async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, fallbackToWorkers, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
+async function askStream({ model, question, rawQuestion, imageUrl, deepThink, aiKey, endpoint, modelName, webSearch, searchKey, searchProvider, searchKeySource, historyMsgs, onToken, onStatus, onPartial, onReset, isBuiltinLine, kbUsed, echoContext, sentSources, maxTokens, proofGuidance }) {
   // Key 由调用方（ai.js 路由层）解析好再传进来，见 ask() 里的注释；这里不再直接读环境变量。
   // 例外：model='workers'（Cloudflare Workers AI）不用 Key。
+  // isBuiltinLine：只用来挑额度用完的文案（见 ask()）；备用链路已断开，不再请求 Workers AI。
   const key = aiKey || '';
   const started = Date.now();
   let answer = '';
-  let fallback = false;
+  let fallback = false; // 备用链路已断开：恒为 false，字段保留供再接时恢复
   // 新闻结构化时逐条推：模型出 JSON，写完一条就校验渲染一条推给前端，
   // 首条约 4 秒就出现，不用干等 20 秒才一次性出全文（用户嫌"好慢"的根因：
   // 以前出完才统一渲染，前面只显示"正在回答…"）。
@@ -2136,13 +2157,8 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
     onToken && onToken(t);
     pushedTokens = true;
   };
-  // 切备用前通知前端重置（清空已推的半截内容），再推备用答案；不通知就切，
-  // 备用答案会串在半截主线路答案后面。没推过词时不用通知。
-  const prepareFallback = () => {
-    if (pushedTokens && onReset) onReset();
-    answer = '';
-    pushedTokens = false;
-  };
+  // onReset：备用链路断开后不再触发（原来是切备用前通知前端清空半截内容）；
+  // 前端回调保留，再接时恢复。没推过词时本来也不用通知。
 
   // 没 Key 就直说，不推假词（workers 模型不用 Key，不走这条）
   if (!key && model !== 'workers') {
@@ -2191,12 +2207,9 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   }
 
   // 模型名是前端传来的有效名，直接分发
-  // 主线路失败 + 允许备用（当前走的是内置线路）→ 自动改走 Workers AI；
-  // 只能在还没推过词时切（answer 为空）：已经推了一半的词收不回来，切了会串成两段答案。
-  // Workers AI 不是流式：整段一次推给前端，前端照常显示。
-  // 备用也失败时报主线路的错（更有参考价值）。
+  // 主线路失败直接抛错，不再自动改走 Workers AI（备用链路已断开，见再接说明）。
   // 最终校验与 ask() 共用（第四轮 GPT 裁决 P0-3）：复写/length/空回答都在
-  // validateFinalAnswer 里判，抛错后由 catch 走 Workers 备用（最多一次）。
+  // validateFinalAnswer 里判，抛错后由 catch 直接抛出（不再走 Workers 备用）。
   let streamFinishReason = null;
   try {
     switch (model) {
@@ -2232,28 +2245,12 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
       if (pushedTokens && onReset) onReset();
       return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
     }
-    if (fallbackToWorkers && model !== 'workers') {
-      try {
-        console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
-        prepareFallback();
-        const fb = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams });
-        emit(fb.text);
-        answer = await validateFinalAnswer(answer, fb.finishReason, { newsMode, newsResults, diagrams, ...finalCheckOpts() });
-        fallback = true;
-      } catch (fbErr) {
-        if (fbErr && fbErr.code === 'validate_contract') throw fbErr;
-        // 第九轮点 5：备用线自身 length 截断时同样直接返回找词拒答，不抛错。
-        if (isWordFindLengthError(fbErr, qForSearch)) {
-          if (pushedTokens && onReset) onReset();
-          return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
-        }
-        console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
-        if (fbErr && fbErr.code === 'abnormal_answer') throw fbErr;
-        throw err;
-      }
-    } else {
-      throw err;
+    // 备用链路已断开（2026-12-11）：主线路失败不再请求 Workers AI。
+    // 额度用完明说额度用完；其余失败原样抛（上游人话已在 providerErrorText 里）。
+    if (isQuotaExhaustedError(err)) {
+      throw new Error(isBuiltinLine ? BUILTIN_QUOTA_MESSAGE : USER_QUOTA_MESSAGE);
     }
+    throw err;
   }
   // 第七轮跟进 GPT 裁决包 3：找词硬门（同 ask）；找词题终检通过后再一次性推词。
   const gate = checkWordFindAnswer(answer, { question: qForSearch, imageUrl, sentSources });
@@ -2314,6 +2311,6 @@ async function classifyRelevance(question, builtin) {
   }
 }
 
-module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
+module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
