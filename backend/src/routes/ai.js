@@ -871,10 +871,9 @@ function parseAnswerFacts(answer, qInfo, slots) {
 // 只覆盖“同一指标、相对同一参考对象”的数值比较（如 Q6 的氨基酸差异数）。
 // 不批准通用语义比较；“比较植物细胞和动物细胞的差异”没有可确认的数值指标，
 // 不进本模板；角色无法唯一解析时结果是“本模板无法确认”，不靠实体出现顺序猜测。
-function parseComparisonSlot(q, qInfo) {
-  if (!/差异|相比|比较|相差/.test(q)) return null;
-  const indicator = (qInfo.attributes || [])[0] || null;
-  if (!indicator) return null;
+// 比较主体／参考对象抽取（第九轮点 1：供 parseComparisonSlot 与来源侧槽位推断
+// inferComparisonSlot 共用；题干结构决定主体，指标与参考对象可后补）。
+function parseComparisonSubjects(q, qInfo) {
   // 段内实体按出现顺序取；每段只取最后出现的实体（“细胞色素 c 表里猕猴”一段
   // 里表名在前、主体在后，只认主体）。
   const entitiesInOrder = (seg) => {
@@ -899,7 +898,7 @@ function parseComparisonSlot(q, qInfo) {
   };
   let subjects = [];
   let reference = null;
-  const m = q.match(/(.+?)与(.+?)(的.+差异|相比|比较|相差)/);
+  const m = q.match(/(.+?)与(.+?)(的.*差异|相比|比较|相差)/);
   if (m) {
     if (/相比|比较/.test(m[3])) {
       // “A与B相比”：A、B 都是比较主体，参考对象不在题干里（留待来源表头确认）。
@@ -913,13 +912,22 @@ function parseComparisonSlot(q, qInfo) {
   } else {
     // 无“与”结构：“猕猴和狗的氨基酸差异各是多少”——主体在题干里，参考对象
     // 留待来源表头确认。
-    const dm = q.match(/(.+?)的.+差异/);
+    const dm = q.match(/(.+?)的.*差异/);
     if (!dm) return null;
     subjects = subjectsFromPart(dm[1]);
   }
   subjects = [...new Set(subjects)].filter((s) => s && s !== reference);
   if (subjects.length < 2) return null;
-  return { kind: 'comparison', subjects, reference, indicator };
+  return { subjects, reference };
+}
+
+function parseComparisonSlot(q, qInfo) {
+  if (!/差异|相比|比较|相差/.test(q)) return null;
+  const indicator = (qInfo.attributes || [])[0] || null;
+  if (!indicator) return null;
+  const sr = parseComparisonSubjects(q, qInfo);
+  if (!sr) return null;
+  return { kind: 'comparison', subjects: sr.subjects, reference: sr.reference, indicator };
 }
 
 // 答案侧数值配对（第八轮 GPT 裁决 A）：只认明确配对结构，不以最近实体猜配。
@@ -944,16 +952,21 @@ function parseComparisonFactsInUnit(uText, qInfo, slots) {
   };
   // 分句：逗号/顿号/分号/句号/换行切分；同一分句内主体与值相邻才算逐项明示。
   // normalizeFactText 已把全角标点转半角，分隔符须同时认半角与全角。
+  // 排除 span 是全文位置，须按分句在全文中的偏移换算——分句内下标直接比全文
+  // span 会误排除（第九轮跟进实测：“第108页”在文首时，后句的 11 也被排掉）。
+  let offset = 0;
   for (const clause of text.split(/[，。,；;！!？?、\n]/)) {
+    const lead = clause.length - clause.trimStart().length;
     const c = clause.trim();
-    if (!c) continue;
+    if (!c) { offset += clause.length + 1; continue; }
     const presentSubjects = subjects.filter((s) => c.includes(s));
     const nums = [];
     for (const m of c.matchAll(NUMBER_TOKEN_RE)) {
-      if (isExcluded(m.index)) continue;
+      if (isExcluded(offset + lead + m.index)) continue;
       const v = parseNumericToken(m[0]);
       if (v !== null) nums.push({ value: v, index: m.index });
     }
+    offset += clause.length + 1;
     if (!nums.length) continue;
     if (c.includes('分别') && presentSubjects.length >= 2 && presentSubjects.length === nums.length) {
       // “分别”结构：主体按出现顺序、数值按出现顺序配对。
@@ -1042,40 +1055,243 @@ function parseComparisonConclusions(answer, slot) {
   return out;
 }
 
-// 来源侧取值（第八轮 GPT 裁决 A）：从已发送来源的正文里按同一配对规则取值；
-// 同一主体在多源出现不同值 → 该主体歧义；参考对象可从来源表头补齐
-// （“与人的氨基酸差异数”这类表头）。
+// ---------- Markdown 表格按列配对（第九轮 GPT 裁决点 3） ----------
+// 只认“主体作列、指标作行”的表；主体作行、指标作列的转置表明确暂不支持
+// （不静默按列方案处理）。表格整块不得压成普通分句拼配。
+function splitTableCells(line) {
+  let s = String(line || '').trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map((c) => c.trim());
+}
+function isSeparatorRow(cells) {
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+// 识别连续 Markdown 表格块：表头行＋标准分隔行（---／:---／---:／:---:）＋
+// ≥1 数据行，表头／分隔行／数据行列数一致；缺列行丢弃。
+// 表格引导句（紧邻表头行的上一行含“如下表／如表／见下表”）算作表块的一部分，
+// 参考对象关系只从这里取（第九轮点 4）。
+function parseMarkdownTables(text) {
+  const lines = String(text || '').split('\n');
+  const tables = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (!/^\s*\|/.test(lines[i])) { i++; continue; }
+    const header = splitTableCells(lines[i]);
+    if (header.length < 2) { i++; continue; }
+    const sepLine = lines[i + 1];
+    if (sepLine == null || !/^\s*\|/.test(sepLine)) { i++; continue; }
+    const sep = splitTableCells(sepLine);
+    if (sep.length !== header.length || !isSeparatorRow(sep)) { i++; continue; }
+    const rows = [];
+    let j = i + 2;
+    while (j < lines.length && /^\s*\|/.test(lines[j])) {
+      const cells = splitTableCells(lines[j]);
+      if (cells.length === header.length) rows.push({ indicator: cells[0], cells: cells.slice(1) });
+      j++;
+    }
+    if (rows.length) {
+      let leadIn = null;
+      // 表格引导句：表头行之上最近的非空行含“如下表／如表／见下表”时，
+      // 算作表块的一部分（参考对象关系只从这里取，第九轮点 4）。
+      for (let k = i - 1; k >= 0; k--) {
+        const prev = lines[k].trim();
+        if (!prev) continue;
+        if (/如下表|如表|见下表|下表/.test(prev)) leadIn = prev;
+        break;
+      }
+      tables.push({ header, rows, leadIn });
+    }
+    i = j;
+  }
+  return tables;
+}
+// 指标格规范化：去单位后缀（“氨基酸差异/个”→“氨基酸差异”）。
+function normalizeIndicatorCell(cell) {
+  let s = normalizeFactText(cell || '').trim();
+  s = s.replace(/\/[^/]*$/, '').replace(/（[^）]*）$/, '').replace(/\([^)]*\)$/, '').trim();
+  return s;
+}
+// 不能当作指标的通用首格（序号／备注／年份等）。
+const GENERIC_INDICATOR_LABELS = new Set(['序号', '编号', '备注', '年份', '名称', '生物名称', '项目', '类别', '单位', '来源']);
+// 数值单元格：须恰好含一个可解析数值（区间／多数字／页码不认）；允许尾随单位。
+function parseTableValueCell(cell) {
+  let t = String(cell || '').trim();
+  if (!t) return null;
+  for (const u of KNOWN_UNITS) {
+    if (t.endsWith(u)) { t = t.slice(0, -u.length).trim(); break; }
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+|×10[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)?$/.test(t)) return null;
+  return parseNumericToken(t);
+}
+// 从一张表里按列配对比较值。返回 { pairs, indicator }：
+// - slot.indicator 已知：只用首格（去单位后缀后）与之相等的行；
+// - indicator 为空：表里恰好一行数值行且首格是明确指标描述时，用该行首格作指标；
+//   多候选指标行判歧义，不猜。数值行须与表头列对齐；同一主体多值由调用方判歧义。
+function extractTableComparisonPairs(table, slot) {
+  const subjects = (slot.subjects || []).map((s) => normalizeFactText(s));
+  const headerNorm = table.header.map((c) => normalizeFactText(c));
+  const colOf = new Map(); // subject -> 数值列下标
+  subjects.forEach((s) => {
+    const idx = headerNorm.indexOf(s, 1);
+    if (idx >= 1) colOf.set(s, idx - 1);
+  });
+  if (colOf.size < 2) return { pairs: [], indicator: null };
+  const indNorm = slot.indicator ? normalizeFactText(slot.indicator) : null;
+  let rowsToUse = [];
+  let indicator = null;
+  if (indNorm) {
+    rowsToUse = table.rows.filter((r) => normalizeIndicatorCell(r.indicator) === indNorm);
+    if (rowsToUse.length) indicator = slot.indicator;
+  } else {
+    const numericRows = table.rows.filter((r) => r.cells.some((c) => parseTableValueCell(c) !== null));
+    if (numericRows.length === 1 && !GENERIC_INDICATOR_LABELS.has(normalizeIndicatorCell(numericRows[0].indicator))) {
+      rowsToUse = numericRows;
+      indicator = normalizeIndicatorCell(numericRows[0].indicator);
+    }
+  }
+  const pairs = [];
+  for (const row of rowsToUse) {
+    for (const [s, col] of colOf) {
+      const v = parseTableValueCell(row.cells[col]);
+      if (v !== null) pairs.push({ subject: s, value: v });
+    }
+  }
+  return { pairs, indicator };
+}
+
+// 参考对象别名规范化（第九轮点 4：题目“人”与来源“人类”须同一规则，否则放弃推断）。
+const REFERENCE_ALIASES = { '人类': '人' };
+// 从一块文本里取“与 R 的指标”关系候选：R 取“与”后第一个“的”之前的串，
+// “的”与“差异”之间须在同一行内（不得跨句、跨行，最多 20 字，只认指标类文字），
+// R 不得含换行或数字（“遗传与进化／第6章”这类书名、章节号不是参考对象）。
+// R 不能等于任一主体、不能含主体片段、不能只是指标词／单位／表格栏目名。
+function extractRefCandidates(blockText, slot) {
+  const out = [];
+  const subjects = (slot.subjects || []).map((s) => normalizeFactText(s));
+  const indicator = slot.indicator ? normalizeFactText(slot.indicator) : '';
+  for (const m of String(blockText || '').matchAll(/与([^的]{1,12})的([^。；\n]{0,20}?)(?:氨基酸)?差异/g)) {
+    let r = normalizeFactText(m[1].trim());
+    if (!r || /[\n\r\d]/.test(r)) continue;
+    if (REFERENCE_ALIASES[r]) r = REFERENCE_ALIASES[r];
+    if (subjects.includes(r)) continue;
+    if (subjects.some((s) => r.includes(s))) continue;
+    if (indicator && r === indicator) continue;
+    if (/氨基酸差异|生物名称|序号|备注|年份/.test(r)) continue;
+    if (KNOWN_UNITS.includes(r)) continue;
+    if (!out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+// 来源侧取值（第八轮 GPT 裁决 A＋第九轮点 3／点 4）：从已发送来源的正文里按
+// 同一配对规则取值；同一主体在多源出现不同值 → 该主体歧义。
+// 表格配对（点 3）与分句配对（标注“X：n”形态等）并用；参考对象只取自与当前
+// 主体、数值同块的表格引导句或图片标注块（点 4），不再按来源顺序取首个正则命中。
+// 多候选参考对象冲突 → headerRef=null；无合格候选 → headerRef=null，禁止编 fallback。
+// 返回 { values, ambiguousSubjects, headerRef, indicators }：indicators 是表格配对
+// 实际用到的指标集合（供槽位推断判断多指标冲突）。
 function extractSourceComparisonValues(slot, sentSources, qInfo) {
   const values = new Map(); // subject -> { value, sourceNo }
   const ambiguousSubjects = new Set();
-  let headerRef = null;
+  const indicators = new Set();
+  const headerRefs = new Set();
+  let headerRefConflict = false;
+  const addPair = (subject, value, sourceNo) => {
+    if (!values.has(subject)) values.set(subject, { value, sourceNo });
+    else if (values.get(subject).value !== value) ambiguousSubjects.add(subject);
+  };
+  const addRefCandidates = (blockText) => {
+    for (const r of extractRefCandidates(blockText, slot)) {
+      if (headerRefs.has(r)) continue;
+      if (headerRefs.size > 0) headerRefConflict = true;
+      headerRefs.add(r);
+    }
+  };
   const sources = Array.isArray(sentSources) ? sentSources : [];
   sources.forEach((s, si) => {
     const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
     const sourceNo = s && s.sourceNo != null ? s.sourceNo : si + 1;
     for (const part of parts) {
-      if (!headerRef) {
-        const hm = String(part).match(/与(.+?)的(?:氨基酸)?差异/);
-        if (hm) headerRef = normalizeFactText(hm[1].trim());
+      // (a) Markdown 表格按列配对（第九轮点 3）。
+      for (const table of parseMarkdownTables(part)) {
+        const { pairs, indicator } = extractTableComparisonPairs(table, slot);
+        if (indicator) indicators.add(indicator);
+        for (const p of pairs) addPair(p.subject, p.value, sourceNo);
+        // (b) 表头型参考对象候选（第九轮点 4）：只取表格引导句。
+        if (table.leadIn) addRefCandidates(table.leadIn);
       }
+      // (c) 图片标注块（第九轮点 4）：含“标注：”的 part 整体算一个标注块。
+      if (/标注[：:]/.test(part)) addRefCandidates(part);
+      // (d) 既有分句配对（标注“X：n”形态等）。
       for (const p of parseComparisonFactsInUnit(part, qInfo, [slot])) {
-        if (!values.has(p.subject)) values.set(p.subject, { value: p.value, sourceNo });
-        else if (values.get(p.subject).value !== p.value) ambiguousSubjects.add(p.subject);
+        addPair(p.subject, p.value, sourceNo);
       }
     }
   });
-  return { values, ambiguousSubjects, headerRef };
+  let headerRef = null;
+  if (!headerRefConflict && headerRefs.size === 1) headerRef = [...headerRefs][0];
+  return { values, ambiguousSubjects, headerRef, indicators };
 }
 
 const COMPARISON_UNKNOWN_ANSWER = '现有教材材料不足以确认比较结论。';
-// 确定性比较句（第八轮 GPT 裁决 A）：数值与关系已唯一确认时输出由这些值确定的
-// 比较句；仍有歧义或缺证时输出固定无法确认说明，不继续猜测。
-function comparisonFallback(slot, sentSources, qInfo) {
-  const src = extractSourceComparisonValues(slot, sentSources, qInfo);
+// 第九轮点 2：相关证据存在但解析失败时的澄清文案——只在确实识别到相关表格时
+// 才提“表格”，否则仍用保守的无法确认文案（COMPARISON_UNKNOWN_ANSWER）。
+const COMPARISON_CLARIFY_TABLE_ANSWER = '教材里有相关的比较表格，但我没能确认其中每个主体的具体数值，因此无法确认比较结论。';
+// 第九轮点 2：比较证据状态判断——
+// 'parsed'（值已唯一配出）、'parse-failed'（相关证据块存在但未能唯一配对）、
+// 'conflict'（同一主体多值冲突）、'missing'（无相关证据块）。
+// “主体名出现过”不够：相关证据块须在同一块内同时有全部主体＋指标／表头＋
+// 数值行或“主体：数值”标注；只有一个主体在块里出现算材料缺失。
+function assessComparisonEvidence(slot, sentSources, qInfo, src) {
+  const subjects = (slot.subjects || []).map((s) => normalizeFactText(s));
+  const srcInfo = src || extractSourceComparisonValues(slot, sentSources, qInfo);
+  if (subjects.some((s) => srcInfo.ambiguousSubjects.has(s))) return { state: 'conflict', hasTable: false };
+  if (subjects.every((s) => srcInfo.values.has(s))) return { state: 'parsed', hasTable: false };
+  let hasTable = false;
+  let relevant = false;
+  const sources = Array.isArray(sentSources) ? sentSources : [];
+  for (const s of sources) {
+    const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
+    for (const part of parts) {
+      for (const table of parseMarkdownTables(part)) {
+        const headerNorm = table.header.map((c) => normalizeFactText(c));
+        if (!subjects.every((sub) => headerNorm.includes(sub))) continue;
+        const indNorm = slot.indicator ? normalizeFactText(slot.indicator) : null;
+        const hasIndicatorRow = indNorm
+          ? table.rows.some((r) => normalizeIndicatorCell(r.indicator) === indNorm)
+          : table.rows.length > 0;
+        const hasNumericRow = table.rows.some((r) => r.cells.some((c) => parseTableValueCell(c) !== null));
+        if (hasIndicatorRow && hasNumericRow) { relevant = true; hasTable = true; }
+      }
+      if (/标注[：:]/.test(part)) {
+        const norm = normalizeFactText(part);
+        if (!subjects.every((sub) => norm.includes(sub))) continue;
+        const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const hasAnnotations = subjects.some((sub) => new RegExp(`${esc(sub)}[：:]\\s*\\d`).test(part));
+        if (hasAnnotations) relevant = true;
+      }
+    }
+  }
+  return relevant ? { state: 'parse-failed', hasTable } : { state: 'missing', hasTable: false };
+}
+// 确定性比较句（第八轮 GPT 裁决 A＋第九轮点 2）：数值与关系已唯一确认时输出由
+// 这些值确定的比较句；仍有歧义或缺证时不继续猜测——相关证据存在但解析失败时
+// 输出澄清文案，材料缺失或值冲突时输出固定无法确认说明；绝不 fail-open。
+// srcOverride：调用方已算好的来源取值（checkComparisonAnswer 复用同一份，避免重复解析）。
+function comparisonFallback(slot, sentSources, qInfo, srcOverride) {
+  const src = srcOverride || extractSourceComparisonValues(slot, sentSources, qInfo);
   const reference = slot.reference || src.headerRef || null;
-  if (!reference) return COMPARISON_UNKNOWN_ANSWER;
+  if (!reference) {
+    const ev = assessComparisonEvidence(slot, sentSources, qInfo, src);
+    return ev.state === 'parse-failed' && ev.hasTable ? COMPARISON_CLARIFY_TABLE_ANSWER : COMPARISON_UNKNOWN_ANSWER;
+  }
   const missing = (slot.subjects || []).filter((s) => !src.values.has(s) || src.ambiguousSubjects.has(s));
-  if (missing.length) return COMPARISON_UNKNOWN_ANSWER;
+  if (missing.length) {
+    const ev = assessComparisonEvidence(slot, sentSources, qInfo, src);
+    if (ev.state === 'parse-failed' && ev.hasTable) return COMPARISON_CLARIFY_TABLE_ANSWER;
+    return COMPARISON_UNKNOWN_ANSWER;
+  }
   const vals = slot.subjects.map((s) => ({ subject: s, ...src.values.get(s) }));
   const ind = slot.indicator || '差异';
   const parts = vals.map((x) => `${x.subject}与${reference}的${ind}是${x.value}`);
@@ -1091,40 +1307,91 @@ function comparisonFallback(slot, sentSources, qInfo) {
   return `根据教材，${parts.join('，')}，${tail}${marker}`;
 }
 
-// 整题比较核验（第八轮 GPT 裁决 A）：比较结论与已确认来源冲突时，本题比较核验
+// 第九轮 GPT 裁决点 1：严格来源侧推断——题含比较触发词、题干结构已定主体，
+// 且已发送来源中存在唯一、同指标、同参考对象、可配对数值证据块时，才补建槽位。
+// 证据块须同时满足：匹配全部主体、确认共同参考对象（或题干已有）、确认比较指标、
+// 为每个主体唯一配出数值、数值来自同一张表／同一组“标注：主体：数值”记录。
+// 多表多指标冲突判歧义，不建槽位；非数值比较（来源无同一指标下的数值配对）不建槽位。
+// 复用点 3 的表格解析结果，不另写宽松猜测逻辑。
+function inferComparisonSlot(question, topicQuestion, qInfo, sentSources) {
+  const q = [...new Set([(question || '').trim(), (topicQuestion || '').trim()].filter(Boolean))].join(' ');
+  if (!/差异|相比|比较|相差/.test(q)) return null;
+  const sr = parseComparisonSubjects(q, qInfo);
+  if (!sr || sr.subjects.length < 2) return null;
+  const subjects = sr.subjects;
+  const probe = { kind: 'comparison', subjects, indicator: null, reference: sr.reference || null };
+  const src = extractSourceComparisonValues(probe, sentSources, qInfo);
+  // 每个主体须唯一配出数值（多值冲突不成）。
+  if (subjects.some((s) => !src.values.has(s) || src.ambiguousSubjects.has(s))) return null;
+  // 指标须唯一：表格路径已收进 src.indicators；纯标注形态从含配对值的标注块
+  // 文本里取唯一属性词（须恰好一个，否则判歧义）。
+  const indicators = new Set(src.indicators || []);
+  if (!indicators.size) {
+    const sources = Array.isArray(sentSources) ? sentSources : [];
+    for (const s of sources) {
+      const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
+      for (const part of parts) {
+        if (!/标注[：:]/.test(part)) continue;
+        const facts = parseComparisonFactsInUnit(part, qInfo, [probe]);
+        if (!subjects.every((sub) => facts.some((f) => f.subject === normalizeFactText(sub)))) continue;
+        const found = QUESTION_ATTR_PHRASES.filter((a) => String(part).includes(a));
+        for (const a of found) indicators.add(a);
+      }
+    }
+  }
+  if (indicators.size !== 1) return null;
+  const indicator = [...indicators][0];
+  const reference = sr.reference || src.headerRef || null;
+  if (!reference) return null;
+  return { kind: 'comparison', subjects, reference, indicator, inferred: true };
+}
+
+// 整题比较核验（第八轮 GPT 裁决 A＋第九轮点 1／点 2／点 3）：比较结论与已确认来源冲突时，本题比较核验
 // 失败，不得通过其他引用格式取得“已核验”背书；错误正文须拦截（只禁一张卡不够）。
 // 返回 { ok, answer }：ok 为 false 时 answer 是确定性比较句（值已唯一确认）或
-// 固定无法确认说明（仍有歧义或缺证）。不适用（无 comparison 槽位／参考对象无法
-// 确认）时 ok 为 true。
+// 固定无法确认说明（仍有歧义或缺证）或澄清文案（相关证据存在但解析失败）。
+// 不适用（无 comparison 槽位且推断不出／参考对象无法确认）时 ok 为 true。
 function checkComparisonAnswer(answer, ctx) {
   const slots = ctx.slots || [];
-  const slot = slots.find((s) => s.kind === 'comparison');
-  if (!slot) return { ok: true, applicable: false };
+  let slot = slots.find((s) => s.kind === 'comparison');
   const qInfo = ctx.qInfo;
   const sentSources = Array.isArray(ctx.sentSources) ? ctx.sentSources : [];
+  if (!slot) {
+    // 第九轮点 1：无槽位时在入口做严格来源侧推断；推断不出则门禁不适用。
+    slot = inferComparisonSlot(ctx.question, ctx.topicQuestion, qInfo, sentSources);
+    if (!slot) return { ok: true, applicable: false };
+  }
   const text = String(answer || '');
-  const fail = (reason) => ({ ok: false, reason, answer: comparisonFallback(slot, sentSources, qInfo) });
+  // 来源侧取值（表格＋标注＋分句），第 2 步绑定与第 4 步补值共用同一份（第九轮点 3）。
+  const src = extractSourceComparisonValues(slot, sentSources, qInfo);
+  const fail = (reason) => ({ ok: false, reason, answer: comparisonFallback(slot, sentSources, qInfo, src) });
   // 1. 答案配对：同一主体出现不同值 → 答案自相矛盾。
-  const pairFacts = parseAnswerFacts(text, qInfo, slots).filter((f) => f.kind === 'comparison' && f.status === 'parsed');
+  const pairFacts = parseAnswerFacts(text, qInfo, [slot]).filter((f) => f.kind === 'comparison' && f.status === 'parsed');
   const answerValues = new Map();
   for (const p of pairFacts) {
     if (answerValues.has(p.subject) && answerValues.get(p.subject) !== p.value) return fail('conflict-values');
     answerValues.set(p.subject, p.value);
   }
-  // 2. 答案配对须绑定到来源（数字须与来源一致）。
+  // 2. 答案配对须绑定到来源（数字须与来源一致）：先查表格／标注解析结果
+  // （第九轮点 3：bindFactToSource 的旧分句逻辑配不上 p103 表格，须同步改成
+  // 用表格配对结果，否则 p103-only 全路径不闭合）；来源无唯一解析值时，
+  // 再走旧分句绑定。
   const boundSources = new Map(); // subject -> sourceNo
   for (const [subject, value] of answerValues) {
     const fact = { kind: 'comparison', subject, value, status: 'parsed' };
     let hit = null;
-    sentSources.forEach((s, si) => {
-      const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
-      if (hit == null && bindFactToSource(fact, parts, qInfo)) hit = s && s.sourceNo != null ? s.sourceNo : si + 1;
-    });
+    if (src.values.has(subject) && !src.ambiguousSubjects.has(subject)) {
+      if (src.values.get(subject).value === value) hit = src.values.get(subject).sourceNo;
+    } else {
+      sentSources.forEach((s, si) => {
+        const parts = Array.isArray(s.bodyParts) ? s.bodyParts : [];
+        if (hit == null && bindFactToSource(fact, parts, qInfo)) hit = s && s.sourceNo != null ? s.sourceNo : si + 1;
+      });
+    }
     if (hit == null) return fail('pair-not-in-source');
     boundSources.set(subject, hit);
   }
-  // 3. 来源侧取值＋参考对象确认。
-  const src = extractSourceComparisonValues(slot, sentSources, qInfo);
+  // 3. 来源侧取值＋参考对象确认（复用上一步的 src）。
   const reference = slot.reference || src.headerRef || null;
   if (!reference) return { ok: true, applicable: false }; // 参考对象无法确认：本模板无法确认，不拦
   // 4. 比较用值：答案配对优先（已绑定），缺失的从来源补（来源值须唯一一致）。
@@ -1133,7 +1400,7 @@ function checkComparisonAnswer(answer, ctx) {
     if (answerValues.has(s)) values.set(s, { value: answerValues.get(s), sourceNo: boundSources.get(s) });
     else if (src.values.has(s) && !src.ambiguousSubjects.has(s)) values.set(s, src.values.get(s));
   }
-  if (slot.subjects.some((s) => !values.has(s))) return { ok: false, reason: 'missing-values', answer: COMPARISON_UNKNOWN_ANSWER };
+  if (slot.subjects.some((s) => !values.has(s))) return fail('missing-values');
   // 5. 结论校验：每个肯定结论须与比较值一致；两个相反结论不能取其中一个通过。
   const v = (s) => values.get(s).value;
   const closerOf = (a, b) => (v(a) < v(b) ? a : (v(a) > v(b) ? b : null)); // 差异数指标：更小＝更接近
@@ -3307,4 +3574,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer };

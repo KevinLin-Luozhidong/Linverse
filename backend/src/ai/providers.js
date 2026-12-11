@@ -69,9 +69,13 @@ const INJECTED_INSTRUCTION_SENTENCES = [
 ];
 // 生成异常文案：备用线也失败时，前后端统一显示这一句，不存档、不进历史。
 const ABNORMAL_ANSWER_MESSAGE = '本次回答生成异常，请重试';
-function abnormalAnswerError() {
+// 第九轮点 5：异常须带机器可读原因（reason），调用方据此分流——
+// length 截断与指令泄漏／资料头倾倒／空回答是不同失效模式，不能只看统一的
+// abnormal_answer 字符串。reason 只用于内部分流，不改变对外文案与 code。
+function abnormalAnswerError(reason) {
   const err = new Error(ABNORMAL_ANSWER_MESSAGE);
   err.code = 'abnormal_answer';
+  if (reason) err.reason = reason;
   return err;
 }
 // 输出端复写判定（纯函数，可单测）：finish_reason=length，或答案逐字复写了
@@ -128,6 +132,10 @@ function sanitizeHistory(history) {
       const cleaned = m.content.replace(DIAGRAM_FENCE_RE, '');
       const t = cleaned.trim();
       if (!t || t === REFUSAL_ANSWER || t.startsWith(REFUSAL_ANSWER)) return null;
+      // 第九轮点 5：找词 length 截断拒答同样不进历史（与 REFUSAL_ANSWER 同款处理，
+      // 避免后续模型把旧拒答当作事实或继续复述）。
+      if (t === WORD_FIND_REFUSAL || t.startsWith(WORD_FIND_REFUSAL)
+        || t === WORD_FIND_REFUSAL_NO_IMAGE || t.startsWith(WORD_FIND_REFUSAL_NO_IMAGE)) return null;
       if (!hasProseText(cleaned)) return null;
       // P2 历史卫生（2026-12-10 第四轮 GPT 裁决）：构造送模历史时排除命中
       // 已确认泄漏模板的 assistant 消息（逐字复写了本次注入的指令长句）；
@@ -1448,11 +1456,32 @@ function stripTrailingPromptEcho(answer, context = {}) {
 // 只对明确找词意图生效，普通词汇表、语法表、图片 OCR、让模型列举单词不触发。
 // 定位口径：横向正向、横向反向、纵向（自上而下）；不含对角线，不改写、不变形、不近似。
 const WORD_FIND_QUESTION_RE = /找词|圈词|单词搜索|字母矩阵|找单词|圈出|word\s*search/i;
+// 第九轮点 5：真实 Q13“请从英语练习册的单词矩阵中找出单词，列出你找到的单词”
+// 原正则返回 false——“单词矩阵＋找出／列出找到的单词”组合必须命中；
+// 单纯“列出五个单词”“列举动词”不得命中（矩阵语境外的列词不是找词题）。
+const WORD_MATRIX_RE = /单词矩阵|字母矩阵/;
+const WORD_MATRIX_FIND_RE = /找出|找到|找.{0,4}单词/;
+const WORD_LIST_FOUND_RE = /列出.{0,10}找到的单词/;
 function isWordFindQuestion(question) {
-  return WORD_FIND_QUESTION_RE.test(String(question || ''));
+  const q = String(question || '');
+  if (WORD_FIND_QUESTION_RE.test(q)) return true;
+  if (WORD_MATRIX_RE.test(q) && WORD_MATRIX_FIND_RE.test(q)) return true;
+  if (WORD_LIST_FOUND_RE.test(q)) return true;
+  return false;
 }
 const WORD_FIND_REFUSAL = '这道找词题我没能在所引教材矩阵中确认这些词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。';
 const WORD_FIND_REFUSAL_NO_IMAGE = '我没有收到对应图片，现有材料只有图片描述，不能确认图片中的词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。';
+// 第九轮点 5：找词题 length 截断的直接拒答（不经 Workers 备用、不抛异常，
+// 由路由层作为正常回答存档）。有图／无图两条文案与 checkWordFindAnswer 共用；
+// 拒答本身不是模型声称找到的词，不过 checkWordFindAnswer。
+function wordFindLengthRefusal(imageUrl) {
+  return imageUrl ? WORD_FIND_REFUSAL : WORD_FIND_REFUSAL_NO_IMAGE;
+}
+// length 截断的找词题异常判定：须同时满足 abnormal_answer ＋ reason=length ＋
+// 找词题；length 以外的 abnormal（泄漏／资料头／空回答）不分流。
+function isWordFindLengthError(err, question) {
+  return !!err && err.code === 'abnormal_answer' && err.reason === 'length' && isWordFindQuestion(question);
+}
 // 无实际图片输入时禁止的视觉断言（声称直接看到了图片；“图片描述”本身不算）。
 const VISUAL_CLAIM_RE = /图片中可以看到|根据提供的图片(?!描述)|图中有|从图片[中上里]|图片显示|我看到.{0,8}图片|亲眼看到/;
 
@@ -1652,14 +1681,14 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   let a = newsMode ? renderNewsAnswer(raw, newsResults) : raw;
   a = await sanitizeDiagramAnswer(a);
   if (!diagrams) a = await dropDiagramFences(a);
-  // 2. length 始终立即异常。
-  if (finishReason === 'length') throw abnormalAnswerError();
+  // 2. length 始终立即异常（带机器可读原因，供 ask/askStream 分流，第九轮点 5）。
+  if (finishReason === 'length') throw abnormalAnswerError('length');
   // 3. 预识别 Form B（未剥头、未裁剪的文本上核实）。
   let formBPlan = null;
   if (echoContext) formBPlan = planVerifiedEcho(a, echoContext);
   // 4. 原文泄漏检查：只豁免已核实模板分界句的对应位置；前缀、问句、尾答及
   // 其他位置的任何注入句仍立即异常。未能证明尾块可删时不给豁免。
-  if (hasInstructionLeak(a, formBPlan && formBPlan.verified ? formBPlan.exemptRanges : [])) throw abnormalAnswerError();
+  if (hasInstructionLeak(a, formBPlan && formBPlan.verified ? formBPlan.exemptRanges : [])) throw abnormalAnswerError('instruction-leak');
   // 5. 资料头护栏（未裁剪 echo 的文本上执行，保留正文倾倒、混合行等否决条件）。
   // 有条件剥头（第五轮跟进 GPT 裁决：方案 (a) 受限 (a1)）：完整来源头复写仅构成
   // 可独立删除的元数据行、且不伴随来源正文倾倒时，删行保留其余答案；其他情形
@@ -1668,15 +1697,15 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
   // 用户明确要求复现资料头或来源清单时跳过本护栏。
   if (!skipHeaderGuard && hasHeaderDump(a, heads)) {
     const stripped = stripHeaderDumpLines(a, heads);
-    if (!stripped || stripped.text == null) throw abnormalAnswerError();
+    if (!stripped || stripped.text == null) throw abnormalAnswerError('header-dump');
     a = stripped.text;
     // 剥后仍有完整来源头 → 异常拦截；剥后无正文 → 异常流程（备用线恢复）。
-    if (hasHeaderDump(a, heads)) throw abnormalAnswerError();
-    if (!(await answerHasProse(a))) throw abnormalAnswerError();
+    if (hasHeaderDump(a, heads)) throw abnormalAnswerError('header-dump');
+    if (!(await answerHasProse(a))) throw abnormalAnswerError('empty');
     // 6 前置：剥头若改变了匹配依据，必须重新确认尾块满足条件。
     if (formBPlan && formBPlan.verified && echoContext) {
       const replan = planVerifiedEcho(a, echoContext);
-      if (!replan.verified) throw abnormalAnswerError();
+      if (!replan.verified) throw abnormalAnswerError('header-dump');
       formBPlan = replan;
     }
   }
@@ -1685,12 +1714,12 @@ async function validateFinalAnswer(raw, finishReason, { newsMode, newsResults, d
     const cleaned = stripTrailingPromptEcho(a, echoContext);
     if (cleaned !== a) {
       a = cleaned;
-      if (!(await answerHasProse(a))) throw abnormalAnswerError();
+      if (!(await answerHasProse(a))) throw abnormalAnswerError('empty');
     }
   }
   // 7. 分隔符清理；对最终文本再次检查指令泄漏和有效正文。
   a = stripTrailingSeparators(a);
-  if (isAbnormalAnswer(a, null)) throw abnormalAnswerError();
+  if (isAbnormalAnswer(a, null)) throw abnormalAnswerError('instruction-leak');
   if (!(await answerHasProse(a))) throw new Error('模型返回了空回答');
   return a;
 }
@@ -1793,6 +1822,11 @@ try {
 } catch (err) {
   // 第六轮 GPT-A 裁决 7：调用契约错误是程序错误，不得用备用线掩盖，直接抛出。
   if (err && err.code === 'validate_contract') throw err;
+  // 第九轮点 5：找词题主线 length 截断 → 直接返回找词拒答，不请求 Workers，
+  // fallback=false；length 以外的 abnormal（泄漏／资料头／空回答）不分流。
+  if (isWordFindLengthError(err, qForSearch)) {
+    return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
+  }
   if (fallbackToWorkers && model !== 'workers') {
     try {
       console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
@@ -1801,6 +1835,10 @@ try {
       fallback = true;
     } catch (fbErr) {
       if (fbErr && fbErr.code === 'validate_contract') throw fbErr;
+      // 第九轮点 5：备用线自身 length 截断时同样直接返回找词拒答，不抛错。
+      if (isWordFindLengthError(fbErr, qForSearch)) {
+        return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
+      }
       console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
       if (fbErr && fbErr.code === 'abnormal_answer') throw fbErr;
       throw err;
@@ -2097,6 +2135,13 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
   } catch (err) {
     // 第六轮 GPT-A 裁决 7：调用契约错误是程序错误，不得用备用线掩盖，直接抛出。
     if (err && err.code === 'validate_contract') throw err;
+    // 第九轮点 5：找词题主线 length 截断 → 直接拒答，不请求 Workers。
+    // 找词题默认先缓存输出（bufferWordFind），半截内容一般未推送；若已推送，
+    // 拒答前先发 reset，不能让截断词表短暂显示。
+    if (isWordFindLengthError(err, qForSearch)) {
+      if (pushedTokens && onReset) onReset();
+      return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
+    }
     if (fallbackToWorkers && model !== 'workers') {
       try {
         console.warn('[fallback] 主线路失败，改走 Workers AI：', err && err.message ? err.message : err);
@@ -2107,6 +2152,11 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
         fallback = true;
       } catch (fbErr) {
         if (fbErr && fbErr.code === 'validate_contract') throw fbErr;
+        // 第九轮点 5：备用线自身 length 截断时同样直接返回找词拒答，不抛错。
+        if (isWordFindLengthError(fbErr, qForSearch)) {
+          if (pushedTokens && onReset) onReset();
+          return { answer: wordFindLengthRefusal(imageUrl), thinkSeconds: Number(((Date.now() - started) / 1000).toFixed(1)), webSearched, searchError, fallback: false };
+        }
         console.error('[fallback] Workers AI 也失败：', fbErr && fbErr.message ? fbErr.message : fbErr);
         if (fbErr && fbErr.code === 'abnormal_answer') throw fbErr;
         throw err;
@@ -2176,4 +2226,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE };
 // 导出纯函数供自动化测试
-module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape };
+module.exports._test = { resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape };
