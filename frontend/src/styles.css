@@ -1169,6 +1169,23 @@ body {
 .more-row:active { transform: scale(0.99); background: var(--blue-soft); }
 .more-row + .more-row { border-top: 1px solid var(--line); }
 .more-row .chev { margin-left: auto; color: var(--ink3); display: flex; }
+/* 个人中心「安装 Linverse」卡（PWA） */
+.install-card { margin-top: 14px; padding: 15px 16px; }
+.install-row { display: flex; align-items: center; gap: 12px; }
+.install-title { font-size: calc(15px * var(--fss)); font-weight: 600; color: var(--ink); }
+.install-sub { font-size: calc(12px * var(--fss)); color: var(--ink2); margin-top: 2px; }
+.install-btn {
+  width: 100%; margin-top: 13px; padding: 12px; border: 0; border-radius: 13px;
+  background: var(--blue, #3b82f6); color: #fff;
+  font-size: calc(15px * var(--fss)); font-weight: 700; cursor: pointer;
+}
+.install-btn:active { transform: scale(0.99); }
+.install-steps {
+  margin: 11px 0 0; padding-left: 20px;
+  font-size: calc(13.5px * var(--fss)); line-height: 1.9; color: var(--ink2);
+}
+.install-steps svg { vertical-align: -2px; }
+.install-hint { margin-top: 11px; font-size: calc(13.5px * var(--fss)); line-height: 1.7; color: var(--ink2); }
 
 /* ============ 设置页：多彩圆角图标分组 ============ */
 .settings { height: 100%; display: flex; flex-direction: column; }

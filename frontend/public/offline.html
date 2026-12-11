@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#3b82f6" />
+    <title>Linverse · 离线</title>
+    <style>
+      body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #f2f7ff; font-family: -apple-system, 'PingFang SC', sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+      @media (prefers-color-scheme: dark) { body { background: #0b1220; } .t { color: #a9cdee !important; } .s { color: #8fa3bd !important; } }
+      .t { font-size: 30px; font-weight: 800; letter-spacing: 3px; color: #1e3a5f; }
+      .s { font-size: 15px; line-height: 1.7; color: #7b8aa0; }
+      button { margin-top: 8px; padding: 12px 28px; border: 0; border-radius: 999px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="t">Linverse</div>
+    <div class="s">现在没网，Linverse 打不开。<br />连上网络后点下面重试。</div>
+    <button onclick="location.reload()">重新连接</button>
+    <script>
+      // 网络一恢复自动重进，不用用户再点
+      window.addEventListener('online', function () { location.reload() })
+    </script>
+  </body>
+</html>

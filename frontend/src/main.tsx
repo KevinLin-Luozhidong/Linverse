@@ -8,6 +8,9 @@ import App from './App'
 // 访问统计（Vercel Web Analytics，免费 Hobby 档）：在入口注入一次即可
 import { inject } from '@vercel/analytics'
 inject()
+// PWA：接安装事件 + 注册 Service Worker（能装到主屏幕、离线不白屏）
+import { initPwa } from './pwa'
+initPwa()
 
 // 应用入口：挂载到 #root
 createRoot(document.getElementById('root')!).render(

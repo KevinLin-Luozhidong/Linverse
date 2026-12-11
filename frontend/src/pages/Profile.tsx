@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { I, Toast, Spin, useToast} from '../components'
 import Cropper from '../Cropper'
+import InstallCard from '../InstallCard'
 import { getStats, getBadges, listProfiles, setAvatar, uploadImage, imgSrc, checkin, checkinDateKey, isCheckedInToday, accountPasswordStatus, type Stats, type Badge } from '@api'
 
 // 个人中心：按正式版深色稿重做——头像区 + 双栏统计卡 + 7 天打卡 + 横向徽章 + 更多区
@@ -374,6 +375,8 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport, activ
           <span className="chev"><I n="chev" size={16} /></span>
         </button>
       </div>
+      {/* 安装入口：装到主屏幕/桌面（安卓桌面一键装，iOS 给步骤） */}
+      <InstallCard />
       <Toast msg={toastMsg} tkey={toastKey} />
       {cropSrc && (
         <Cropper src={cropSrc} onDone={onCropDone} onCancel={onCropCancel} />
