@@ -16,7 +16,7 @@ import {
   getSettings, getAiKey, effectiveModelName, getCustomName, seedCustomModel, uploadImage, imgSrc, createMistake, getStats, listMistakes,
   getCurrentModel, setCurrentModel, hasManualModelChoice,
   getLatestBriefing, getLatestShantouBoard, searchAvailability, isPersistentAssistantError,
-  type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard,
+  type ConversationMeta, type ChatMsg, type KbRef, type DailyBriefing, type ShantouBoard, kbPdfUrl,
 } from '@api'
 import { toggleFav, isFav } from '../favs'
 import MathKeyboard, { insertIntoTextarea, deleteBackward } from '../MathKeyboard'
@@ -241,7 +241,7 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // 页码由查看器分页器双口径显示）；off 是书页→PDF 页偏移，bookPage 是引用
   // 的书页码（<=0 为前言引用），lastBookPage 是该书最后有印刷页码的书页（尾页
   // 后记/空白页/封底没有书页码，查看器据此不机械减偏移）。
-  onOpenRef?: (url: string, page: number, title: string, off: number, bookPage: number, lastBookPage?: number) => void;
+  onOpenRef?: (url: string, page: number, title: string, off: number, bookPage: number, lastBookPage?: number, file?: string) => void;
 }) {
   const [favTick, setFavTick] = useState(0)
   // 无 PDF 的引用详情：点开后就地显示该条出处信息（第四轮 GPT 裁决缺陷 3 P0）
@@ -330,8 +330,7 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
     const pdfPage = r.page_start > 0 ? r.page_start + pdf.off : 1
     // 外层标题只传书名（第五轮 GPT C4）：页码由查看器分页器双口径显示、随翻页同步，
     // 不再把首次引用的页码拼进标题（翻页后标题会与当前页矛盾）；前言引用也不再拼“第前言页”。
-    if (onOpenRef) { onOpenRef(`/kb-pdfs/${pdf.file}`, pdfPage, r.book, pdf.off, r.page_start, pdf.lastBookPage); return }
-    window.open(`/kb-pdfs/${pdf.file}#page=${pdfPage}`, '_blank')
+    if (onOpenRef) { onOpenRef(kbPdfUrl(r.book), pdfPage, r.book, pdf.off, r.page_start, pdf.lastBookPage, pdf.file); return }
   }
 
   return (
@@ -595,7 +594,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 浏览器自带 PDF 阅读器在 iframe 里不认 #page= 跳页、也不做宽度适配，
   // 在新标签里又没有明显退出键。page 是 PDF 实际页码（书页码 + 偏移）；
   // off/bookPage/lastBookPage 供查看器显示双口径页码（第五轮 GPT C4）。
-  const [pdfView, setPdfView] = useState<{ url: string; page: number; title: string; off: number; bookPage: number; lastBookPage?: number } | null>(null)
+  const [pdfView, setPdfView] = useState<{ url: string; page: number; title: string; off: number; bookPage: number; lastBookPage?: number; file?: string } | null>(null)
   const menuWrapRef = useRef<HTMLDivElement>(null)
   // 点菜单外任意处关闭：窗口级 mousedown + ref 判定（全屏遮罩层实测两次没接住点击，顶栏 sticky 层叠上下文可疑，改走这条最稳的路）
   useEffect(() => {
@@ -1382,7 +1381,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
-                onOpenRef={(url, page, title, off, bookPage, lastBookPage) => setPdfView({ url, page, title, off, bookPage, lastBookPage })}
+                onOpenRef={(url, page, title, off, bookPage, lastBookPage, file) => setPdfView({ url, page, title, off, bookPage, lastBookPage, file })}
               />
             ) : (
               <AnswerCard
@@ -1401,7 +1400,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                 citationStatus={m.citationStatus}
                 onSkip={noop}
                 onToast={setToast}
-                onOpenRef={(url, page, title, off, bookPage, lastBookPage) => setPdfView({ url, page, title, off, bookPage, lastBookPage })}
+                onOpenRef={(url, page, title, off, bookPage, lastBookPage, file) => setPdfView({ url, page, title, off, bookPage, lastBookPage, file })}
               />
             )}
           </div>
@@ -1496,7 +1495,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             <span className="pdf-title">{pdfView.title}</span>
             <span className="brief-nav-sp" />
           </div>
-          <PdfViewer url={pdfView.url} page={pdfView.page} title={pdfView.title} off={pdfView.off} bookPage={pdfView.bookPage} lastBookPage={pdfView.lastBookPage} />
+          <PdfViewer url={pdfView.url} page={pdfView.page} title={pdfView.title} off={pdfView.off} bookPage={pdfView.bookPage} lastBookPage={pdfView.lastBookPage} file={pdfView.file} />
         </div>
       )}
     </div>

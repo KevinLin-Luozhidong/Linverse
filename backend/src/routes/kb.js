@@ -10,6 +10,7 @@
 const express = require('express');
 const dao = require('../db/dao');
 const { ah, need} = require('./helpers');
+const { createKbPdfHandler } = require('../kbPdfProxy');
 
 const router = express.Router();
 const EMBED_MODEL = 'embedding-3';
@@ -697,6 +698,10 @@ if (faq) {
 }
 return { context, refs, faq, topDistance, faqDistances, faqGate, supplementStats, sentSources, directoryEvidence };
 }
+
+// 原书 PDF：GET /api/kb/pdf?book=<精确书名>。全局中间件先校验站点门与账号；
+// handler 只按 33 本白名单映射私有 bucket object，并透传 Range 分段加载。
+router.get('/pdf', createKbPdfHandler());
 
 router.get('/status', ah(async (req, res) => {
 res.json({ count: await dao.kbCount(), model: EMBED_MODEL, dim: EMBED_DIM});

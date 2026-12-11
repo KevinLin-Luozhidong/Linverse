@@ -9,11 +9,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { downloadKbPdf, kbPdfHeaders } from '@api'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
-export default function PdfViewer({ url, page, title, off, bookPage, lastBookPage }: {
-  url: string; page: number; title: string;
+export default function PdfViewer({ url, page, title, off, bookPage, lastBookPage, file }: {
+  url: string; page: number; title: string; file?: string;
   // off：书页→PDF 页偏移；bookPage：本次点开的引用书页码（<=0 为前言引用）；
   // lastBookPage：该书最后有印刷页码的书页（未填时尾页不设上限，见 pageLabel 注释）。
   off: number; bookPage: number; lastBookPage?: number
@@ -35,7 +36,7 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
     let cancelled = false
     setLoading(true); setError(''); setDoc(null); setNumPages(0)
     setPageNum(page)
-    pdfjsLib.getDocument({ url }).promise.then(
+    pdfjsLib.getDocument({ url, httpHeaders: kbPdfHeaders(), withCredentials: true }).promise.then(
       (d) => { if (!cancelled) { setDoc(d); setNumPages(d.numPages); setLoading(false) } },
       (e) => { if (!cancelled) { setError('课本打不开：' + (e?.message || '加载失败')); setLoading(false) } },
     )
@@ -113,7 +114,12 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
       {error && (
         <div className="pdf-status">
           <div>{error}</div>
-          <a className="mini-btn" href={url} target="_blank" rel="noreferrer">直接在浏览器里打开</a>
+          <button
+            className="mini-btn"
+            onClick={() => { if (file) downloadKbPdf(title, file).catch(() => setError('课本打不开：下载也失败了，请稍后重试')) }}
+          >
+            下载原书 PDF
+          </button>
         </div>
       )}
       {!loading && !error && (

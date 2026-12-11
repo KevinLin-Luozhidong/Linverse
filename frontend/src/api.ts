@@ -875,6 +875,31 @@ export interface KbChunk {
 export const kbBookChunks = (book: string, limit = 20, offset = 0) =>
   get<{ book: string; total: number; chunks: KbChunk[] }>(
     `/kb/books/${encodeURIComponent(book)}/chunks?limit=${limit}&offset=${offset}`)
+// 原书 PDF 不直连 Supabase 域名：统一走本站后端代理（大陆访问跟网站走同一入口）。
+// 接口受站点门与账号凭证保护；pdf.js 的 Range 请求须显式带账号头，站点凭证靠同源 cookie。
+export const kbPdfUrl = (book: string) => `${BASE}/api/kb/pdf?book=${encodeURIComponent(book)}`
+export const kbPdfHeaders = (): Record<string, string> => {
+  const token = getSiteToken()
+  const profileId = getPid()
+  const profileToken = getProfileToken(profileId)
+  return {
+    ...(token ? { 'x-site-token': token } : {}),
+    ...(profileId && profileToken ? { 'x-profile-id': profileId, 'x-profile-token': profileToken } : {}),
+  }
+}
+export async function downloadKbPdf(book: string, file: string): Promise<void> {
+  const res = await fetch(kbPdfUrl(book), { headers: kbPdfHeaders() })
+  if (!res.ok) throw new Error('原书 PDF 下载失败，请稍后重试')
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
 
 // ---- 每日早报（全站公共只读，不分账号） ----
 export interface BriefingItem {
