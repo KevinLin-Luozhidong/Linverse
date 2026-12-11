@@ -1,0 +1,8 @@
+resume: 3 runs already done of 2
+run q6-browser-4 stream=true:: 细胞色素 c 猕猴和狗的差异
+[stream] finish_reason: stop
+done q6-browser-4: gate=retrieval fb=false status=unverified refs=[] tokens=2 resets=0 err=
+run q6-browser-5 stream=true:: 细胞色素 c 猕猴和狗的差异
+[stream] finish_reason: stop
+done q6-browser-5: gate=retrieval fb=false status=unverified refs=[] tokens=2 resets=0 err=
+ALL DONE

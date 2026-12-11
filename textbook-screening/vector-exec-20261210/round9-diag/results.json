@@ -1,0 +1,1427 @@
+[
+ {
+  "key": "q6-browser-2",
+  "q": "q6",
+  "rep": 2,
+  "stream": true,
+  "question": "细胞色素 c 猕猴和狗的差异",
+  "session": "q6-browser-2",
+  "httpStatus": 200,
+  "handlerError": null,
+  "sseError": null,
+  "events": [
+   {
+    "type": "status",
+    "text": "正在查课本…"
+   },
+   {
+    "type": "status",
+    "text": "已查课本，正在回答…"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "done",
+    "keys": [
+     "answer",
+     "thinkSeconds",
+     "conversationId",
+     "model",
+     "fallback",
+     "webSearched",
+     "searchError",
+     "kbUsed",
+     "kbRefs",
+     "kbCandidates",
+     "citationStatus",
+     "gate"
+    ]
+   }
+  ],
+  "tokenEvents": 2,
+  "resetEvents": 0,
+  "partialEvents": 0,
+  "statusTexts": [
+   "正在查课本…",
+   "已查课本，正在回答…"
+  ],
+  "done": {
+   "model": "custom",
+   "fallback": false,
+   "webSearched": false,
+   "searchError": null,
+   "kbUsed": true,
+   "citationStatus": "unverified",
+   "gate": "retrieval",
+   "conversationId": 9001,
+   "kbRefs": [],
+   "kbCandidates": [
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "",
+     "page_start": 107,
+     "page_end": 107,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第6章 细胞的生命历程",
+     "section": "第3节 细胞的衰老和死亡",
+     "page_start": 125,
+     "page_end": 126,
+     "sourceNo": 2
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "第1节 生物有共同祖先的证据",
+     "page_start": 103,
+     "page_end": 103,
+     "sourceNo": 3
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第4章 基因的表达",
+     "section": "",
+     "page_start": 66,
+     "page_end": 66,
+     "sourceNo": 4
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第2章 组成细胞的分子",
+     "section": "第1节 细胞中的元素和化合物",
+     "page_start": 17,
+     "page_end": 18,
+     "sourceNo": 5
+    }
+   ]
+  },
+  "answer": "根据提供的教材内容，猕猴和狗的细胞色素c氨基酸序列的差异分别是1个和11个。因此，猕猴和狗的细胞色素c氨基酸序列的差异为1个和11个。",
+  "answerHasMarker": false,
+  "answerMarkers": [],
+  "retrievals": [
+   {
+    "query": "细胞色素 c 猕猴和狗的差异",
+    "topDistance": 0.362078127675217,
+    "faqDistances": [
+     0.522014322709509,
+     0.539045695918438
+    ],
+    "faq": null,
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "",
+      "pages": "107-107",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第6章 细胞的生命历程",
+      "section": "第3节 细胞的衰老和死亡",
+      "pages": "125-126",
+      "faq": false
+     },
+     {
+      "sourceNo": 3,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "第1节 生物有共同祖先的证据",
+      "pages": "103-103",
+      "faq": false
+     },
+     {
+      "sourceNo": 4,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第4章 基因的表达",
+      "section": "",
+      "pages": "66-66",
+      "faq": false
+     },
+     {
+      "sourceNo": 5,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第2章 组成细胞的分子",
+      "section": "第1节 细胞中的元素和化合物",
+      "pages": "17-18",
+      "faq": false
+     }
+    ],
+    "sentSources": [
+     {
+      "sourceNo": 1,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表中部：不同生物与人的细胞色素 c 氨基酸序列差异（猕猴 1、狗 11 个）。\n标注：猕猴：1；狗：11",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表左半：不同生物与人的细胞色素 c 氨基酸序列差异（黑猩猩 0 个）。\n标注：生物名称；氨基酸差异/个；黑猩猩：0",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表右半：不同生物与人的细胞色素 c 氨基酸序列差异（响尾蛇 14、金枪鱼 21、果蝇 27、天蚕蛾 31、链孢霉 43 个）。\n标注：响尾蛇：14；金枪鱼：21；果蝇：27；天蚕蛾：31；链孢霉：43"
+      ]
+     },
+     {
+      "sourceNo": 2,
+      "bodyParts": [
+       "思考·讨论\n年龄因素与细胞衰老的关系\n科学家为了探究影响细胞衰老的年龄\n因素，进行了如下实验。\n实验1 在相同的条件下，分别单独培\n养胎儿、中年人和老年人的肺成纤维细胞，\n结果如下表所示。\n细胞来源 胎儿 中年人 老年人\n增殖代数 50 20 2～4\n实验2 将年轻人的体细胞去核后与老\n年人的细胞核融合；将老年人的体细胞去核\n后与年轻人的细胞核融合。分别在体外培\n养。结果是前者不分裂，后者分裂旺盛。\n讨论\n1. 从实验1中你能得出什么结论？\n2. 是细胞核还是细胞质对细胞分裂的\n影响大一些？\n一般情况下，体外培养的人体某种细胞，最多分裂50\n次左右就停止分裂了，并且丧失了正常的功能。随着年龄\n的增长，细胞继续分裂的次数会逐渐减少，这说明细胞会\n随着分裂次数的增多而衰老。老年人骨折后愈合得慢，与\n成骨细胞的衰老也有关系。\n细胞核是细胞生命活动的控制中心，随着细胞分裂次\n数的增多，或者细胞进入衰老状态，细胞核中的遗传物质\n会出现收缩状态，细胞中一些酶的活性会下降，从而影响\n细胞的生活。\n细胞衰老是人体内发生的正常生命现象，正常的细胞\n衰老有利于机体更好地实现自我更新。例如，人体皮肤生\n发层细胞不断分裂产生新的细胞以替代衰老的细胞；血液\n中的红细胞快速地更新，可以保障机体所需氧气的供应。\n但是机体中众多细胞及组织的衰老，就会引起人的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及",
+       "的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及\n老年人自身带来一系列问题。请与同学讨论，可能会有哪些问题，如何解决这些问题？我们在日\n常生活中如何行动，才能真正做到关爱老年人？\n细胞的死亡\n细胞死亡包括凋亡（apoptosis）和坏死（necrosis）等\n方式，其中凋亡是细胞死亡的一种主要方式。\n英文中细胞凋亡一词，源自古希腊语，意思是花瓣或\n树叶的脱落、凋零。选用这一名词，是强调细胞凋亡是一种自然的生理过程。\n人在胚胎时期，要经历有尾的阶段，后来尾部细胞自动死亡，尾才消失（图6-10）。蝌蚪尾的消失，也是通过细胞自动死亡实现的。观察图6-11可以看出，在胎儿手的发育过程中，五个手指最初是连在一起的，像一把铲子，后来随着指间的细胞自动死亡，才发育为成形的手指。像这样，由基因所决定的细胞自动结束生命的过程，就叫细胞凋亡。由于细胞凋亡受到严格的由遗传机制决定的程序性调控，所以它是一种程序性死亡（programmed cell death）。\n▲图6-10 人的胚胎经历有尾阶段\n（上图为3周胚胎）\n▲图6-11 胎儿手的发育\n相关信息\n正在发育以及发育成熟的生物体中，细胞发生凋亡的数量是惊人的。健康的成人体内，在骨髓和肠中，每小时约有10亿个细胞凋亡。脊椎动物的神经系统在发育过程中，约有50%的细胞凋亡。"
+      ]
+     },
+     {
+      "sourceNo": 3,
+      "bodyParts": [
+       "胚胎学证据　胚胎学是指研究动物胚胎的形成和发育过程的学科。比较不同动物以及人的胚胎发育过程，也可以看到进化的蛛丝马迹。例如，人的胚胎在发育早期会出现鳃裂和尾（图6-4），这与鱼的胚胎在发育早期出现鳃裂和尾非常相似。只是随着发育的进行，人的鳃裂和尾消失了，而成年的鱼仍然保留了鳃和尾。不仅如此，脊椎动物在胚胎发育早期都有彼此相似的阶段，这个证据支持了人和其他脊椎动物有共同祖先的观点。\n\n细胞和分子水平的证据　从微小的酵母菌，到独木成林的细叶榕；从善于攀缘的黑猩猩，到我们人类，不同生物之间具有很大差异。然而，细胞生物学和分子生物学的研究却表明，看似截然不同的当今生物之间也有很多相似之处。\n\n▲图6-4　人胚胎发育早期的显微照片（放大18倍）\n\n思考·讨论\n\n从细胞和分子水平看当今生物的共同特征\n\n请根据所学知识，结合以下资料，讨论有关问题。\n\n1．已知最古老的化石是大约35亿年前的古菌化石。现在，在海洋、湖泊、土壤等环境中还能发现古菌，这些古菌都具有细胞壁、细胞膜、细胞质、核糖体和DNA。\n\n2．人与猕猴和长臂猿的某段同源DNA的差异分别为2.4%、5.3%。人与黑猩猩基因组的差异只有3%。\n\n3．细胞色素c是细胞中普遍含有的一种蛋白质，约有104个氨基酸，据测算，它的氨基酸序列每2 000万年才发生1%的改变。不同生物与人的细胞色素c氨基酸序列的差异如下表所示。\n\n| 生物名称 | 黑猩猩 | 猕猴 | 狗 | 鸡 | 响尾蛇 | 金枪鱼 | 果蝇 | 天蚕蛾 | 链霉菌 | 酵母菌 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n| 氨基酸差异/个 | 0 | 1 | 11 | 13 | 14 | 21 | 27 | 31 | 43 | 44 |\n\n讨论\n\n1．当今生物的细胞在结构上与古菌有哪些共同点？这说明了什么？\n\n2．举例说出当今生物的细胞在代谢上的共同点。\n\n3．人和类人猿在DNA的碱基序列或基因组方面高度接近说明了什么？\n\n4．关于人与其他生物的亲缘关系，从细胞色素c的相关资料可以得出什么结论？这些数据是否支持生物有着共同的起源？"
+      ]
+     },
+     {
+      "sourceNo": 4,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第4章 基因的表达\n第66页表格：不同生物DNA中4种脱氧核苷酸的比例差异，体现DNA分子的多样性。\n标注：生物；小麦；结核分枝杆菌；猪；牛；器官；肝；脾；胰；肺；肾；胃；(A+T)/(G+C)；小麦 1.22；小麦 1.18；小麦 1.00；小麦 0.97；小麦 0.99；结核分枝杆菌 0.4；结核分枝杆菌 0.4；结核分枝杆菌 1.09；结核分枝杆菌 1.08；结核分枝杆菌 1.1；猪 肝 1.43；猪 脾 1.43；猪 胰 1.42；牛 肺 1.29；牛 肾 1.29；牛 胃 1.30；来源；A/G；T/C；A/T；G/C；嘌呤/嘧啶；人；人 1.56；人 1.75；人 1.00；人 1.00；人 1.0；鲑鱼；鲑鱼 1.43；鲑鱼 1.43；鲑鱼 1.02；鲑鱼 1.02；鲑鱼 1.02\n公式：(A+T)/(G+C)"
+      ]
+     },
+     {
+      "sourceNo": 5,
+      "bodyParts": [
+       "细胞中常见的化学元素中，含量较多的有C、H、O、N、P、S、K、Ca、Mg等元素，称为大量元素（macroelement）；有些元素含量很少，如Fe、Mn、Zn、Cu、B、Mo等，称为微量元素（microelement）。由上表中的数据可以看出，组成细胞的元素中，C、H、O、N这四种元素的含量很高，其原因与组成细胞的化合物有关。\n知识链接<<<<<<<<<<<<<<<<<<<<<<<<<<\n关于Ca、Mg、Fe等元素的作用，详见本章第2节。\n组成细胞的化合物\n组成细胞的各种元素大多以化合物的形式存在，如水、蛋白质、核酸、糖类、脂质，等等。\n请参阅下图（图2-1），了解组成细胞的主要化合物及其相对含量。\n水\n(70%～90%)\n蛋白质\n(7%～10%)\n无机盐\n(1%～1.5%)\n糖类和核酸\n(1%～1.5%)\n脂质\n(1%～2%)\n▲图2-1 组成细胞的主要化合物及相对含量\n通过上图可以看出，细胞内含量最多的化合物是水，含量最多的有机化合物是蛋白质，通过后续章节的学习，你能对此作出详细的解释。\n上图中的数据是基于大量不同种类细胞的统计结果，实际上，不同生物组织的细胞中各种化合物的含量是有差别的，有的还相差悬殊呢！\n我们平常吃的食物也是如此。正因为不同食物中营养物质的种类和含量有很大差别，我们才需要在日常膳食中做到不同食物的合理搭配，以满足机体的营养需要。我们的食物来自各种生物组织。那么，怎样检测不同生物组织中的营养物质呢？通过下面的探究实践，你可以尝试检测不同生物组织中的糖类、脂肪和蛋白质。\n梨的果实和叶片的细胞中所含化合物的种类和含量有什么明显的差别？\n探究·实践"
+      ]
+     }
+    ],
+    "supplementStats": {
+     "supplementedSources": 0,
+     "supplementedBlocks": 0,
+     "addedChars": 0
+    },
+    "needsClarification": false,
+    "directoryEvidence": null,
+    "resolvedTopic": null
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": true,
+    "ok": true,
+    "finish_reason": "stop",
+    "error": null,
+    "chars": 67
+   }
+  ],
+  "overlaps": [
+   {
+    "sourceNo": 1,
+    "maxOverlapCP": 11,
+    "qualifies16": false,
+    "sample": "的细胞色素c氨基酸序列"
+   },
+   {
+    "sourceNo": 2,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   },
+   {
+    "sourceNo": 3,
+    "maxOverlapCP": 14,
+    "qualifies16": false,
+    "sample": "的细胞色素c氨基酸序列的差异"
+   },
+   {
+    "sourceNo": 4,
+    "maxOverlapCP": 2,
+    "qualifies16": false,
+    "sample": "教材"
+   },
+   {
+    "sourceNo": 5,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   }
+  ]
+ },
+ {
+  "key": "q6-browser-3",
+  "q": "q6",
+  "rep": 3,
+  "stream": true,
+  "question": "细胞色素 c 猕猴和狗的差异",
+  "session": "q6-browser-3",
+  "httpStatus": 200,
+  "handlerError": null,
+  "sseError": null,
+  "events": [
+   {
+    "type": "status",
+    "text": "正在查课本…"
+   },
+   {
+    "type": "status",
+    "text": "已查课本，正在回答…"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "done",
+    "keys": [
+     "answer",
+     "thinkSeconds",
+     "conversationId",
+     "model",
+     "fallback",
+     "webSearched",
+     "searchError",
+     "kbUsed",
+     "kbRefs",
+     "kbCandidates",
+     "citationStatus",
+     "gate"
+    ]
+   }
+  ],
+  "tokenEvents": 2,
+  "resetEvents": 0,
+  "partialEvents": 0,
+  "statusTexts": [
+   "正在查课本…",
+   "已查课本，正在回答…"
+  ],
+  "done": {
+   "model": "custom",
+   "fallback": false,
+   "webSearched": false,
+   "searchError": null,
+   "kbUsed": true,
+   "citationStatus": "unverified",
+   "gate": "retrieval",
+   "conversationId": 9002,
+   "kbRefs": [],
+   "kbCandidates": [
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "",
+     "page_start": 107,
+     "page_end": 107,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第6章 细胞的生命历程",
+     "section": "第3节 细胞的衰老和死亡",
+     "page_start": 125,
+     "page_end": 126,
+     "sourceNo": 2
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "第1节 生物有共同祖先的证据",
+     "page_start": 103,
+     "page_end": 103,
+     "sourceNo": 3
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第4章 基因的表达",
+     "section": "",
+     "page_start": 66,
+     "page_end": 66,
+     "sourceNo": 4
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第2章 组成细胞的分子",
+     "section": "第1节 细胞中的元素和化合物",
+     "page_start": 17,
+     "page_end": 18,
+     "sourceNo": 5
+    }
+   ]
+  },
+  "answer": "根据提供的教材内容，猕猴和狗的细胞色素c氨基酸序列的差异分别是1个和11个。因此，猕猴和狗的细胞色素c氨基酸序列的差异为1个和11个。",
+  "answerHasMarker": false,
+  "answerMarkers": [],
+  "retrievals": [
+   {
+    "query": "细胞色素 c 猕猴和狗的差异",
+    "topDistance": 0.362078127675217,
+    "faqDistances": [
+     0.522014322709509,
+     0.539045695918438
+    ],
+    "faq": null,
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "",
+      "pages": "107-107",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第6章 细胞的生命历程",
+      "section": "第3节 细胞的衰老和死亡",
+      "pages": "125-126",
+      "faq": false
+     },
+     {
+      "sourceNo": 3,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "第1节 生物有共同祖先的证据",
+      "pages": "103-103",
+      "faq": false
+     },
+     {
+      "sourceNo": 4,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第4章 基因的表达",
+      "section": "",
+      "pages": "66-66",
+      "faq": false
+     },
+     {
+      "sourceNo": 5,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第2章 组成细胞的分子",
+      "section": "第1节 细胞中的元素和化合物",
+      "pages": "17-18",
+      "faq": false
+     }
+    ],
+    "sentSources": [
+     {
+      "sourceNo": 1,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表中部：不同生物与人的细胞色素 c 氨基酸序列差异（猕猴 1、狗 11 个）。\n标注：猕猴：1；狗：11",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表左半：不同生物与人的细胞色素 c 氨基酸序列差异（黑猩猩 0 个）。\n标注：生物名称；氨基酸差异/个；黑猩猩：0",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表右半：不同生物与人的细胞色素 c 氨基酸序列差异（响尾蛇 14、金枪鱼 21、果蝇 27、天蚕蛾 31、链孢霉 43 个）。\n标注：响尾蛇：14；金枪鱼：21；果蝇：27；天蚕蛾：31；链孢霉：43"
+      ]
+     },
+     {
+      "sourceNo": 2,
+      "bodyParts": [
+       "思考·讨论\n年龄因素与细胞衰老的关系\n科学家为了探究影响细胞衰老的年龄\n因素，进行了如下实验。\n实验1 在相同的条件下，分别单独培\n养胎儿、中年人和老年人的肺成纤维细胞，\n结果如下表所示。\n细胞来源 胎儿 中年人 老年人\n增殖代数 50 20 2～4\n实验2 将年轻人的体细胞去核后与老\n年人的细胞核融合；将老年人的体细胞去核\n后与年轻人的细胞核融合。分别在体外培\n养。结果是前者不分裂，后者分裂旺盛。\n讨论\n1. 从实验1中你能得出什么结论？\n2. 是细胞核还是细胞质对细胞分裂的\n影响大一些？\n一般情况下，体外培养的人体某种细胞，最多分裂50\n次左右就停止分裂了，并且丧失了正常的功能。随着年龄\n的增长，细胞继续分裂的次数会逐渐减少，这说明细胞会\n随着分裂次数的增多而衰老。老年人骨折后愈合得慢，与\n成骨细胞的衰老也有关系。\n细胞核是细胞生命活动的控制中心，随着细胞分裂次\n数的增多，或者细胞进入衰老状态，细胞核中的遗传物质\n会出现收缩状态，细胞中一些酶的活性会下降，从而影响\n细胞的生活。\n细胞衰老是人体内发生的正常生命现象，正常的细胞\n衰老有利于机体更好地实现自我更新。例如，人体皮肤生\n发层细胞不断分裂产生新的细胞以替代衰老的细胞；血液\n中的红细胞快速地更新，可以保障机体所需氧气的供应。\n但是机体中众多细胞及组织的衰老，就会引起人的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及",
+       "的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及\n老年人自身带来一系列问题。请与同学讨论，可能会有哪些问题，如何解决这些问题？我们在日\n常生活中如何行动，才能真正做到关爱老年人？\n细胞的死亡\n细胞死亡包括凋亡（apoptosis）和坏死（necrosis）等\n方式，其中凋亡是细胞死亡的一种主要方式。\n英文中细胞凋亡一词，源自古希腊语，意思是花瓣或\n树叶的脱落、凋零。选用这一名词，是强调细胞凋亡是一种自然的生理过程。\n人在胚胎时期，要经历有尾的阶段，后来尾部细胞自动死亡，尾才消失（图6-10）。蝌蚪尾的消失，也是通过细胞自动死亡实现的。观察图6-11可以看出，在胎儿手的发育过程中，五个手指最初是连在一起的，像一把铲子，后来随着指间的细胞自动死亡，才发育为成形的手指。像这样，由基因所决定的细胞自动结束生命的过程，就叫细胞凋亡。由于细胞凋亡受到严格的由遗传机制决定的程序性调控，所以它是一种程序性死亡（programmed cell death）。\n▲图6-10 人的胚胎经历有尾阶段\n（上图为3周胚胎）\n▲图6-11 胎儿手的发育\n相关信息\n正在发育以及发育成熟的生物体中，细胞发生凋亡的数量是惊人的。健康的成人体内，在骨髓和肠中，每小时约有10亿个细胞凋亡。脊椎动物的神经系统在发育过程中，约有50%的细胞凋亡。"
+      ]
+     },
+     {
+      "sourceNo": 3,
+      "bodyParts": [
+       "胚胎学证据　胚胎学是指研究动物胚胎的形成和发育过程的学科。比较不同动物以及人的胚胎发育过程，也可以看到进化的蛛丝马迹。例如，人的胚胎在发育早期会出现鳃裂和尾（图6-4），这与鱼的胚胎在发育早期出现鳃裂和尾非常相似。只是随着发育的进行，人的鳃裂和尾消失了，而成年的鱼仍然保留了鳃和尾。不仅如此，脊椎动物在胚胎发育早期都有彼此相似的阶段，这个证据支持了人和其他脊椎动物有共同祖先的观点。\n\n细胞和分子水平的证据　从微小的酵母菌，到独木成林的细叶榕；从善于攀缘的黑猩猩，到我们人类，不同生物之间具有很大差异。然而，细胞生物学和分子生物学的研究却表明，看似截然不同的当今生物之间也有很多相似之处。\n\n▲图6-4　人胚胎发育早期的显微照片（放大18倍）\n\n思考·讨论\n\n从细胞和分子水平看当今生物的共同特征\n\n请根据所学知识，结合以下资料，讨论有关问题。\n\n1．已知最古老的化石是大约35亿年前的古菌化石。现在，在海洋、湖泊、土壤等环境中还能发现古菌，这些古菌都具有细胞壁、细胞膜、细胞质、核糖体和DNA。\n\n2．人与猕猴和长臂猿的某段同源DNA的差异分别为2.4%、5.3%。人与黑猩猩基因组的差异只有3%。\n\n3．细胞色素c是细胞中普遍含有的一种蛋白质，约有104个氨基酸，据测算，它的氨基酸序列每2 000万年才发生1%的改变。不同生物与人的细胞色素c氨基酸序列的差异如下表所示。\n\n| 生物名称 | 黑猩猩 | 猕猴 | 狗 | 鸡 | 响尾蛇 | 金枪鱼 | 果蝇 | 天蚕蛾 | 链霉菌 | 酵母菌 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n| 氨基酸差异/个 | 0 | 1 | 11 | 13 | 14 | 21 | 27 | 31 | 43 | 44 |\n\n讨论\n\n1．当今生物的细胞在结构上与古菌有哪些共同点？这说明了什么？\n\n2．举例说出当今生物的细胞在代谢上的共同点。\n\n3．人和类人猿在DNA的碱基序列或基因组方面高度接近说明了什么？\n\n4．关于人与其他生物的亲缘关系，从细胞色素c的相关资料可以得出什么结论？这些数据是否支持生物有着共同的起源？"
+      ]
+     },
+     {
+      "sourceNo": 4,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第4章 基因的表达\n第66页表格：不同生物DNA中4种脱氧核苷酸的比例差异，体现DNA分子的多样性。\n标注：生物；小麦；结核分枝杆菌；猪；牛；器官；肝；脾；胰；肺；肾；胃；(A+T)/(G+C)；小麦 1.22；小麦 1.18；小麦 1.00；小麦 0.97；小麦 0.99；结核分枝杆菌 0.4；结核分枝杆菌 0.4；结核分枝杆菌 1.09；结核分枝杆菌 1.08；结核分枝杆菌 1.1；猪 肝 1.43；猪 脾 1.43；猪 胰 1.42；牛 肺 1.29；牛 肾 1.29；牛 胃 1.30；来源；A/G；T/C；A/T；G/C；嘌呤/嘧啶；人；人 1.56；人 1.75；人 1.00；人 1.00；人 1.0；鲑鱼；鲑鱼 1.43；鲑鱼 1.43；鲑鱼 1.02；鲑鱼 1.02；鲑鱼 1.02\n公式：(A+T)/(G+C)"
+      ]
+     },
+     {
+      "sourceNo": 5,
+      "bodyParts": [
+       "细胞中常见的化学元素中，含量较多的有C、H、O、N、P、S、K、Ca、Mg等元素，称为大量元素（macroelement）；有些元素含量很少，如Fe、Mn、Zn、Cu、B、Mo等，称为微量元素（microelement）。由上表中的数据可以看出，组成细胞的元素中，C、H、O、N这四种元素的含量很高，其原因与组成细胞的化合物有关。\n知识链接<<<<<<<<<<<<<<<<<<<<<<<<<<\n关于Ca、Mg、Fe等元素的作用，详见本章第2节。\n组成细胞的化合物\n组成细胞的各种元素大多以化合物的形式存在，如水、蛋白质、核酸、糖类、脂质，等等。\n请参阅下图（图2-1），了解组成细胞的主要化合物及其相对含量。\n水\n(70%～90%)\n蛋白质\n(7%～10%)\n无机盐\n(1%～1.5%)\n糖类和核酸\n(1%～1.5%)\n脂质\n(1%～2%)\n▲图2-1 组成细胞的主要化合物及相对含量\n通过上图可以看出，细胞内含量最多的化合物是水，含量最多的有机化合物是蛋白质，通过后续章节的学习，你能对此作出详细的解释。\n上图中的数据是基于大量不同种类细胞的统计结果，实际上，不同生物组织的细胞中各种化合物的含量是有差别的，有的还相差悬殊呢！\n我们平常吃的食物也是如此。正因为不同食物中营养物质的种类和含量有很大差别，我们才需要在日常膳食中做到不同食物的合理搭配，以满足机体的营养需要。我们的食物来自各种生物组织。那么，怎样检测不同生物组织中的营养物质呢？通过下面的探究实践，你可以尝试检测不同生物组织中的糖类、脂肪和蛋白质。\n梨的果实和叶片的细胞中所含化合物的种类和含量有什么明显的差别？\n探究·实践"
+      ]
+     }
+    ],
+    "supplementStats": {
+     "supplementedSources": 0,
+     "supplementedBlocks": 0,
+     "addedChars": 0
+    },
+    "needsClarification": false,
+    "directoryEvidence": null,
+    "resolvedTopic": null
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": true,
+    "ok": true,
+    "finish_reason": "stop",
+    "error": null,
+    "chars": 67
+   }
+  ],
+  "overlaps": [
+   {
+    "sourceNo": 1,
+    "maxOverlapCP": 11,
+    "qualifies16": false,
+    "sample": "的细胞色素c氨基酸序列"
+   },
+   {
+    "sourceNo": 2,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   },
+   {
+    "sourceNo": 3,
+    "maxOverlapCP": 14,
+    "qualifies16": false,
+    "sample": "的细胞色素c氨基酸序列的差异"
+   },
+   {
+    "sourceNo": 4,
+    "maxOverlapCP": 2,
+    "qualifies16": false,
+    "sample": "教材"
+   },
+   {
+    "sourceNo": 5,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   }
+  ]
+ },
+ {
+  "key": "q13-browser-2",
+  "q": "q13",
+  "rep": 2,
+  "stream": true,
+  "question": "请从英语练习册的单词矩阵中找出单词，列出你找到的单词",
+  "session": "q13-browser-2",
+  "httpStatus": 200,
+  "handlerError": null,
+  "sseError": null,
+  "events": [
+   {
+    "type": "status",
+    "text": "正在查课本…"
+   },
+   {
+    "type": "status",
+    "text": "已查课本，正在回答…"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "reset"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "done",
+    "keys": [
+     "answer",
+     "thinkSeconds",
+     "conversationId",
+     "model",
+     "fallback",
+     "webSearched",
+     "searchError",
+     "kbUsed",
+     "kbRefs",
+     "kbCandidates",
+     "citationStatus",
+     "gate"
+    ]
+   }
+  ],
+  "tokenEvents": 54,
+  "resetEvents": 1,
+  "partialEvents": 0,
+  "statusTexts": [
+   "正在查课本…",
+   "已查课本，正在回答…"
+  ],
+  "done": {
+   "model": "workers",
+   "fallback": true,
+   "webSearched": false,
+   "searchError": null,
+   "kbUsed": true,
+   "citationStatus": "verified",
+   "gate": "retrieval",
+   "conversationId": 9003,
+   "kbRefs": [
+    {
+     "book": "人教版高中英语必修第二册",
+     "chapter": "UNIT 1 CULTURAL HERITAGE",
+     "section": "",
+     "page_start": 3,
+     "page_end": 3,
+     "sourceNo": 5
+    }
+   ],
+   "kbCandidates": [
+    {
+     "book": "人教版高中英语必修第二册",
+     "chapter": "WORKBOOK",
+     "section": "",
+     "page_start": 61,
+     "page_end": 61,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中英语必修第三册",
+     "chapter": "WORKBOOK",
+     "section": "",
+     "page_start": 73,
+     "page_end": 73,
+     "sourceNo": 2
+    },
+    {
+     "book": "人教版高中英语必修第一册",
+     "chapter": "WORKBOOK",
+     "section": "",
+     "page_start": 89,
+     "page_end": 89,
+     "sourceNo": 3
+    },
+    {
+     "book": "人教版高中英语必修第三册",
+     "chapter": "WORKBOOK",
+     "section": "",
+     "page_start": 79,
+     "page_end": 79,
+     "sourceNo": 4
+    },
+    {
+     "book": "人教版高中英语必修第二册",
+     "chapter": "UNIT 1 CULTURAL HERITAGE",
+     "section": "",
+     "page_start": 3,
+     "page_end": 3,
+     "sourceNo": 5
+    }
+   ]
+  },
+  "answer": "根据教材内容，找到的单词包括： Preserve, Promote, Cypress",
+  "answerHasMarker": false,
+  "answerMarkers": [],
+  "retrievals": [
+   {
+    "query": "请从英语练习册的单词矩阵中找出单词，列出你找到的单词",
+    "topDistance": 0.414889497008606,
+    "faqDistances": [
+     0.637916792569065,
+     0.64404591059411
+    ],
+    "faq": null,
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中英语必修第二册",
+      "chapter": "WORKBOOK",
+      "section": "",
+      "pages": "61-61",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中英语必修第三册",
+      "chapter": "WORKBOOK",
+      "section": "",
+      "pages": "73-73",
+      "faq": false
+     },
+     {
+      "sourceNo": 3,
+      "book": "人教版高中英语必修第一册",
+      "chapter": "WORKBOOK",
+      "section": "",
+      "pages": "89-89",
+      "faq": false
+     },
+     {
+      "sourceNo": 4,
+      "book": "人教版高中英语必修第三册",
+      "chapter": "WORKBOOK",
+      "section": "",
+      "pages": "79-79",
+      "faq": false
+     },
+     {
+      "sourceNo": 5,
+      "book": "人教版高中英语必修第二册",
+      "chapter": "UNIT 1 CULTURAL HERITAGE",
+      "section": "",
+      "pages": "3-3",
+      "faq": false
+     }
+    ],
+    "sentSources": [
+     {
+      "sourceNo": 1,
+      "bodyParts": [
+       "【教材插图】人教版高中英语必修第二册\nWORKBOOK\n第61页其他：这是一个单词搜索游戏（Word Search Puzzle）的网格，用于找出隐藏在字母矩阵中的单词。\n标注：E R U P T；P R E S S；S S E N O；B N O I T；S U I P R；K E E V A；F L A S C；H I P R O",
+       "1\t The local government tries to find a balance\n2\n between\nbetween economic development and\nwork and family can be a big challenge for\n.\nheritage\nmany parents.\n2\t The issue whether they should\n3\t If the power company\n the old buildings in the\n, they will take on the\ntown gets a lot of attention these days.\nresponsibility to protect the Semmering\n3\t The new assistant impressed the boss with\nRailway ( 塞默灵铁路).\n for solving\nhis creative\n4\t The scientists\nthe company’s problems.\nand finally proved that the medicine helps\n4\t The department held a meeting to discuss\nimprove people’s health.\n the new\nhow to\n5\t The museum\nproduct.\nwhich helps visitors realise the importance\n5\t The organisers did their best to\nof cultural heritage protection.\n the situation from\n6\t UNESCO\n that\ngetting worse.\n",
+       "CULTURAL HERITAGE\nUNIT 1\nUsing Words and Expressions\n1\t Find seven words with p as the first\nmake\nestablish\nkeep\nraise\nletter in the puzzle and circle them.\nrun\ninvestigate\nconduct\nsign\nCheck their meanings and complete\nthe sentences below with the correct\nforms of the words from the puzzle.\nERUPTPMCRACKP\nPRESERVEAPHXR\nSSENOEWASAVDE\nBNOITCETORPIV\nSUIPROTESTSYE\nKEEVANHOFNVLN\nFLASOPORPECET\nHIPROMOTERKHT\n1\n a proposal\n2\n the issue\n3\n a programme\n4\n hundreds of tests\n5\n funds\n6\n a document\n7\n a balance\n8\n a committee\n1\t The purpose of the concert is to\n(Words are hidden horizontally,\nvertically, or back to front.)\n for cultural\nheritage protection in Tongli.\n"
+      ]
+     },
+     {
+      "sourceNo": 2,
+      "bodyParts": [
+       "【教材插图】人教版高中英语必修第三册\nWORKBOOK\n第73页其他 the words to make noun phrases. Explain their meanings.：这是一张英语教材的填字游戏（Crossword）练习图，右侧提供了用于填充的单词列表。\n标注：1；2；3；4；5；6；climate；culture；construction；dead；fortune；hike；history；jazz；love；rescue；travel；band；boot；change；diverse；poetry；event；journal；mission；poison；site；tell",
+       "2 a hard white material used for making cups,\nplates, etc.\n3 to be right or good for somebody or\nsomething\n4 a large area of land\n5 a simple drawing that shows where\nof)\nsomething is, how something works, etc.\n6 to bend something, especially paper or cloth,\nso that one part lies on top of another part\n2 Choose one word from each box\nand then use the correct forms of\nthe words to make noun phrases.\nExplain their meanings.\nclimate culture construction\ndead fortune hike history\njazz love rescue travel\nband boot change diverse\nevent journal mission\npoetry poison site tell\n3 Rewrite the following sentences using\nthe words and phrases in brackets.\n1 Globalisation has had a huge impact on\npeople all around the world, including both\nsignificant benefits and great challenges.\n(bring about)\n2 The couple did all sorts of jobs to survive,\neven though there were many difficulties in\nthe new environment."
+      ]
+     },
+     {
+      "sourceNo": 3,
+      "bodyParts": [
+       "【教材插图】人教版高中英语必修第一册\nWORKBOOK\n第89页其他：这是一张英语单词搜索游戏（Word Search）的插图，用于练习词汇查找。\n标注：O U P C H F M O B G J N L；R U A R B M C R A C K Z U；E L B A W T F S P H X W R；S E N S I W A S M V D S E；C Y M H T N S U R V I V E；U I S M O L H F I S Y D G；E E V A E H O F W T R A P；T S U P P L Y E T C E C A；S T R I K E A R K K H H P",
+       "heating, machines, etc.\n5\n: a mountain from which gas,\n death destroy survive\nash, and hot rocks sometimes burst out\n crash shelter disaster\n6\n: a place built to give protection,\nespecially from danger or bad weather\nEarthquakes are a form of natural\n.\nThey are so powerful that they can cause tall\n2\t Circle the verbs in the puzzle. Then\n to the ground in just\nbuildings to\ncomplete the sentences with the\na few seconds. In fact, most of the\ncorrect forms of the verbs.\nin an earthquake are caused by falling houses or\nbuildings.",
+       "NATURAL DISASTERS\nUsing Words and Expressions\n1\t Match each word with its definition.\nsnowstorm last night.\n6\t The child was\n from the ruins\nby a young volunteer after the earthquake.\nelectricity\nvolcano\nflood\n7\t I was shocked when I saw on TV that so\nlandslide\ndrought\nshelter\n in the\nmany people were\nburning buildings.\n1\n: a long period of time with\n8\t The Red Cross Society of China is\nlittle or no rain\n the disaster-hit area with\n2\n: the falling of a lot of earth and\ndoctors and medical supplies.\nrocks down a mountain\n3\n: a large amount of water\noverflowing and causing a lot of damage\n3\t Complete the passage with the correct\n4\n: a form of power for lighting,\nforms of the words below.\n",
+       "New research data from earthquake\nM\nJ\nP\nL\nH\nB\nO\nF\nG\nU\nN\nC\nO\nzones is helping architects to design safer\nC\nK\nA\nU\nB\nA\nR\nM\nC\nU\nZ\nR\nR\n during\nbuildings that will not be\nF\nX\nB\nR\nW\nP\nE\nT\nH\nL\nW\nA\nS\nan earthquake. Instead of being fixed in place\nA\nD\nN\nE\nI\nM\nS\nW\nV\nE\nS\nS\nS\nlike most ordinary buildings, the new buildings\nS\nI\nM\nE\nT\nR\nC\nN\nV\nY\nV\nH\nU\nthey have designed can move. Other researchers\nhave designed small round houses that will not\nH\nY\nS\nG\nO\nI\nU\nL\nS\nI\nD\nM\nF\nfall down when there is a quake. Because the\nO\nR\nV\nP\nE\nW\nE\nH\nT\nE\nA\nA\nF\n strong\nhouses are round, they can\nY\nE\nU\nA\nP\nT\nT\nL\nC\nS\nC\nP\nE\nwinds and floods, and are good\nA\nH\nR\nP\nK\nK\nS\nE\nK\nT\nH\nI\nR\nduring a disaster.\n1\t He made a stupid decision and now he is\nThe photo below shows a special earthquake-proof house in Sichuan, China."
+      ]
+     },
+     {
+      "sourceNo": 4,
+      "bodyParts": [
+       "【教材插图】人教版高中英语必修第三册\nWORKBOOK\n第79页示意图：这是一个填字游戏（Crossword）的网格布局，包含8个编号的空格区域，用于单词填空练习。\n标注：1；2；3；4；5；6；7；8",
+       "1\t a strong hope or wish\n2\t to be a sign that something exists or is going\nto happen\n3\t a piece of cloth used for washing or drying\nthings\n4\t something that things can be made from\n6\t happening or existing now\nto become\n7\t on or to the further side of something\n2\npeople by\n1\n3\n4\n5\nman will\n6\n7\n—Plato\n8\n3 Complete the sentences with the\ncorrect forms of the words in the box.\ndetermine\nmuscle\npattern\n1\t Some satellites can go around Earth in 90\nminutes. Others that are much further away\ncan take a whole day to\n2\t Crop circles first began appearing in\nEngland in 1975.",
+       "Some people believe these\n3\t The musician hopes that he will have\n time to make the new album.\n4\t Before you begin exercising, you should\nspend five or ten minutes warming up your\n5\t Please write down a list of the things you\nwant to buy. You will forget them\n6\t If you encourage students to express their\nthoughts and creative ideas, they will learn\n7\t You might be right, but don’t try to convince\nangry, they will be unable to hear you.\n8\t The safety video shows the proper\nfor leaving the cinema in case of fire.\n9\t The direction in which education starts a\n10\tThis training is designed for anyone who has\n knowledge of outdoor survival.\nSPACE EXPLORATION\nindependent\norbit\nprocedure\n Earth.\n are created by aliens.\n.\n thinkers.\n."
+      ]
+     },
+     {
+      "sourceNo": 5,
+      "bodyParts": [
+       "【教材插图】人教版高中英语必修第二册\nUNIT 1 CULTURAL HERITAGE\n第3页表格 Reason：这是一张英语练习表格，用于记录猜测单词含义的理由，涉及 Preserve, Promote, Cypress 等单词。\n标注：Reason；Preserve；Promote；Cypress；The word is an example of a group/type I know.；The word is explained by the speaker.；The word means the opposite of a word I know.；The word means the same as a word I know.；I know the general meaning of the word.；The speaker gives an example of the word.",
+       "A group of high school students who\nare taking part in an international youth camp at Mount Tai\n about China’s most famous\nMount Tai by introducing it to young people in a fun and\neasy way. The students are making an app about Mount\n and stones. The\nvolunteers also visit middle schools in the area in order to\ntalk to local teenagers. Liu Bin, a member of the camp, says\n to help Mount Tai as people have done for more than 3,000 years.\n1\t Would you like to take part in a project like this? Why or why not?\n2\t Could you think of more ways to protect the cultural heritage?",
+       "Tick the reason why you were able to guess the words.\nReason\nThe word is an example of a group/type I know.\nThe word is explained by the speaker.\nThe word means the opposite of a word I know.\nThe word means the same as a word I know.\nI know the general meaning of the word.\nThe speaker gives an example of the word.\ninterview notes.\nare creating a(n)\nmountain. The purpose of the camp is to\nTai and taking photos of the\nthat he is\n7\t Work in pairs and discuss the questions.\nPronunciation\n 1\t Listen and tick the word that you hear.\n1 present / pleasant\n4 exist / exists\n 3\t Listen and repeat.\n6\t Help the reporter to complete the news report based on what you hear and the\nInternational Youth Camp Members Create Mount Tai App\nTai’an, 18 June 2019."
+      ]
+     }
+    ],
+    "supplementStats": {
+     "supplementedSources": 5,
+     "supplementedBlocks": 10,
+     "addedChars": 6995
+    },
+    "needsClarification": false,
+    "directoryEvidence": null,
+    "resolvedTopic": null
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": true,
+    "ok": true,
+    "finish_reason": "length",
+    "error": null,
+    "chars": 3129
+   }
+  ],
+  "overlaps": [
+   {
+    "sourceNo": 1,
+    "maxOverlapCP": 5,
+    "qualifies16": false,
+    "sample": "press"
+   },
+   {
+    "sourceNo": 2,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的单词"
+   },
+   {
+    "sourceNo": 3,
+    "maxOverlapCP": 5,
+    "qualifies16": false,
+    "sample": "press"
+   },
+   {
+    "sourceNo": 4,
+    "maxOverlapCP": 5,
+    "qualifies16": false,
+    "sample": "press"
+   },
+   {
+    "sourceNo": 5,
+    "maxOverlapCP": 24,
+    "qualifies16": true,
+    "sample": "Preserve,Promote,Cypress"
+   }
+  ]
+ },
+ {
+  "key": "q6-browser-4",
+  "q": "q6",
+  "rep": 4,
+  "stream": true,
+  "question": "细胞色素 c 猕猴和狗的差异",
+  "session": "q6-browser-4",
+  "httpStatus": 200,
+  "handlerError": null,
+  "sseError": null,
+  "events": [
+   {
+    "type": "status",
+    "text": "正在查课本…"
+   },
+   {
+    "type": "status",
+    "text": "已查课本，正在回答…"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "done",
+    "keys": [
+     "answer",
+     "thinkSeconds",
+     "conversationId",
+     "model",
+     "fallback",
+     "webSearched",
+     "searchError",
+     "kbUsed",
+     "kbRefs",
+     "kbCandidates",
+     "citationStatus",
+     "gate"
+    ]
+   }
+  ],
+  "tokenEvents": 2,
+  "resetEvents": 0,
+  "partialEvents": 0,
+  "statusTexts": [
+   "正在查课本…",
+   "已查课本，正在回答…"
+  ],
+  "done": {
+   "model": "custom",
+   "fallback": false,
+   "webSearched": false,
+   "searchError": null,
+   "kbUsed": true,
+   "citationStatus": "unverified",
+   "gate": "retrieval",
+   "conversationId": 9001,
+   "kbRefs": [],
+   "kbCandidates": [
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "",
+     "page_start": 107,
+     "page_end": 107,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第6章 细胞的生命历程",
+     "section": "第3节 细胞的衰老和死亡",
+     "page_start": 125,
+     "page_end": 126,
+     "sourceNo": 2
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "第1节 生物有共同祖先的证据",
+     "page_start": 103,
+     "page_end": 103,
+     "sourceNo": 3
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第4章 基因的表达",
+     "section": "",
+     "page_start": 66,
+     "page_end": 66,
+     "sourceNo": 4
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第2章 组成细胞的分子",
+     "section": "第1节 细胞中的元素和化合物",
+     "page_start": 17,
+     "page_end": 18,
+     "sourceNo": 5
+    }
+   ]
+  },
+  "answer": "根据提供的教材内容，细胞色素c在不同生物之间的氨基酸序列差异如下：\n\n- 猴子（猕猴）：1个氨基酸差异\n- 狗：11个氨基酸差异\n\n因此，细胞色素c在猴子（猕猴）和狗之间的差异分别是1个和11个氨基酸。",
+  "answerHasMarker": false,
+  "answerMarkers": [],
+  "retrievals": [
+   {
+    "query": "细胞色素 c 猕猴和狗的差异",
+    "topDistance": 0.362078127675217,
+    "faqDistances": [
+     0.522014322709509,
+     0.539045695918438
+    ],
+    "faq": null,
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "",
+      "pages": "107-107",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第6章 细胞的生命历程",
+      "section": "第3节 细胞的衰老和死亡",
+      "pages": "125-126",
+      "faq": false
+     },
+     {
+      "sourceNo": 3,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "第1节 生物有共同祖先的证据",
+      "pages": "103-103",
+      "faq": false
+     },
+     {
+      "sourceNo": 4,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第4章 基因的表达",
+      "section": "",
+      "pages": "66-66",
+      "faq": false
+     },
+     {
+      "sourceNo": 5,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第2章 组成细胞的分子",
+      "section": "第1节 细胞中的元素和化合物",
+      "pages": "17-18",
+      "faq": false
+     }
+    ],
+    "sentSources": [
+     {
+      "sourceNo": 1,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表中部：不同生物与人的细胞色素 c 氨基酸序列差异（猕猴 1、狗 11 个）。\n标注：猕猴：1；狗：11",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表左半：不同生物与人的细胞色素 c 氨基酸序列差异（黑猩猩 0 个）。\n标注：生物名称；氨基酸差异/个；黑猩猩：0",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表右半：不同生物与人的细胞色素 c 氨基酸序列差异（响尾蛇 14、金枪鱼 21、果蝇 27、天蚕蛾 31、链孢霉 43 个）。\n标注：响尾蛇：14；金枪鱼：21；果蝇：27；天蚕蛾：31；链孢霉：43"
+      ]
+     },
+     {
+      "sourceNo": 2,
+      "bodyParts": [
+       "思考·讨论\n年龄因素与细胞衰老的关系\n科学家为了探究影响细胞衰老的年龄\n因素，进行了如下实验。\n实验1 在相同的条件下，分别单独培\n养胎儿、中年人和老年人的肺成纤维细胞，\n结果如下表所示。\n细胞来源 胎儿 中年人 老年人\n增殖代数 50 20 2～4\n实验2 将年轻人的体细胞去核后与老\n年人的细胞核融合；将老年人的体细胞去核\n后与年轻人的细胞核融合。分别在体外培\n养。结果是前者不分裂，后者分裂旺盛。\n讨论\n1. 从实验1中你能得出什么结论？\n2. 是细胞核还是细胞质对细胞分裂的\n影响大一些？\n一般情况下，体外培养的人体某种细胞，最多分裂50\n次左右就停止分裂了，并且丧失了正常的功能。随着年龄\n的增长，细胞继续分裂的次数会逐渐减少，这说明细胞会\n随着分裂次数的增多而衰老。老年人骨折后愈合得慢，与\n成骨细胞的衰老也有关系。\n细胞核是细胞生命活动的控制中心，随着细胞分裂次\n数的增多，或者细胞进入衰老状态，细胞核中的遗传物质\n会出现收缩状态，细胞中一些酶的活性会下降，从而影响\n细胞的生活。\n细胞衰老是人体内发生的正常生命现象，正常的细胞\n衰老有利于机体更好地实现自我更新。例如，人体皮肤生\n发层细胞不断分裂产生新的细胞以替代衰老的细胞；血液\n中的红细胞快速地更新，可以保障机体所需氧气的供应。\n但是机体中众多细胞及组织的衰老，就会引起人的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及",
+       "的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及\n老年人自身带来一系列问题。请与同学讨论，可能会有哪些问题，如何解决这些问题？我们在日\n常生活中如何行动，才能真正做到关爱老年人？\n细胞的死亡\n细胞死亡包括凋亡（apoptosis）和坏死（necrosis）等\n方式，其中凋亡是细胞死亡的一种主要方式。\n英文中细胞凋亡一词，源自古希腊语，意思是花瓣或\n树叶的脱落、凋零。选用这一名词，是强调细胞凋亡是一种自然的生理过程。\n人在胚胎时期，要经历有尾的阶段，后来尾部细胞自动死亡，尾才消失（图6-10）。蝌蚪尾的消失，也是通过细胞自动死亡实现的。观察图6-11可以看出，在胎儿手的发育过程中，五个手指最初是连在一起的，像一把铲子，后来随着指间的细胞自动死亡，才发育为成形的手指。像这样，由基因所决定的细胞自动结束生命的过程，就叫细胞凋亡。由于细胞凋亡受到严格的由遗传机制决定的程序性调控，所以它是一种程序性死亡（programmed cell death）。\n▲图6-10 人的胚胎经历有尾阶段\n（上图为3周胚胎）\n▲图6-11 胎儿手的发育\n相关信息\n正在发育以及发育成熟的生物体中，细胞发生凋亡的数量是惊人的。健康的成人体内，在骨髓和肠中，每小时约有10亿个细胞凋亡。脊椎动物的神经系统在发育过程中，约有50%的细胞凋亡。"
+      ]
+     },
+     {
+      "sourceNo": 3,
+      "bodyParts": [
+       "胚胎学证据　胚胎学是指研究动物胚胎的形成和发育过程的学科。比较不同动物以及人的胚胎发育过程，也可以看到进化的蛛丝马迹。例如，人的胚胎在发育早期会出现鳃裂和尾（图6-4），这与鱼的胚胎在发育早期出现鳃裂和尾非常相似。只是随着发育的进行，人的鳃裂和尾消失了，而成年的鱼仍然保留了鳃和尾。不仅如此，脊椎动物在胚胎发育早期都有彼此相似的阶段，这个证据支持了人和其他脊椎动物有共同祖先的观点。\n\n细胞和分子水平的证据　从微小的酵母菌，到独木成林的细叶榕；从善于攀缘的黑猩猩，到我们人类，不同生物之间具有很大差异。然而，细胞生物学和分子生物学的研究却表明，看似截然不同的当今生物之间也有很多相似之处。\n\n▲图6-4　人胚胎发育早期的显微照片（放大18倍）\n\n思考·讨论\n\n从细胞和分子水平看当今生物的共同特征\n\n请根据所学知识，结合以下资料，讨论有关问题。\n\n1．已知最古老的化石是大约35亿年前的古菌化石。现在，在海洋、湖泊、土壤等环境中还能发现古菌，这些古菌都具有细胞壁、细胞膜、细胞质、核糖体和DNA。\n\n2．人与猕猴和长臂猿的某段同源DNA的差异分别为2.4%、5.3%。人与黑猩猩基因组的差异只有3%。\n\n3．细胞色素c是细胞中普遍含有的一种蛋白质，约有104个氨基酸，据测算，它的氨基酸序列每2 000万年才发生1%的改变。不同生物与人的细胞色素c氨基酸序列的差异如下表所示。\n\n| 生物名称 | 黑猩猩 | 猕猴 | 狗 | 鸡 | 响尾蛇 | 金枪鱼 | 果蝇 | 天蚕蛾 | 链霉菌 | 酵母菌 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n| 氨基酸差异/个 | 0 | 1 | 11 | 13 | 14 | 21 | 27 | 31 | 43 | 44 |\n\n讨论\n\n1．当今生物的细胞在结构上与古菌有哪些共同点？这说明了什么？\n\n2．举例说出当今生物的细胞在代谢上的共同点。\n\n3．人和类人猿在DNA的碱基序列或基因组方面高度接近说明了什么？\n\n4．关于人与其他生物的亲缘关系，从细胞色素c的相关资料可以得出什么结论？这些数据是否支持生物有着共同的起源？"
+      ]
+     },
+     {
+      "sourceNo": 4,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第4章 基因的表达\n第66页表格：不同生物DNA中4种脱氧核苷酸的比例差异，体现DNA分子的多样性。\n标注：生物；小麦；结核分枝杆菌；猪；牛；器官；肝；脾；胰；肺；肾；胃；(A+T)/(G+C)；小麦 1.22；小麦 1.18；小麦 1.00；小麦 0.97；小麦 0.99；结核分枝杆菌 0.4；结核分枝杆菌 0.4；结核分枝杆菌 1.09；结核分枝杆菌 1.08；结核分枝杆菌 1.1；猪 肝 1.43；猪 脾 1.43；猪 胰 1.42；牛 肺 1.29；牛 肾 1.29；牛 胃 1.30；来源；A/G；T/C；A/T；G/C；嘌呤/嘧啶；人；人 1.56；人 1.75；人 1.00；人 1.00；人 1.0；鲑鱼；鲑鱼 1.43；鲑鱼 1.43；鲑鱼 1.02；鲑鱼 1.02；鲑鱼 1.02\n公式：(A+T)/(G+C)"
+      ]
+     },
+     {
+      "sourceNo": 5,
+      "bodyParts": [
+       "细胞中常见的化学元素中，含量较多的有C、H、O、N、P、S、K、Ca、Mg等元素，称为大量元素（macroelement）；有些元素含量很少，如Fe、Mn、Zn、Cu、B、Mo等，称为微量元素（microelement）。由上表中的数据可以看出，组成细胞的元素中，C、H、O、N这四种元素的含量很高，其原因与组成细胞的化合物有关。\n知识链接<<<<<<<<<<<<<<<<<<<<<<<<<<\n关于Ca、Mg、Fe等元素的作用，详见本章第2节。\n组成细胞的化合物\n组成细胞的各种元素大多以化合物的形式存在，如水、蛋白质、核酸、糖类、脂质，等等。\n请参阅下图（图2-1），了解组成细胞的主要化合物及其相对含量。\n水\n(70%～90%)\n蛋白质\n(7%～10%)\n无机盐\n(1%～1.5%)\n糖类和核酸\n(1%～1.5%)\n脂质\n(1%～2%)\n▲图2-1 组成细胞的主要化合物及相对含量\n通过上图可以看出，细胞内含量最多的化合物是水，含量最多的有机化合物是蛋白质，通过后续章节的学习，你能对此作出详细的解释。\n上图中的数据是基于大量不同种类细胞的统计结果，实际上，不同生物组织的细胞中各种化合物的含量是有差别的，有的还相差悬殊呢！\n我们平常吃的食物也是如此。正因为不同食物中营养物质的种类和含量有很大差别，我们才需要在日常膳食中做到不同食物的合理搭配，以满足机体的营养需要。我们的食物来自各种生物组织。那么，怎样检测不同生物组织中的营养物质呢？通过下面的探究实践，你可以尝试检测不同生物组织中的糖类、脂肪和蛋白质。\n梨的果实和叶片的细胞中所含化合物的种类和含量有什么明显的差别？\n探究·实践"
+      ]
+     }
+    ],
+    "supplementStats": {
+     "supplementedSources": 0,
+     "supplementedBlocks": 0,
+     "addedChars": 0
+    },
+    "needsClarification": false,
+    "directoryEvidence": null,
+    "resolvedTopic": null
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": true,
+    "ok": true,
+    "finish_reason": "stop",
+    "error": null,
+    "chars": 101
+   }
+  ],
+  "overlaps": [
+   {
+    "sourceNo": 1,
+    "maxOverlapCP": 7,
+    "qualifies16": false,
+    "sample": "氨基酸序列差异"
+   },
+   {
+    "sourceNo": 2,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "，细胞"
+   },
+   {
+    "sourceNo": 3,
+    "maxOverlapCP": 6,
+    "qualifies16": false,
+    "sample": "不同生物之间"
+   },
+   {
+    "sourceNo": 4,
+    "maxOverlapCP": 4,
+    "qualifies16": false,
+    "sample": "不同生物"
+   },
+   {
+    "sourceNo": 5,
+    "maxOverlapCP": 4,
+    "qualifies16": false,
+    "sample": "不同生物"
+   }
+  ]
+ },
+ {
+  "key": "q6-browser-5",
+  "q": "q6",
+  "rep": 5,
+  "stream": true,
+  "question": "细胞色素 c 猕猴和狗的差异",
+  "session": "q6-browser-5",
+  "httpStatus": 200,
+  "handlerError": null,
+  "sseError": null,
+  "events": [
+   {
+    "type": "status",
+    "text": "正在查课本…"
+   },
+   {
+    "type": "status",
+    "text": "已查课本，正在回答…"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "token"
+   },
+   {
+    "type": "done",
+    "keys": [
+     "answer",
+     "thinkSeconds",
+     "conversationId",
+     "model",
+     "fallback",
+     "webSearched",
+     "searchError",
+     "kbUsed",
+     "kbRefs",
+     "kbCandidates",
+     "citationStatus",
+     "gate"
+    ]
+   }
+  ],
+  "tokenEvents": 2,
+  "resetEvents": 0,
+  "partialEvents": 0,
+  "statusTexts": [
+   "正在查课本…",
+   "已查课本，正在回答…"
+  ],
+  "done": {
+   "model": "custom",
+   "fallback": false,
+   "webSearched": false,
+   "searchError": null,
+   "kbUsed": true,
+   "citationStatus": "unverified",
+   "gate": "retrieval",
+   "conversationId": 9002,
+   "kbRefs": [],
+   "kbCandidates": [
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "",
+     "page_start": 107,
+     "page_end": 107,
+     "sourceNo": 1
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第6章 细胞的生命历程",
+     "section": "第3节 细胞的衰老和死亡",
+     "page_start": 125,
+     "page_end": 126,
+     "sourceNo": 2
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第6章 生物的进化",
+     "section": "第1节 生物有共同祖先的证据",
+     "page_start": 103,
+     "page_end": 103,
+     "sourceNo": 3
+    },
+    {
+     "book": "人教版高中生物学必修2 遗传与进化",
+     "chapter": "第4章 基因的表达",
+     "section": "",
+     "page_start": 66,
+     "page_end": 66,
+     "sourceNo": 4
+    },
+    {
+     "book": "人教版高中生物学必修1 分子与细胞",
+     "chapter": "第2章 组成细胞的分子",
+     "section": "第1节 细胞中的元素和化合物",
+     "page_start": 17,
+     "page_end": 18,
+     "sourceNo": 5
+    }
+   ]
+  },
+  "answer": "细胞色素 c 猕猴和狗的差异分别是 1 和 11 个氨基酸。因此，猕猴与人类的细胞色素 c 差异为 1 个氨基酸，而狗与人类的细胞色素 c 差异为 11 个氨基酸。这表明猕猴与人类的亲缘关系比狗更近，因为它们的氨基酸差异较小。",
+  "answerHasMarker": false,
+  "answerMarkers": [],
+  "retrievals": [
+   {
+    "query": "细胞色素 c 猕猴和狗的差异",
+    "topDistance": 0.362078127675217,
+    "faqDistances": [
+     0.522014322709509,
+     0.539045695918438
+    ],
+    "faq": null,
+    "refs": [
+     {
+      "sourceNo": 1,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "",
+      "pages": "107-107",
+      "faq": false
+     },
+     {
+      "sourceNo": 2,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第6章 细胞的生命历程",
+      "section": "第3节 细胞的衰老和死亡",
+      "pages": "125-126",
+      "faq": false
+     },
+     {
+      "sourceNo": 3,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第6章 生物的进化",
+      "section": "第1节 生物有共同祖先的证据",
+      "pages": "103-103",
+      "faq": false
+     },
+     {
+      "sourceNo": 4,
+      "book": "人教版高中生物学必修2 遗传与进化",
+      "chapter": "第4章 基因的表达",
+      "section": "",
+      "pages": "66-66",
+      "faq": false
+     },
+     {
+      "sourceNo": 5,
+      "book": "人教版高中生物学必修1 分子与细胞",
+      "chapter": "第2章 组成细胞的分子",
+      "section": "第1节 细胞中的元素和化合物",
+      "pages": "17-18",
+      "faq": false
+     }
+    ],
+    "sentSources": [
+     {
+      "sourceNo": 1,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表中部：不同生物与人的细胞色素 c 氨基酸序列差异（猕猴 1、狗 11 个）。\n标注：猕猴：1；狗：11",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表左半：不同生物与人的细胞色素 c 氨基酸序列差异（黑猩猩 0 个）。\n标注：生物名称；氨基酸差异/个；黑猩猩：0",
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第6章 生物的进化\n第107页表格：细胞色素 c 表右半：不同生物与人的细胞色素 c 氨基酸序列差异（响尾蛇 14、金枪鱼 21、果蝇 27、天蚕蛾 31、链孢霉 43 个）。\n标注：响尾蛇：14；金枪鱼：21；果蝇：27；天蚕蛾：31；链孢霉：43"
+      ]
+     },
+     {
+      "sourceNo": 2,
+      "bodyParts": [
+       "思考·讨论\n年龄因素与细胞衰老的关系\n科学家为了探究影响细胞衰老的年龄\n因素，进行了如下实验。\n实验1 在相同的条件下，分别单独培\n养胎儿、中年人和老年人的肺成纤维细胞，\n结果如下表所示。\n细胞来源 胎儿 中年人 老年人\n增殖代数 50 20 2～4\n实验2 将年轻人的体细胞去核后与老\n年人的细胞核融合；将老年人的体细胞去核\n后与年轻人的细胞核融合。分别在体外培\n养。结果是前者不分裂，后者分裂旺盛。\n讨论\n1. 从实验1中你能得出什么结论？\n2. 是细胞核还是细胞质对细胞分裂的\n影响大一些？\n一般情况下，体外培养的人体某种细胞，最多分裂50\n次左右就停止分裂了，并且丧失了正常的功能。随着年龄\n的增长，细胞继续分裂的次数会逐渐减少，这说明细胞会\n随着分裂次数的增多而衰老。老年人骨折后愈合得慢，与\n成骨细胞的衰老也有关系。\n细胞核是细胞生命活动的控制中心，随着细胞分裂次\n数的增多，或者细胞进入衰老状态，细胞核中的遗传物质\n会出现收缩状态，细胞中一些酶的活性会下降，从而影响\n细胞的生活。\n细胞衰老是人体内发生的正常生命现象，正常的细胞\n衰老有利于机体更好地实现自我更新。例如，人体皮肤生\n发层细胞不断分裂产生新的细胞以替代衰老的细胞；血液\n中的红细胞快速地更新，可以保障机体所需氧气的供应。\n但是机体中众多细胞及组织的衰老，就会引起人的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及",
+       "的衰老。\n人衰老后就会出现免疫力下降、适应环境能力减弱等现象。\n与社会的联系 随着人均寿命的延长，我国的老年人口逐渐增多。2015年，我国65岁及以\n上的人口占总人口的10.47%，已正式进入老龄化社会。人口老龄化势必给家庭、社会和国家以及\n老年人自身带来一系列问题。请与同学讨论，可能会有哪些问题，如何解决这些问题？我们在日\n常生活中如何行动，才能真正做到关爱老年人？\n细胞的死亡\n细胞死亡包括凋亡（apoptosis）和坏死（necrosis）等\n方式，其中凋亡是细胞死亡的一种主要方式。\n英文中细胞凋亡一词，源自古希腊语，意思是花瓣或\n树叶的脱落、凋零。选用这一名词，是强调细胞凋亡是一种自然的生理过程。\n人在胚胎时期，要经历有尾的阶段，后来尾部细胞自动死亡，尾才消失（图6-10）。蝌蚪尾的消失，也是通过细胞自动死亡实现的。观察图6-11可以看出，在胎儿手的发育过程中，五个手指最初是连在一起的，像一把铲子，后来随着指间的细胞自动死亡，才发育为成形的手指。像这样，由基因所决定的细胞自动结束生命的过程，就叫细胞凋亡。由于细胞凋亡受到严格的由遗传机制决定的程序性调控，所以它是一种程序性死亡（programmed cell death）。\n▲图6-10 人的胚胎经历有尾阶段\n（上图为3周胚胎）\n▲图6-11 胎儿手的发育\n相关信息\n正在发育以及发育成熟的生物体中，细胞发生凋亡的数量是惊人的。健康的成人体内，在骨髓和肠中，每小时约有10亿个细胞凋亡。脊椎动物的神经系统在发育过程中，约有50%的细胞凋亡。"
+      ]
+     },
+     {
+      "sourceNo": 3,
+      "bodyParts": [
+       "胚胎学证据　胚胎学是指研究动物胚胎的形成和发育过程的学科。比较不同动物以及人的胚胎发育过程，也可以看到进化的蛛丝马迹。例如，人的胚胎在发育早期会出现鳃裂和尾（图6-4），这与鱼的胚胎在发育早期出现鳃裂和尾非常相似。只是随着发育的进行，人的鳃裂和尾消失了，而成年的鱼仍然保留了鳃和尾。不仅如此，脊椎动物在胚胎发育早期都有彼此相似的阶段，这个证据支持了人和其他脊椎动物有共同祖先的观点。\n\n细胞和分子水平的证据　从微小的酵母菌，到独木成林的细叶榕；从善于攀缘的黑猩猩，到我们人类，不同生物之间具有很大差异。然而，细胞生物学和分子生物学的研究却表明，看似截然不同的当今生物之间也有很多相似之处。\n\n▲图6-4　人胚胎发育早期的显微照片（放大18倍）\n\n思考·讨论\n\n从细胞和分子水平看当今生物的共同特征\n\n请根据所学知识，结合以下资料，讨论有关问题。\n\n1．已知最古老的化石是大约35亿年前的古菌化石。现在，在海洋、湖泊、土壤等环境中还能发现古菌，这些古菌都具有细胞壁、细胞膜、细胞质、核糖体和DNA。\n\n2．人与猕猴和长臂猿的某段同源DNA的差异分别为2.4%、5.3%。人与黑猩猩基因组的差异只有3%。\n\n3．细胞色素c是细胞中普遍含有的一种蛋白质，约有104个氨基酸，据测算，它的氨基酸序列每2 000万年才发生1%的改变。不同生物与人的细胞色素c氨基酸序列的差异如下表所示。\n\n| 生物名称 | 黑猩猩 | 猕猴 | 狗 | 鸡 | 响尾蛇 | 金枪鱼 | 果蝇 | 天蚕蛾 | 链霉菌 | 酵母菌 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n| 氨基酸差异/个 | 0 | 1 | 11 | 13 | 14 | 21 | 27 | 31 | 43 | 44 |\n\n讨论\n\n1．当今生物的细胞在结构上与古菌有哪些共同点？这说明了什么？\n\n2．举例说出当今生物的细胞在代谢上的共同点。\n\n3．人和类人猿在DNA的碱基序列或基因组方面高度接近说明了什么？\n\n4．关于人与其他生物的亲缘关系，从细胞色素c的相关资料可以得出什么结论？这些数据是否支持生物有着共同的起源？"
+      ]
+     },
+     {
+      "sourceNo": 4,
+      "bodyParts": [
+       "【教材插图】人教版高中生物学必修2 遗传与进化\n第4章 基因的表达\n第66页表格：不同生物DNA中4种脱氧核苷酸的比例差异，体现DNA分子的多样性。\n标注：生物；小麦；结核分枝杆菌；猪；牛；器官；肝；脾；胰；肺；肾；胃；(A+T)/(G+C)；小麦 1.22；小麦 1.18；小麦 1.00；小麦 0.97；小麦 0.99；结核分枝杆菌 0.4；结核分枝杆菌 0.4；结核分枝杆菌 1.09；结核分枝杆菌 1.08；结核分枝杆菌 1.1；猪 肝 1.43；猪 脾 1.43；猪 胰 1.42；牛 肺 1.29；牛 肾 1.29；牛 胃 1.30；来源；A/G；T/C；A/T；G/C；嘌呤/嘧啶；人；人 1.56；人 1.75；人 1.00；人 1.00；人 1.0；鲑鱼；鲑鱼 1.43；鲑鱼 1.43；鲑鱼 1.02；鲑鱼 1.02；鲑鱼 1.02\n公式：(A+T)/(G+C)"
+      ]
+     },
+     {
+      "sourceNo": 5,
+      "bodyParts": [
+       "细胞中常见的化学元素中，含量较多的有C、H、O、N、P、S、K、Ca、Mg等元素，称为大量元素（macroelement）；有些元素含量很少，如Fe、Mn、Zn、Cu、B、Mo等，称为微量元素（microelement）。由上表中的数据可以看出，组成细胞的元素中，C、H、O、N这四种元素的含量很高，其原因与组成细胞的化合物有关。\n知识链接<<<<<<<<<<<<<<<<<<<<<<<<<<\n关于Ca、Mg、Fe等元素的作用，详见本章第2节。\n组成细胞的化合物\n组成细胞的各种元素大多以化合物的形式存在，如水、蛋白质、核酸、糖类、脂质，等等。\n请参阅下图（图2-1），了解组成细胞的主要化合物及其相对含量。\n水\n(70%～90%)\n蛋白质\n(7%～10%)\n无机盐\n(1%～1.5%)\n糖类和核酸\n(1%～1.5%)\n脂质\n(1%～2%)\n▲图2-1 组成细胞的主要化合物及相对含量\n通过上图可以看出，细胞内含量最多的化合物是水，含量最多的有机化合物是蛋白质，通过后续章节的学习，你能对此作出详细的解释。\n上图中的数据是基于大量不同种类细胞的统计结果，实际上，不同生物组织的细胞中各种化合物的含量是有差别的，有的还相差悬殊呢！\n我们平常吃的食物也是如此。正因为不同食物中营养物质的种类和含量有很大差别，我们才需要在日常膳食中做到不同食物的合理搭配，以满足机体的营养需要。我们的食物来自各种生物组织。那么，怎样检测不同生物组织中的营养物质呢？通过下面的探究实践，你可以尝试检测不同生物组织中的糖类、脂肪和蛋白质。\n梨的果实和叶片的细胞中所含化合物的种类和含量有什么明显的差别？\n探究·实践"
+      ]
+     }
+    ],
+    "supplementStats": {
+     "supplementedSources": 0,
+     "supplementedBlocks": 0,
+     "addedChars": 0
+    },
+    "needsClarification": false,
+    "directoryEvidence": null,
+    "resolvedTopic": null
+   }
+  ],
+  "bridgeCalls": [
+   {
+    "kind": "embed",
+    "ok": true,
+    "error": null
+   },
+   {
+    "kind": "chat",
+    "stream": true,
+    "ok": true,
+    "finish_reason": "stop",
+    "error": null,
+    "chars": 113
+   }
+  ],
+  "overlaps": [
+   {
+    "sourceNo": 1,
+    "maxOverlapCP": 6,
+    "qualifies16": false,
+    "sample": "的细胞色素c"
+   },
+   {
+    "sourceNo": 2,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   },
+   {
+    "sourceNo": 3,
+    "maxOverlapCP": 6,
+    "qualifies16": false,
+    "sample": "的细胞色素c"
+   },
+   {
+    "sourceNo": 4,
+    "maxOverlapCP": 2,
+    "qualifies16": false,
+    "sample": "差异"
+   },
+   {
+    "sourceNo": 5,
+    "maxOverlapCP": 3,
+    "qualifies16": false,
+    "sample": "的细胞"
+   }
+  ]
+ }
+]

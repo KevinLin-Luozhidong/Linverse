@@ -35,6 +35,18 @@ export function splitMathSegments(text: string): MathSegment[] {
     for (; end < text.length; end++) {
       const ch = text[end]
       if (/[\r\n]/.test(ch)) break
+      if (ch === '$') {
+        // $...$ 行内公式（第九轮小修，2026-12-11）：模型有时用美元定界符写公式
+        // （如 $a_n=v^2/r$），旧扫描器只认反斜杠命令，$ 号就原样裸露在正文里。
+        // 只认“像公式”的 $...$：内容含 \ ^ _ = 等数学符号、不含中文、首尾无空格、
+        // 长度合理；纯数字（如 $5、$0.28 价钱）不是公式，不吃，避免误伤正文。
+        const delimited = matchDollarMath(text, end)
+        if (delimited) {
+          has = true
+          end += delimited.length - 1
+          continue
+        }
+      }
       if (ch === '\\') {
         // 定界公式整体吃进当前段：\(...\)、\[...\] 内部标点不切段。
         // 无闭合定界符时退回普通命令扫描，不丢内容。
@@ -72,6 +84,27 @@ export function splitMathSegments(text: string): MathSegment[] {
   return out
 }
 
+// 从 pos 处取一段完整的 $...$（含定界符）；不符合公式形态返回 null。
+// 要求：同行内有闭合 $、内容 1~200 码点、首尾无空白、不含中文与 $、
+// 含数学符号（\ ^ _ = 等）或“字母＋数字＋运算符”组合；纯数字/纯文字不算。
+function matchDollarMath(text: string, pos: number): string | null {
+  if (text[pos] !== '$') return null
+  if (text[pos + 1] === '$') return null // $$...$$ 另行处理，本轮不认
+  let close = -1
+  for (let i = pos + 1; i < text.length && i < pos + 202; i++) {
+    if (text[i] === '\n' || text[i] === '\r') break
+    if (text[i] === '$') { close = i; break }
+  }
+  if (close < 0) return null
+  const inner = text.slice(pos + 1, close)
+  if (!inner || inner.length > 200) return null
+  if (/^\s|\s$/.test(inner)) return null
+  if (/[\u4e00-\u9fa5]/.test(inner)) return null
+  if (!/[\\^_=]/.test(inner) && !/[A-Za-z].*[0-9]|[0-9].*[A-Za-z]/.test(inner)) return null
+  if (/^\d+(\.\d+)?$/.test(inner)) return null
+  return text.slice(pos, close + 1)
+}
+
 // 从 pos 处取一段完整的 \(...\) 或 \[...\]（含定界符）；无闭合定界符返回 null。
 function matchDelimitedMath(text: string, pos: number): string | null {
   const open = text.startsWith('\\(', pos) ? '\\(' : text.startsWith('\\[', pos) ? '\\[' : null
@@ -85,9 +118,11 @@ function matchDelimitedMath(text: string, pos: number): string | null {
 // 剥掉 LaTeX 定界符：模型常把公式包在 \(...\) 或 \[...\] 里（提示词明令不用包，
 // 但模型并不总遵守，2026-12-05 真站验证又撞上），KaTeX 不认这些定界符，
 // 必须先剥掉再送渲染；\(、\)、\[、\] 在 LaTeX 里只作定界符，没有别的含义，
-// 剥掉不影响公式本身。剥完为空（如只有定界符）返回空串，调用方回退纯文本。
+// 剥掉不影响公式本身。$...$ 的首尾 $ 同样只作定界符，一并剥掉（段首段尾的
+// 空白一并去掉——分段器会把公式前后的空格并进同一段，只剥行首行尾的 $ 会漏剥）。
+// 剥完为空（如只有定界符）返回空串，调用方回退纯文本。
 export function stripMathDelimiters(src: string): string {
-  return src.replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+  return src.replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/^\s*\$/, '').replace(/\$\s*$/, '')
 }
 
 // 行内数学渲染：含反斜杠且括号配对的片段送 KaTeX；其余走 plain 回调
