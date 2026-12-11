@@ -574,10 +574,12 @@ describe('callMainLineWithRetry：共同 deadline 与退避时序（GPT 审稿�
   });
   it('小总预算＋挂起的尝试 → 预算内报生成异常，不拖满单次上限', async () => {
     let calls = 0;
+    // 不用 AbortSignal.timeout 模拟挂起：它的定时器是 unref 的、不保活事件
+    // 循环，CI（Node 22）里尝试 Promise 还挂着循环就空转退出，整文件后续
+    // 测试被 cancelledByParent。用 ref'd setTimeout 抛同名 TimeoutError。
     const hang = (timeoutMs) => new Promise((_, reject) => {
       calls++;
-      const s = AbortSignal.timeout(timeoutMs);
-      s.addEventListener('abort', () => reject(s.reason));
+      setTimeout(() => reject(new DOMException('The operation timed out.', 'TimeoutError')), timeoutMs);
     });
     const t0 = Date.now();
     await assert.rejects(
@@ -593,9 +595,9 @@ describe('callMainLineWithRetry：共同 deadline 与退避时序（GPT 审稿�
     const attempt = (timeoutMs) => {
       calls++;
       if (calls === 1) return Promise.reject(err429());
+      // 同上：ref'd setTimeout 模拟挂起超时，不用 unref 的 AbortSignal.timeout。
       return new Promise((_, reject) => {
-        const s = AbortSignal.timeout(timeoutMs);
-        s.addEventListener('abort', () => reject(s.reason));
+        setTimeout(() => reject(new DOMException('The operation timed out.', 'TimeoutError')), timeoutMs);
       });
     };
     const t0 = Date.now();
