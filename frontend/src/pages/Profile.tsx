@@ -300,11 +300,13 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport, activ
         {/* 双栏统计卡：连续打卡 / 累计刷题 */}
         <div className="me-stat-card">
           <div className="me-stat">
+            <span className="me-stat-ic ic-flame"><I n="flame" size={17} /></span>
             <div className="me-stat-num">{stats.streakDays}</div>
             <div className="me-stat-label">连续打卡</div>
           </div>
           <div className="me-stat-div" />
           <div className="me-stat">
+            <span className="me-stat-ic ic-target"><I n="target" size={17} /></span>
             <div className="me-stat-num">{stats.mistakeCount}</div>
             <div className="me-stat-label">累计刷题</div>
           </div>

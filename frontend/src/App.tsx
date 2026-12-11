@@ -357,7 +357,10 @@ export default function App() {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <div className="sidebar-logo">L</div>
-          <div className="sidebar-name">Linverse</div>
+          <div className="sidebar-brand-text">
+            <div className="sidebar-name">Linverse</div>
+            <div className="sidebar-slogan">AI 学习助手 · 33 本课本在库</div>
+          </div>
         </div>
         <nav className="sidebar-nav">
           {tabs.map((t) => (

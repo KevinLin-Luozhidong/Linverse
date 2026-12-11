@@ -48,6 +48,11 @@ export const KB_PDF: Record<string, { file: string; size: string; off: number; l
   '人教版高中生物学选择性必修3 生物技术与工程': { file: 'bio-x3.pdf', size: '38.6MB', off: 9, lastBookPage: 117 },
 }
 
+// 书卡封面图：从原书 PDF 第一页抽的缩略图（public/covers/，与 file 同名换 .jpg），
+// 书卡和最近阅读栏都用它，33 本一眼能认出是哪本。
+export const kbCoverUrl = (book: string) =>
+  KB_PDF[book] ? `/covers/${KB_PDF[book].file.replace(/\.pdf$/, '.jpg')}` : ''
+
 // 最近阅读：纯前端记在 localStorage（桌面宽屏右侧小栏用），只存书名和时间，
 // 不分账号——书是全站共享的课本，没有隐私问题。最多留 6 本，新的排前面。
 const RECENT_KEY = 'linverse.kb.recent'
@@ -119,12 +124,12 @@ export default function Kb(_props: { active?: boolean }) {
           <div className="kb-list">
             {books.map((b, i) => (
               <div key={b.book} className="kb-item" style={{ animationDelay: `${i * 40}ms` }}>
-                {/* 左侧序号 */}
-                <div className="kb-item-idx">{i + 1}</div>
-
-                {/* 图书图标 */}
-                <div className="kb-item-icon">
-                  <I n="book" size={20} />
+                {/* 原书封面缩略图，序号做左上角角标 */}
+                <div className="kb-cover">
+                  {KB_PDF[b.book]
+                    ? <img src={kbCoverUrl(b.book)} alt="" loading="lazy" />
+                    : <span className="kb-cover-fallback"><I n="book" size={20} /></span>}
+                  <span className="kb-cover-idx">{i + 1}</span>
                 </div>
 
                 {/* 书名与原书 PDF */}
@@ -166,8 +171,11 @@ export default function Kb(_props: { active?: boolean }) {
               <div className="kb-recent-title"><I n="clock" size={14} />最近阅读</div>
               {recent.map((book) => (
                 <button key={book} className="kb-recent-item" onClick={() => openBook(book)}>
-                  <span className="kb-recent-book">《{book}》</span>
-                  <span className="kb-recent-size">原书 PDF · {KB_PDF[book].size}</span>
+                  <img className="kb-recent-cover" src={kbCoverUrl(book)} alt="" loading="lazy" />
+                  <span className="kb-recent-text">
+                    <span className="kb-recent-book">《{book}》</span>
+                    <span className="kb-recent-size">原书 PDF · {KB_PDF[book].size}</span>
+                  </span>
                 </button>
               ))}
             </aside>

@@ -1366,8 +1366,16 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       <div className="chat-list" ref={listRef} onScroll={onListScroll}>
         {msgs.length === 0 && (
           <div className="chat-welcome">
+            {/* 空状态装饰：渐变光球 + 彩色快捷卡，不再大片空白 */}
+            <div className="w-orb" aria-hidden><I n="sparkle" size={34} /></div>
             <div className="w-title">随时问问题</div>
             <div className="w-sub">打字问或拍照问，我会按考试的规矩一步步讲</div>
+            <div className="w-chips">
+              <button className="w-chip c-blue" onClick={() => send('集合的定义是什么')}><span className="w-chip-ic"><I n="book" size={16} /></span>集合的定义是什么</button>
+              <button className="w-chip c-violet" onClick={() => send('牛顿第一定律是什么')}><span className="w-chip-ic"><I n="target" size={16} /></span>牛顿第一定律是什么</button>
+              <button className="w-chip c-amber" onClick={() => send('demand 的音标是什么')}><span className="w-chip-ic"><I n="dict" size={16} /></span>demand 的音标</button>
+              <button className="w-chip c-green" onClick={() => send('《阿房宫赋》讲了什么')}><span className="w-chip-ic"><I n="notebook" size={16} /></span>《阿房宫赋》讲了什么</button>
+            </div>
             {unmasteredCount > 0 && (
               <button className="quiz-nudge" onClick={startQuiz} disabled={quizBusy || sending || switching}>
                 <I n="target" size={16} sw={1.5} />你有 {unmasteredCount} 道未掌握错题，要让 AI 出题考你吗？

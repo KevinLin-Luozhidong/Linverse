@@ -1997,3 +1997,224 @@ body::before {
   .ref-rail .ans-ref { padding: 10px; }
   .ref-rail .ans-ref:disabled { cursor: default; opacity: 0.75; }
 }
+
+/* ============ 装饰加强（2026-12-11 用户看完桌面截图追问「ui装饰去哪里了」）============
+   上一版低对比渐变太淡等于没做。这版做看得见的：书卡真封面、品牌渐变块、
+   页头色带、空状态光球+彩色快捷卡、个人中心渐变横幅。静态无动画，
+   正文背后仍干净；深色模式同一套渐变（蓝紫在深底上也成立）。 */
+
+/* 背景光晕加强 + 顶部品牌色雾：桌面宽屏两侧不再是纯空白 */
+body::before {
+  background:
+    radial-gradient(760px at 6% -6%, rgba(59, 130, 246, 0.34), transparent 68%),
+    radial-gradient(680px at 102% 30%, rgba(139, 92, 246, 0.30), transparent 68%),
+    radial-gradient(720px at -4% 104%, rgba(34, 211, 238, 0.26), transparent 68%),
+    radial-gradient(560px at 88% 108%, rgba(245, 158, 11, 0.16), transparent 70%);
+}
+@media (prefers-color-scheme: dark) {
+  body::before {
+    background:
+      radial-gradient(760px at 6% -6%, rgba(59, 130, 246, 0.30), transparent 68%),
+      radial-gradient(680px at 102% 30%, rgba(139, 92, 246, 0.26), transparent 68%),
+      radial-gradient(720px at -4% 104%, rgba(34, 211, 238, 0.16), transparent 68%),
+      radial-gradient(560px at 88% 108%, rgba(245, 158, 11, 0.10), transparent 70%);
+  }
+}
+:root[data-theme='dark'] body::before {
+  background:
+    radial-gradient(760px at 6% -6%, rgba(59, 130, 246, 0.30), transparent 68%),
+    radial-gradient(680px at 102% 30%, rgba(139, 92, 246, 0.26), transparent 68%),
+    radial-gradient(720px at -4% 104%, rgba(34, 211, 238, 0.16), transparent 68%),
+    radial-gradient(560px at 88% 108%, rgba(245, 158, 11, 0.10), transparent 70%);
+}
+:root[data-theme='light'] body::before {
+  background:
+    radial-gradient(760px at 6% -6%, rgba(59, 130, 246, 0.34), transparent 68%),
+    radial-gradient(680px at 102% 30%, rgba(139, 92, 246, 0.30), transparent 68%),
+    radial-gradient(720px at -4% 104%, rgba(34, 211, 238, 0.26), transparent 68%),
+    radial-gradient(560px at 88% 108%, rgba(245, 158, 11, 0.16), transparent 70%);
+}
+
+/* ---- 知识库：页头紫蓝渐变色带（白字） ---- */
+.kb-header {
+  background: linear-gradient(120deg, #7c3aed 0%, #2563eb 58%, #0891b2 115%);
+  border: 0; color: #fff;
+  box-shadow: 0 12px 28px rgba(80, 70, 229, 0.32), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.kb-header-icon { background: rgba(255,255,255,.20); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+.kb-header-sub { color: rgba(255,255,255,.82); }
+.kb-count-num { color: #fff; }
+.kb-count-label { color: rgba(255,255,255,.82); }
+
+/* ---- 书卡封面图：真封面缩略图 + 序号角标 ---- */
+.kb-cover {
+  position: relative; flex-shrink: 0;
+  width: 54px; height: 76px; border-radius: 8px; overflow: hidden;
+  box-shadow: 0 3px 10px rgba(15, 27, 45, 0.28);
+  outline: 1px solid var(--image-outline); outline-offset: -1px;
+  background: var(--blue-soft);
+}
+.kb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kb-cover-fallback {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(150deg, #8b5cf6, #3b82f6); color: #fff;
+}
+.kb-cover-idx {
+  position: absolute; top: 0; left: 0;
+  background: rgba(15, 27, 45, 0.72); color: #fff;
+  font-size: 10px; font-weight: 800; line-height: 1;
+  padding: 3px 6px; border-radius: 0 0 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.kb-item { align-items: center; }
+@media (hover: hover) {
+  .kb-item { transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.15s var(--ease); }
+  .kb-item:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(31, 64, 140, 0.16); }
+  .kb-cover { transition: transform 0.18s var(--ease); }
+  .kb-item:hover .kb-cover { transform: scale(1.04) rotate(-1deg); }
+}
+
+/* ---- 聊天空状态：渐变光球 + 彩色快捷卡 ---- */
+.w-orb {
+  width: 88px; height: 88px; margin: 0 auto 18px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,.85), rgba(255,255,255,0) 42%),
+    linear-gradient(140deg, #38bdf8 0%, #3b82f6 38%, #8b5cf6 78%, #d946ef 115%);
+  box-shadow: 0 18px 38px rgba(99, 102, 241, 0.42), inset 0 -10px 20px rgba(76, 29, 149, 0.35);
+}
+.w-chips {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  max-width: 460px; margin: 22px auto 0; text-align: left;
+}
+.w-chip {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px 12px 12px; border-radius: 16px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  font-size: calc(14px * var(--fss)); font-weight: 600; font-family: inherit;
+  box-shadow: 0 4px 14px rgba(31, 64, 140, 0.08);
+  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.w-chip:active { transform: scale(0.97); }
+.w-chip-ic {
+  width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.w-chip.c-blue .w-chip-ic { background: linear-gradient(140deg, #38bdf8, #2563eb); }
+.w-chip.c-violet .w-chip-ic { background: linear-gradient(140deg, #a78bfa, #7c3aed); }
+.w-chip.c-amber .w-chip-ic { background: linear-gradient(140deg, #fbbf24, #f97316); }
+.w-chip.c-green .w-chip-ic { background: linear-gradient(140deg, #34d399, #059669); }
+@media (hover: hover) {
+  .w-chip:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(31, 64, 140, 0.16); }
+}
+
+/* ---- 个人中心：渐变横幅 + 头像白环 + 统计彩色图标 ---- */
+.me-top {
+  background: linear-gradient(120deg, #2563eb 0%, #7c3aed 62%, #c026d3 125%);
+  border-radius: 22px; padding: 20px 18px; color: #fff;
+  box-shadow: 0 14px 30px rgba(99, 102, 241, 0.34), inset 0 1px 0 rgba(255,255,255,.35);
+  position: relative; overflow: hidden;
+}
+.me-top::after {
+  content: ""; position: absolute; right: -46px; top: -70px;
+  width: 190px; height: 190px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,.34), rgba(255,255,255,0) 68%);
+  pointer-events: none;
+}
+.me-avatar {
+  box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 8px 18px rgba(15, 27, 45, 0.3);
+  position: relative; z-index: 1;
+}
+.me-id { position: relative; z-index: 1; }
+.me-kicker { color: rgba(255,255,255,.85); }
+.me-nick { color: #fff; }
+.me-top .me-nick span { color: rgba(255,255,255,.8) !important; }
+.me-stat-ic {
+  width: 34px; height: 34px; border-radius: 11px; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px;
+}
+.me-stat-ic.ic-flame { background: linear-gradient(140deg, #fbbf24, #ea580c); box-shadow: 0 6px 14px rgba(234, 88, 12, 0.35); }
+.me-stat-ic.ic-target { background: linear-gradient(140deg, #38bdf8, #2563eb); box-shadow: 0 6px 14px rgba(37, 99, 235, 0.35); }
+
+@media (min-width: 1024px) {
+  /* 边栏：品牌渐变块 + 醒目选中态 + 打卡小卡 */
+  .sidebar {
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--blue) 16%, var(--card)), var(--card) 380px);
+  }
+  .sidebar-brand {
+    background: linear-gradient(130deg, #2563eb 0%, #7c3aed 68%, #c026d3 130%);
+    border-radius: 18px; padding: 16px 14px; margin-bottom: 18px; color: #fff;
+    box-shadow: 0 12px 26px rgba(99, 102, 241, 0.36), inset 0 1px 0 rgba(255,255,255,.35);
+    position: relative; overflow: hidden;
+  }
+  .sidebar-brand::after {
+    content: ""; position: absolute; right: -34px; top: -52px;
+    width: 130px; height: 130px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.32), rgba(255,255,255,0) 68%);
+    pointer-events: none;
+  }
+  .sidebar-logo {
+    width: 44px; height: 44px; border-radius: 13px; font-size: 24px;
+    background: rgba(255,255,255,.22);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 6px 14px rgba(15,27,45,.25);
+    position: relative; z-index: 1;
+  }
+  .sidebar-brand-text { min-width: 0; position: relative; z-index: 1; }
+  .sidebar-name { color: #fff; font-size: 21px; letter-spacing: .2px; line-height: 1.15; }
+  .sidebar-slogan { color: rgba(255,255,255,.85); font-size: 11.5px; font-weight: 600; margin-top: 3px; white-space: nowrap; }
+  .sidebar-tab { position: relative; }
+  .sidebar-tab.active {
+    background: linear-gradient(120deg, rgba(59,130,246,.20), rgba(139,92,246,.20));
+    color: var(--blue-deep);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 30%, transparent);
+  }
+  .sidebar-tab.active::before {
+    content: ""; position: absolute; left: -14px; top: 20%; height: 60%; width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: linear-gradient(180deg, #38bdf8, #8b5cf6);
+  }
+  .sidebar-checkin {
+    background: linear-gradient(130deg, rgba(251,191,36,.22), rgba(249,115,22,.16));
+    border-color: rgba(249, 115, 22, 0.35);
+    box-shadow: 0 8px 18px rgba(234, 88, 12, 0.14);
+    padding: 13px 14px; border-radius: 16px;
+  }
+  .sidebar-checkin.done {
+    background: linear-gradient(130deg, rgba(52,211,153,.20), rgba(16,185,129,.12));
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+
+  /* 知识库桌面：封面放大，书卡顶边学科色条感靠封面本身 */
+  .kb-cover { width: 74px; height: 104px; border-radius: 10px; }
+  .kb-item { align-items: center; }
+  .kb-header { padding: 22px 24px; border-radius: 22px; }
+  .kb-header-icon { width: 54px; height: 54px; border-radius: 16px; }
+  .kb-header-title { font-size: calc(23px * var(--fss)); }
+  .kb-count-num { font-size: calc(34px * var(--fss)); }
+
+  /* 个人中心桌面：横幅更舒展 */
+  .me-top { padding: 26px 28px; border-radius: 24px; }
+
+  /* 空状态桌面：光球与快捷卡放大一档 */
+  .w-orb { width: 104px; height: 104px; }
+  .w-chips { max-width: 560px; gap: 12px; }
+  .w-chip { padding: 15px 16px 15px 14px; font-size: calc(15px * var(--fss)); }
+}
+
+@media (min-width: 1440px) {
+  /* 最近阅读：小封面 + 文字横排 */
+  .kb-recent-item { flex-direction: row; align-items: center; gap: 10px; }
+  .kb-recent-cover {
+    width: 36px; height: 51px; border-radius: 6px; object-fit: cover; flex-shrink: 0;
+    box-shadow: 0 2px 7px rgba(15, 27, 45, 0.28);
+    outline: 1px solid var(--image-outline); outline-offset: -1px;
+  }
+  .kb-recent-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .kb-recent {
+    background-image: linear-gradient(180deg, rgba(139,92,246,.16), transparent 190px);
+  }
+  .ref-rail {
+    background: linear-gradient(180deg, rgba(59,130,246,.14), transparent 300px);
+  }
+}
