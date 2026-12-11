@@ -2830,6 +2830,37 @@ function buildProofGuidance(question, topicQuestion, sources = []) {
   return `【证明题要求】\n${steps}\n${example}\n${mappingNote}\n${selfCheck}${citeNote}`;
 }
 
+// FAQ 逐字直返（第九轮跟进修复，GPT 裁决）：距离严格 < 0.15 且问句逐字适用时，
+// 直接输出核定 FAQ 答案，不再调模型（模型“半采用”会丢定义，Q11 实测）。
+//  - 距离不能替代适用性：归一化后的用户问题须与 FAQ 问题逐字一致（只忽略
+//    空白、标点、里字填充），新增条件、额外问项或上下文不一致时不直返；
+//  - 证明题不直返：原问题与已确认的追问所指都按 buildProofGuidance 的口径检查；
+//  - 输出用运行时 faq.answer＋其真实 sourceNo 标记；仍须过正文输出门、
+//    引用核验和存档（由调用方做），不得把 verified 写死。
+const FAQ_VERBATIM_DISTANCE = 0.15;
+// 内置 glm-4v-flash 显式输出上限（第九轮跟进修复，GPT 裁决）：只覆盖当前内置
+// 线路的流式与非流式调用；保留现有超时与 length 异常判定，不自动加预算续写。
+// 注意：裁决建议的 2048 已被供应商拒绝——智谱实测报 400，code 1210，
+// “max_tokens参数非法：限制数值范围[1,1024]”，故取供应商上限 1024。
+// 供应商默认上限疑似已是 1024（q12-3 截断在 1812 字），显式 1024 未必
+// 消除截断；截断仍走 length 异常，备用拆除后即“生成异常，请重试”。
+const BUILTIN_MAX_TOKENS = 1024;
+function normalizeVerbatimQuestion(s) {
+  return String(s || '')
+    .replace(/\s+/g, '')
+    .replace(/[\p{P}]/gu, '')
+    .replace(/里/g, '');
+}
+function getVerbatimFaqAnswer(question, topicQuestion, faq) {
+  if (!faq || typeof faq.distance !== 'number' || !(faq.distance < FAQ_VERBATIM_DISTANCE)) return null;
+  if (!faq.answer || !faq.sourceNo) return null;
+  if (PROOF_TRIGGER_RE.test([question, topicQuestion].filter(Boolean).join(' '))) return null;
+  const q = normalizeVerbatimQuestion(question);
+  const fq = normalizeVerbatimQuestion(faq.question);
+  if (!q || q !== fq) return null;
+  return `${faq.answer}【教材来源${faq.sourceNo}】`;
+}
+
 
 // 干净优先检索（2026-12-10 验收根因修法，321288d 保留；第二轮 GPT 终审修订）：
 // 分开处理独立问题与依赖上下文的追问。
@@ -3209,6 +3240,11 @@ router.post('/ask', ah(async (req, res) => {
     faqAnswer: kbFaq ? kbFaq.answer : '',
   };
 
+  // FAQ 逐字直返（第九轮跟进修复，GPT 裁决）：检索后、流式/非流式分支前，
+  // 检索 try/catch 之外；命中时两路都跳过模型调用，仍过正文输出门、
+  // 引用核验与存档；SSE 保持现有 token/done 契约。
+  const verbatimFaqAnswer = getVerbatimFaqAnswer(question.trim(), followUp.topicQuestion, kbFaq);
+
   // 流式分支：RAG 已完，推词并存档
   if (isStream) {
     sendEvent('status', { text: kbUsed ? '已查课本，正在回答…' : '正在回答…' });
@@ -3217,7 +3253,9 @@ router.post('/ask', ah(async (req, res) => {
     const gateBuffer = needsAnswerGateBuffer(question.trim(), followUp.topicQuestion);
     let gatedTokens = '';
     try {
-      let { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = await askStream({
+      let { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = verbatimFaqAnswer
+        ? { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false }
+        : await askStream({
         model: effModel,
         question: finalQuestion,
         rawQuestion: question.trim(), // 搜索分类只看原问题：finalQuestion 拼了教材，里面常有"今年/现在"这类时效词（2026-11-28 跑题 bug）
@@ -3235,6 +3273,8 @@ router.post('/ask', ah(async (req, res) => {
         kbUsed,
         echoContext,
         sentSources: kbSentSources,
+        maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
+        proofGuidance,
         onToken: gateBuffer ? (t) => { gatedTokens += t; } : (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -3245,7 +3285,8 @@ router.post('/ask', ah(async (req, res) => {
       // 第八轮 GPT 裁决 A＋C：正文输出门——比较结论／课次断言与证据冲突时替换
       // 正文，再核验与存档；不得原样发布。门暂存时这里一次性推门后的最终答案。
       answer = applyAnswerGates(answer, { question: question.trim(), topicQuestion: followUp.topicQuestion, sentSources: kbSentSources, refs: kbRefs, lessonEvidence, directoryEvidence: kbDirectoryEvidence });
-      if (gateBuffer) sendEvent('token', { text: answer });
+      // 直返无流式词推：一次性推最终答案（与门暂存路径同款），再发 done。
+      if (gateBuffer || verbatimFaqAnswer) sendEvent('token', { text: answer });
       // 引用核验（2026-12-10 GPT 方案 2 裁决）：后端按实际发给模型的来源白名单核验，
       // 返回并存档核验结果；kbRefs 只放核验通过的，全部候选放 kbCandidates。
       // done.answer 是 askStream 清理后的最终答案（清理在 validateFinalAnswer 里、
@@ -3268,7 +3309,9 @@ router.post('/ask', ah(async (req, res) => {
 
   // 先调 AI，成功后再建会话存档（失败不留空会话）
   // webSearch：前端"联网搜索"开关；搜索 Key 已在上面解析好（用户智谱 Key 或内置 Key），不限聊的模型
-  const { answer: _askAnswer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = await ask({
+  const { answer: _askAnswer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = verbatimFaqAnswer
+    ? { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false }
+    : await ask({
     model: effModel,
     question: finalQuestion,
     rawQuestion: question.trim(), // 同上：搜索分类只看原问题
@@ -3285,6 +3328,8 @@ router.post('/ask', ah(async (req, res) => {
     kbUsed,
     echoContext,
     sentSources: kbSentSources,
+    maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
+    proofGuidance,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
   });
@@ -3574,4 +3619,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, getVerbatimFaqAnswer, normalizeVerbatimQuestion, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer };
