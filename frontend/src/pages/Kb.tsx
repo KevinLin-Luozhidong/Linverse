@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { I, Toast, Spin, Empty, useToast } from '../components'
 import { kbBooks, kbDeleteBook, kbBookChunks, kbPdfUrl, downloadKbPdf, type KbBook, type KbChunk } from '@api'
 import PdfViewer from './PdfViewer'
@@ -48,8 +48,33 @@ export const KB_PDF: Record<string, { file: string; size: string; off: number; l
   '人教版高中生物学选择性必修3 生物技术与工程': { file: 'bio-x3.pdf', size: '38.6MB', off: 9, lastBookPage: 117 },
 }
 
+// 展开列表隐藏前置块：封面/扉页/版权/前言/导引对学生没用（封面竖排字抽出来还是碎的），
+// 只保留目录和正文。口径（2026-12-11 全 33 本 134 个前置块逐块核对）：
+// page_start<=0 是前置块（后端同口径：前言/导引不进引用）；其中目录块保留——
+// 判据任一成立：独立“目录/Contents”标题行、目录点线行≥3、“p. 页码”引用≥2、
+// 行尾页码行占比高、独立页码行占比高；目录之后的非散文前置块按目录续块保留
+// （英语 Contents 表格续块无标题行无页码引用，靠这条）；目录后的散文块
+// （科学家访谈/前言）隐藏。只影响本页显示，不删数据、不影响检索问答。
+// 个别书扉页与目录合并成一块（如化学选修2），整块保留、开头带几行扉页字，无可避免。
+function isDirectoryChunk(c: KbChunk): boolean {
+  const lines = c.text.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines.some((l) => l.replace(/\s+/g, '') === '目录' || /^contents$/i.test(l))) return true
+  const dotLines = lines.filter((l) => /…{4,}|\.{6,}/.test(l)).length
+  if (dotLines >= 3) return true
+  if ((c.text.match(/p\.\s*\d/g) || []).length >= 2) return true
+  const endNum = lines.filter((l) => l.length > 1 && /(^|\s)(p\.\s*)?\d{1,3}$/.test(l)).length
+  if (endNum >= 4 && endNum / lines.length >= 0.25) return true
+  const numLines = lines.filter((l) => /^\d{1,3}$/.test(l)).length
+  if (numLines >= 6 && numLines / lines.length >= 0.15) return true
+  return false
+}
+function isProseChunk(c: KbChunk): boolean {
+  const lines = c.text.split('\n').filter((l) => l.trim())
+  return (c.text.match(/。/g) || []).length >= 5 || c.text.length / Math.max(lines.length, 1) > 45
+}
+
 // 知识库管理页：查课本的数据来源一览
-// 每本书一行：书名 / 知识块数（文字+图片）/ 入库时间 / 状态；删除需点两次确认
+// 每本书一行：书名 / 知识块数（文字块+图片块）；删除需点两次确认
 // 点书名展开详情：原书 PDF（在线查阅/下载）+ 按页码排序的知识块列表（加载更多分页）
 // active prop：面板可见时为 true，隐藏时为 false；隐藏时清除 confirmDel 状态（B2）
 export default function Kb({ active }: { active?: boolean }) {
@@ -60,8 +85,10 @@ export default function Kb({ active }: { active?: boolean }) {
   const [toastMsg, toastKey, setToast] = useToast()
   // 展开的书详情：书名 / 已拉到的块 / 总数 / 拉取中 / 拉取失败 / 已展开全文的块 id
   const [expanded, setExpanded] = useState('')
-  const [chunks, setChunks] = useState<KbChunk[]>([])
-  const [chunksTotal, setChunksTotal] = useState(0)
+  const [chunks, setChunks] = useState<KbChunk[]>([]) // 只存要显示的块（前置块已过滤）
+  const [chunksTotal, setChunksTotal] = useState(0) // 后端总数（含被隐藏的前置块）
+  const [fetchedCount, setFetchedCount] = useState(0) // 已从后端拉到的块数（含隐藏的），作分页 offset
+  const seenDirRef = useRef(false) // 本次展开是否已出现目录块（目录续块判定用）
   const [chunksLoading, setChunksLoading] = useState(false)
   const [chunksError, setChunksError] = useState('')
   const [fullTextIds, setFullTextIds] = useState<Set<number>>(new Set())
@@ -73,14 +100,21 @@ export default function Kb({ active }: { active?: boolean }) {
     kbBookChunks(book, 20, offset)
       .then((r) => {
         setChunksTotal(r.total)
-        setChunks((v) => offset === 0 ? r.chunks : [...v, ...r.chunks])
+        setFetchedCount(offset + r.chunks.length)
+        const visible = r.chunks.filter((c) => {
+          if (c.page_start > 0) return true
+          if (isDirectoryChunk(c)) { seenDirRef.current = true; return true }
+          return seenDirRef.current && !isProseChunk(c) // 目录续块保留，前置散文隐藏
+        })
+        setChunks((v) => offset === 0 ? visible : [...v, ...visible])
       })
       .catch((e) => setChunksError(e instanceof Error ? e.message : '加载失败'))
       .finally(() => setChunksLoading(false))
   }
   const toggleExpand = (book: string) => {
     if (expanded === book) { setExpanded(''); return }
-    setExpanded(book); setChunks([]); setChunksTotal(0); setFullTextIds(new Set())
+    setExpanded(book); setChunks([]); setChunksTotal(0); setFetchedCount(0)
+    seenDirRef.current = false; setFullTextIds(new Set())
     loadChunks(book, 0)
   }
 
@@ -125,16 +159,6 @@ export default function Kb({ active }: { active?: boolean }) {
     } finally {
       setDeletingBook(null)
     }
-  }
-
-  // 日期按用户本地时区显示：之前强制用 UTC，半夜入库的书会差一天
-  const fmtDate = (s: string | null) => {
-    if (!s) return '—'
-    const d = new Date(s)
-    const y = d.getFullYear()
-    const mo = String(d.getMonth() + 1).padStart(2, '0')
-    const da = String(d.getDate()).padStart(2, '0')
-    return `${y}-${mo}-${da}`
   }
 
   if (loading) return <Spin />
@@ -202,9 +226,8 @@ export default function Kb({ active }: { active?: boolean }) {
                 <div className="kb-item-info">
                   <div className="kb-item-title">《{b.book}》{expanded === b.book ? ' ▾' : ' ▸'}</div>
                   <div className="kb-item-meta">
-                    <span className="kb-badge kb-badge-blue">{b.text_chunks} 文字</span>
-                    <span className="kb-badge kb-badge-purple">{b.fig_chunks} 图片</span>
-                    <span className="kb-item-date">{fmtDate(b.first_ingest)}</span>
+                    <span className="kb-badge kb-badge-blue">{b.text_chunks} 文字块</span>
+                    <span className="kb-badge kb-badge-purple">{b.fig_chunks} 图片块</span>
                   </div>
                 </div>
 
@@ -261,8 +284,10 @@ export default function Kb({ active }: { active?: boolean }) {
                     return (
                       <div key={c.id} className="kb-chunk">
                         <div className="kb-chunk-head">
-                          <span className="kb-badge kb-badge-blue">{c.section || c.chapter || '未分节'}</span>
-                          <span className="kb-item-date">第 {c.page_start}–{c.page_end} 页</span>
+                          <span className="kb-badge kb-badge-blue">{c.page_start <= 0 ? '目录' : (c.section || c.chapter || '未分节')}</span>
+                          {c.page_start > 0 && (
+                            <span className="kb-item-date">第 {c.page_start}–{c.page_end} 页</span>
+                          )}
                           {isFig && <span className="kb-badge kb-badge-purple">插图</span>}
                         </div>
                         <div className="kb-chunk-text">{shown}</div>
@@ -278,13 +303,13 @@ export default function Kb({ active }: { active?: boolean }) {
                       </div>
                     )
                   })}
-                  {chunks.length > 0 && chunks.length < chunksTotal && (
+                  {fetchedCount > 0 && fetchedCount < chunksTotal && (
                     <button className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }}
-                      disabled={chunksLoading} onClick={() => loadChunks(b.book, chunks.length)}>
-                      {chunksLoading ? '加载中…' : `加载更多（已显示 ${chunks.length}/${chunksTotal}）`}
+                      disabled={chunksLoading} onClick={() => loadChunks(b.book, fetchedCount)}>
+                      {chunksLoading ? '加载中…' : `加载更多（已显示 ${chunks.length} 块）`}
                     </button>
                   )}
-                  {!chunksLoading && chunks.length === 0 && !chunksError && (
+                  {!chunksLoading && chunks.length === 0 && fetchedCount >= chunksTotal && !chunksError && (
                     <Empty text="这本书还没有知识块" />
                   )}
                 </div>
