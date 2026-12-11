@@ -10,6 +10,9 @@
 // 其余只显示准确的 PDF 页——反对“共263页”（270−7 只是偏移后的数量，
 // 不是印刷总数，末尾有后记/空白页/封底）。
 // 底部页码可点：输入 PDF 页序数字直接跳转；滚动时页码跟随当前页。
+// 右侧快速滑动手柄（2026-12-11 用户反馈：连续滚动翻远处还是慢）：按住
+// 上下拖整本书按比例快速滚动，拖动时旁边冒页码气泡；手柄位置由滚动
+// 位置同步驱动，跳页/引用定位/上一页下一页时自动跟随。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -21,6 +24,7 @@ const PAGE_GAP = 8 // 页与页之间的间隔（CSS px）
 const PAD_Y = 8 // 滚动区上下留白
 const MAX_PAGE_W = 860 // 桌面宽屏时单页宽度封顶，免得一页占满整屏
 const RENDER_MARGIN = 1 // 可见区前后各多渲染 1 页：再多会抢渲染资源，目标页反而慢
+const THUMB_H = 56 // 快速滑动手柄高度（触摸目标 ≥44px，56 更容易按住）
 
 // 单页画布：进入渲染窗口才挂载，离开窗口卸载并释放画布内存。
 function PdfPage({ doc, pageNum, cssW, onAspect }: {
@@ -66,6 +70,8 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
   off: number; bookPage: number; lastBookPage?: number
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null) // 滚动区外框：手柄绝对定位的参照
+  const thumbRef = useRef<HTMLDivElement>(null) // 快速滑动手柄（位置直接写 transform，不走 state 免卡）
   const [doc, setDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
   const [numPages, setNumPages] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -78,6 +84,8 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
   const [positioned, setPositioned] = useState(false) // 已滚到打开目标页（之前藏起来免闪第一页）
   const [editing, setEditing] = useState(false) // 页码输入中
   const [jumpText, setJumpText] = useState('')
+  const [dragging, setDragging] = useState(false) // 快速滑动拖动中（手柄变实＋页码气泡）
+  const dragRef = useRef<{ pointerId: number; grabDy: number } | null>(null)
   const rafRef = useRef(0)
   const anchorRef = useRef<{ page: number; frac: number }>({ page, frac: 0 }) // 宽度变化时恢复位置用
   const targetRef = useRef(page) // 打开/换目标页时要滚到的页
@@ -162,8 +170,20 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
     requestAnimationFrame(() => syncRef.current())
   }, [clampPage, numPages])
 
+  // 手柄位置 = 滚动比例 × 可移动距离。直接写 transform 不走 React state：
+  // 滚动/拖动每帧都更新，走 state 会整页重渲染导致跟手卡顿。
+  const updateThumb = useCallback(() => {
+    const el = scrollRef.current, thumb = thumbRef.current, wrap = wrapRef.current
+    if (!el || !thumb || !wrap) return
+    const max = el.scrollHeight - el.clientHeight
+    const frac = max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
+    const travel = Math.max(0, wrap.clientHeight - THUMB_H)
+    thumb.style.transform = `translateY(${frac * travel}px)`
+  }, [])
+
   // 滚动跟随：算当前页（视口中线所在页）与渲染窗口（可见区 ± RENDER_MARGIN）
   const syncFromScroll = useCallback(() => {
+    updateThumb()
     const el = scrollRef.current
     if (!el || !numPages) return
     const { heights, tops } = layoutRef.current
@@ -188,7 +208,7 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
     setPageNum((prev) => (prev === current ? prev : current))
     const h = heights[current - 1] || 1
     anchorRef.current = { page: current, frac: Math.min(1, Math.max(0, (mid - tops[current - 1]) / h)) }
-  }, [numPages])
+  }, [numPages, updateThumb])
 
   const syncRef = useRef(syncFromScroll)
   syncRef.current = syncFromScroll
@@ -206,6 +226,10 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
     syncFromScroll()
     setPositioned(true)
   }, [doc, numPages, cssW, positioned, scrollToPage, syncFromScroll])
+
+  // 手柄在 positioned 后才挂载，挂载当帧按当前滚动位置摆好（引用定位打开
+  // 时手柄直接在对应比例处，不从顶部闪过去）
+  useLayoutEffect(() => { if (positioned) updateThumb() }, [positioned, updateThumb])
 
   // 宽度变化（旋转屏幕等）：按锚点恢复到同一页同一位置
   const prevCssWRef = useRef(0)
@@ -238,6 +262,34 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
       return { ...prev, [n]: aspect }
     })
   }, [cssW, defaultAspect])
+
+  // 快速滑动拖动：Pointer Events 一套同时管触摸与鼠标；按下时记手指在
+  // 手柄内的偏移，拖动时手柄顶部位置按比例映射成 scrollTop，整本书
+  // 跟着快速滚动，渲染仍走虚拟化（快速拖过时占位页正常显示）。
+  const onThumbDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const thumb = thumbRef.current
+    if (!thumb) return
+    e.preventDefault()
+    thumb.setPointerCapture(e.pointerId)
+    dragRef.current = { pointerId: e.pointerId, grabDy: e.clientY - thumb.getBoundingClientRect().top }
+    setDragging(true)
+  }
+  const onThumbMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current, el = scrollRef.current, wrap = wrapRef.current
+    if (!drag || drag.pointerId !== e.pointerId || !el || !wrap) return
+    const travel = Math.max(1, wrap.clientHeight - THUMB_H)
+    const handleTop = e.clientY - drag.grabDy - wrap.getBoundingClientRect().top
+    const frac = Math.min(1, Math.max(0, handleTop / travel))
+    el.scrollTop = frac * Math.max(0, el.scrollHeight - el.clientHeight)
+    // 立刻同步当前页/渲染窗口/手柄，页码气泡跟手不延迟（不等 scroll 事件）
+    syncFromScroll()
+  }
+  const onThumbUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId !== e.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+  }
 
   // 双口径页码（第五轮 GPT C4 修订版）：
   // 书页只在确认有映射的范围内显示（off < PDF页 <= off + lastBookPage）；
@@ -277,6 +329,7 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
       )}
       {!loading && !error && doc && (
         <>
+          <div className="pdf-scroll-wrap" ref={wrapRef}>
           <div
             className="pdf-scroll"
             ref={scrollRef}
@@ -301,6 +354,28 @@ export default function PdfViewer({ url, page, title, off, bookPage, lastBookPag
                 </div>
               ))}
             </div>
+          </div>
+          {positioned && numPages > 1 && (
+            <div
+              ref={thumbRef}
+              className={'pdf-thumb' + (dragging ? ' dragging' : '')}
+              role="slider"
+              aria-label="快速滑动"
+              aria-valuemin={1}
+              aria-valuemax={numPages}
+              aria-valuenow={pageNum}
+              onPointerDown={onThumbDown}
+              onPointerMove={onThumbMove}
+              onPointerUp={onThumbUp}
+              onPointerCancel={onThumbUp}
+            >
+              {dragging && <span className="pdf-thumb-bubble">{pageLabel}</span>}
+              <svg width="16" height="26" viewBox="0 0 16 26" fill="none" aria-hidden="true">
+                <path d="M3 8 L8 3 L13 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M3 18 L8 23 L13 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+          )}
           </div>
           <div className="pdf-pager">
             <button className="mini-btn" disabled={pageNum <= 1} onClick={() => scrollToPage(pageNum - 1)}>上一页</button>

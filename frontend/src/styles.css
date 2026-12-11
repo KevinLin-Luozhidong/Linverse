@@ -946,7 +946,17 @@ body {
 .pdf-title { flex: 1; min-width: 0; text-align: center; font-size: calc(15px * var(--fss)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .pdf-status { padding: 32px 16px; text-align: center; color: var(--muted); font-size: calc(14px * var(--fss)); display: flex; flex-direction: column; gap: 12px; align-items: center; }
-.pdf-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: rgba(127, 127, 127, 0.28); -webkit-overflow-scrolling: touch; }
+.pdf-scroll-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+/* 原生滚动条藏掉：右侧快速滑动手柄就是滚动条，两条并排反而打架 */
+.pdf-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: rgba(127, 127, 127, 0.28); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.pdf-scroll::-webkit-scrollbar { display: none; }
+/* 快速滑动手柄：贴右边缘的半透明胶囊，56px 高好按；平时不挡内容，
+   拖动时变实。位置由 JS 写 transform（滚动比例 × 可移动距离）。 */
+.pdf-thumb { position: absolute; top: 0; right: 2px; z-index: 5; width: 34px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 17px; background: rgba(28, 28, 32, 0.5); color: #fff; opacity: 0.55; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; will-change: transform; transition: opacity 0.15s, background 0.15s; }
+@media (hover: hover) { .pdf-thumb:hover { opacity: 0.85; } }
+.pdf-thumb.dragging { opacity: 1; background: rgba(28, 28, 32, 0.82); cursor: grabbing; }
+/* 拖动时手柄左侧的页码气泡（双口径标签与底部分页器一致） */
+.pdf-thumb-bubble { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none; background: rgba(20, 20, 24, 0.88); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: calc(14px * var(--fss)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .pdf-pages { position: relative; width: 100%; }
 .pdf-page-slot { position: absolute; left: 50%; transform: translateX(-50%); background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25); overflow: hidden; }
 .pdf-page-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #999; font-size: calc(14px * var(--fss)); }
