@@ -792,7 +792,7 @@ module.exports = {
   checkin, countCheckinDays, streakDays,
   getSettings, updateSettings,
   getSiteConfig, setSiteConfig, resetAll, recentCheckinDates,
-  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbChunksByIdentity, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
+  kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbChunksByIdentity, kbDirectoryBlocks, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
   kbFaqSearch, kbFaqInsertBatch,
   getLatestBriefing, getBriefingByDate,
   getLatestShantouBoard, getShantouBoardByDate,
@@ -961,6 +961,22 @@ async function kbChunksByIdentity({ book, chapter, section, page_start, page_end
     pid === null
       ? [book || '', chapter || '', section || '', page_start, page_end, FIG_TEXT_PREFIX + '%']
       : [book || '', chapter || '', section || '', page_start, page_end, FIG_TEXT_PREFIX + '%', pid]
+  );
+  return r.rows;
+}
+
+// 目录块全量取回（第八轮 GPT 裁决 C-A）：目录块以 page_start <= 0 存库（kb.js 的
+// parseDirectoryBlock 约定）；profile 可见性与 kbChunksByIdentity 一致 IN (0, pid)。
+// 数量小（全库目录块几十条），一次取回、内存里做精确匹配与歧义检查。
+async function kbDirectoryBlocks(profileId) {
+  const pid = profileId === undefined || profileId === null || Number.isNaN(Number(profileId)) ? null : Number(profileId);
+  const r = await query(
+    `SELECT book, chapter, section, page_start, page_end, text
+     FROM kb_chunks
+     WHERE page_start <= 0
+       ${pid === null ? '' : 'AND profile_id IN (0, $1)'}
+     ORDER BY book ASC, page_start ASC`,
+    pid === null ? [] : [pid]
   );
   return r.rows;
 }

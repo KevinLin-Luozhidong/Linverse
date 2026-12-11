@@ -1,0 +1,244 @@
+{
+ "key": "q4",
+ "q": "q4",
+ "rep": 1,
+ "stream": true,
+ "question": "demand 这个单词音标怎么读",
+ "session": "q4",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "verified",
+  "gate": "retrieval",
+  "conversationId": 9004,
+  "kbRefs": [
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 5 LANGUAGES AROUND THE WORLD",
+    "section": "",
+    "page_start": 69,
+    "page_end": 69,
+    "sourceNo": 1
+   }
+  ],
+  "kbCandidates": [
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 5 LANGUAGES AROUND THE WORLD",
+    "section": "",
+    "page_start": 69,
+    "page_end": 69,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 1 TEENAGE LIFE",
+    "section": "",
+    "page_start": 13,
+    "page_end": 13,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 112,
+    "page_end": 112,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WELCOME UNIT",
+    "section": "",
+    "page_start": 3,
+    "page_end": 3,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中英语必修第三册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 96,
+    "page_end": 96,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 36
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "demand 这个单词音标怎么读",
+  "topDistance": 0.468026236652544,
+  "faqDistances": [
+   0.509631811424278,
+   0.514044537721735
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 5 LANGUAGES AROUND THE WORLD",
+    "section": "",
+    "pages": "69-69",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 1 TEENAGE LIFE",
+    "section": "",
+    "pages": "13-13",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "112-112",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WELCOME UNIT",
+    "section": "",
+    "pages": "3-3",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中英语必修第三册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "96-96",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nUNIT 5 LANGUAGES AROUND THE WORLD\n第69页示意图 word demand 词汇讲解：这张图展示了英语单词 demand 的词性、音标、英文释义及英文例句，采用结构化的方式呈现词汇信息。\n标注：word；meaning；example；demand；/dɪˈmænd; dɪˈmɑːnd/；pronunciation；grammar information；[C, U]\n关系：pronunciation 指向音标；grammar information 指向 [C, U] 语法信息",
+     "Here is an entry from a commonly used\ndemand /dɪˈmænd; dɪˈmɑːnd/\nn.1 [C] a firm request for something • a demand for equal pay\n 2 [pl.] (˜ of sth) things required that are usually difficult\n and/or tiring • the demands of the new job 3 [C, U] the request of\n customers for goods or services • There is an increasing demand\n on English translators these days. IDM by popular demand; in\nv. 1 to ask for something strongly • I demand to know what’s going on.\n • The boss demanded that all workers arrive in time. 2 to need\n one’s effort, time, skill, etc. • Many sports demand speed and\n2 \tChoose the words that are most difficult/useful to you and put them into your\n1\t Decide how to organise the words.",
+     "For example:\n• by group: all the words related to a certain topic, pronunciation, part of speech, etc.\n• by commonly confused words, such as “chicken/kitchen”, “diary/dairy”, etc.\n• by memory devices: words that you have memorised together, such as words with the\n3\t Work in pairs. Exchange ideas with each other about how you made your word\nbank."
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nUNIT 1 TEENAGE LIFE\n第13页表格 Pronunciation：英语语音练习表，按字母组合分类展示单词发音示例，并包含谚语朗读练习。裁图上半部分另有一段 EXAMPLE 对话（练习 4：商量加入哪个社团），右上方有一张舞台照片（一人站立，其余多人坐在地板上）。\n标注：al；ay；ai；are；ar；er；ir；or；or；ur；ee；ea；ea；ear；ear；oa；ow；ow；ou；ore；talk；pay；paint；care；bar；her；bird；horse；word；burn；wall；stay；daily；declare；hard；prefer；circus；absorb；work；hurt；keen；clean；head；clear；earn；boat；show；now；out；more；tree；eager；ready；appear；heard；coach；grow；shower；loud；bored；The early bird catches the worm.；Always prepare for a rainy day.；Actions speak louder than words.；All work and no play makes Jack a dull boy.；Distance tests a horse's strength. Time reveals a person's character.；1 Listen and repeat. Then add more words to each group.；2 Listen to the proverbs and repeat. Notice the pronunciation of the letters in bold.；4 Work in pairs. Help each other choose a school club.；EXAMPLE；Hi, Sam! I've decided to join the Music Club.；Good decision!；How about you? Are you going to join a club?；Yes. I'm wondering which one I should choose: the Acting Club or the Ballet Club?；I guess the question is … Do you like dancing better than acting?；Actually, I like acting better, but my friends go to the Ballet Club and I want to be with them.；Hmm … If you ask me, I think you should choose what you like.",
+     "Help each other choose a school club.\n EXAMPLE\nA: Hi, Sam! I’ve decided to join the Music Club.\nB: Good decision!\nA: How about you? Are you going to join a club?\nB: Yes. I’m wondering which one I should choose:\nthe Acting Club or the Ballet Club?\nA: I guess the question is … Do you like dancing better\n than acting?\nB: Actually, I like acting better, but my friends go to the\n Ballet Club and I want to be with them.\nA: Hmm ... If you ask me, I think you should choose what\n you like.\nPronunciation\n1\t Listen and repeat.",
+     "Then add more words to each group.\nal\nay\nai\nare\nar\ner\nir\nor\nor\nur\nbar\nher\nbird horse\nword\t burn\ntalk\npay\npaint\ncare\nhard\t prefer\t circus\t absorb\nwork\t hurt\nwall\nstay\ndaily\ndeclare\nee\nea\nea\near\near\noa\now\now\nou\nore\nkeen\nclean\nhead clear\nearn\nboat\nshow\nnow\nout\nmore\ntree\nready\t appear\t heard\ncoach\t grow\nshower\t loud\nbored\neager\n2\t Listen to the proverbs and repeat. Notice the pronunciation of the letters in bold.\n1\t The early bird catches the worm.\n2\t Always prepare for a rainy day.\n3\t Actions speak louder than words.\n4\t All work and no play makes Jack a dull boy.\n5\t Distance tests a horse’s strength."
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "nation /ˈneɪʃn/ n. 国家；民族；国民\ndesigner /dɪˈzaɪnə(r)/ n. 设计者\ndesign /dɪˈzaɪn/ n. 设计；设计方案\nvt. 设计；筹划\ncampus /ˈkæmpəs/ n. 校园；校区\nformal /ˈfɔːml/ adj. 正式的；正规的\nanxious /ˈæŋkʃəs/ adj. 焦虑的；不安的\nannoyed /əˈnɔɪd/ adj. 恼怒的；生气的\nannoy /əˈnɔɪ/ vt. 使恼怒；打扰\nfrightened /ˈfraɪtnd/ adj. 惊吓的；害怕的\np.m. /ˌpiːˈem/ abbr.（源自拉丁语）下午；午后\na.m. /ˌeɪˈem/ abbr.\n（源自拉丁语）上午；午前；午夜至正午\nsenior /ˈsiːnɪə(r)/ adj. 级别（或地位）高的\nn. 较年长的人\nsenior high school （美国）高中\nat last 终于；最终\noutgoing /ˈaʊtgəʊɪŋ/ adj. 爱交际的；外向的\nimpression /ɪmˈpreʃn/ n. 印象；感想\nWords and Expressions in Each Unit\n各单元生词和习惯用语\n注：黑体部分为课标词和短语；白体部分为非课标词；专有名词在每单元词表后面单独列出。\nimpress /ɪmˈpres/\nvt. 使钦佩；给……留下深刻的好印象\nvi. 留下印象；引人注目\nmake an impression 留下好印象\nwhat if 要是……会怎么样呢？\nguy /gaɪ/ n. 小伙子；男人；家伙\nconcentrate /ˈkɒnsntreɪt/\nvi. & vt. 集中（注意力）；聚精会神\nconcentrate on 集中精力于\nexperiment /ɪkˈsperɪmənt/ n. 实验；试验\nleave ... alone 不打扰；不惊动\nawkward /ˈɔːkwəd/ adj. 令人尴尬的；难对付的\njunior /ˈdʒuːnɪə(r)/\nadj. 地位（或职位、级别）低下的\nn. 职位较低者；（体育运动中）青少年\njunior high school（美国）初级中学\nexplore /ɪkˈsplɔː(r)/ vt. & vi. 探索；勘探\nconfident /ˈkɒnfɪdənt/ adj. 自信的；有把握的\nconfidence /ˈkɒnfɪdəns/ n. 信心；信任\nforward /ˈfɔːwəd/\nadv."
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nWELCOME UNIT\n第3页其他：这张图展示了英语元音字母 A, E, I, O, U 及其对应的国际音标发音。\n标注：A /eɪ/；E /iː/；I /aɪ/；O /əʊ/；U /juː/"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "马克· 吐温（Mark Twain，1835—1910）的真实姓名是塞缪尔· 兰霍恩· 克莱门斯（Samuel\nLanghorne Clemens）。“马克· 吐温”这个笔名原是密西西比河水手在航道上测量水的深度时所用的术\n语。马克· 吐温一生写了大量作品，其代表作有《百万英镑》《哈克贝利· 费恩历险记》《汤姆· 索亚历\n险记》等。\n2 Money is a good servant and a bad master. 金钱是善仆，也是恶主。\n这是英国哲学家弗朗西斯· 培根（Francis Bacon）的一句名言，它形象地阐明了金钱在人们生活中\n的作用，提醒人们要做金钱的主人而不是奴隶。\n3 And it was the ship that brought you to England. 是那条船把你带到了英国。\n这是一个强调句，被强调的部分是the ship。在英语中，我们常用“It is/was + 被强调部分（通常\n是主语、宾语或状语）+ that/who/whom + 其他”的结构突出强调句子的某一成分。在这个句型中，it\n用来引出被强调的成分，没有实际意义。如果被强调的部分是人，可以用who、whom或that来连接。\n如果被强调的是事物，则一律用that来连接，并且that不能省略。如：\nIt was his devotion and contribution that motivated me greatly. 是他的付出和贡献极大地激励了我。\nIt is our parents and teachers that/whom we should be most grateful to. 我们最该感恩的是我们的\n父母和老师。\nIt was from my chemistry teacher that I learnt how to watch carefully when doing experiments.从我\n的化学老师那里，我学到了如何在做实验的过程中仔细观察。\n4 I was about to go get the letter. 我正要去拿信呢。\nbe about to表示即将发生的动作，在时间上指最近的将来，意思是“即将、正要做某事”。如：\nCan I call you back later?"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 2,
+   "supplementedBlocks": 3,
+   "addedChars": 1472
+  },
+  "needsClarification": false,
+  "directoryEvidence": null,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+demand 这个单词的音标是 /dɪˈmænd; dɪˈmɑːnd/。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 18,
+  "qualifies16": true,
+  "sample": "/dɪˈmænd;dɪˈmɑːnd/"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "and"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 4,
+  "qualifies16": false,
+  "sample": "/dɪˈ"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 2,
+  "qualifies16": false,
+  "sample": "音标"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "and"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"demand 这个单词的音标是 /dɪˈmænd; dɪˈmɑːnd/。"}
+
+event: done
+data: {"answer":"demand 这个单词的音标是 /dɪˈmænd; dɪˈmɑːnd/。","thinkSeconds":3.5,"conversationId":9004,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[{"book":"人教版高中英语必修第一册","chapter":"UNIT 5 LANGUAGES AROUND THE WORLD","section":"","page_start":69,"page_end":69,"sourceNo":1}],"kbCandidates":[{"book":"人教版高中英语必修第一册","chapter":"UNIT 5 LANGUAGES AROUND THE WORLD","section":"","page_start":69,"page_end":69,"sourceNo":1},{"book":"人教版高中英语必修第一册","chapter":"UNIT 1 TEENAGE LIFE","section":"","page_start":13,"page_end":13,"sourceNo":2},{"book":"人教版高中英语必修第一册","chapter":"WORKBOOK","section":"","page_start":112,"page_end":112,"sourceNo":3},{"book":"人教版高中英语必修第一册","chapter":"WELCOME UNIT","section":"","page_start":3,"page_end":3,"sourceNo":4},{"book":"人教版高中英语必修第三册","chapter":"WORKBOOK","section":"","page_start":96,"page_end":96,"sourceNo":5}],"citationStatus":"verified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

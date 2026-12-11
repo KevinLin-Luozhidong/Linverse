@@ -1,0 +1,245 @@
+{
+ "key": "q10r-沁园春",
+ "q": "q10r",
+ "rep": 1,
+ "stream": true,
+ "question": "沁园春·长沙是哪一课",
+ "session": "q10r-1",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "verified",
+  "gate": "retrieval",
+  "conversationId": 9005,
+  "kbRefs": [
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "page_start": -4,
+    "page_end": -2,
+    "sourceNo": 3
+   }
+  ],
+  "kbCandidates": [
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 1,
+    "page_end": 2,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 2,
+    "page_end": 2,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "page_start": -4,
+    "page_end": -2,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 3,
+    "page_end": 3,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "page_start": 28,
+    "page_end": 29,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 12
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "沁园春·长沙是哪一课",
+  "topDistance": 0.429623246192932,
+  "faqDistances": [
+   0.53409206867218,
+   0.546046928943602
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "1-2",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "2-2",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中语文必修上册",
+    "chapter": "",
+    "section": "",
+    "pages": "-4--2",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "3-3",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中语文必修上册",
+    "chapter": "第一单元",
+    "section": "",
+    "pages": "28-29",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "青春是花样年华。怀着美好的梦想、纯真的感\n情，带着对自我的认识、对社会的思考和对理想的\n追求，我们就此迈出人生的重要一步。\n本单元的五首诗歌和两篇小说创作于不同的历\n史时期，都是对青春的吟唱。作者或感时忧国、抒\n发情怀，或感悟人生、思考未来，让我们体验到各\n具特色的文学表达，点燃澎湃的青春激情。\n学习本单元，可从“青春的价值”角度思考作\n品的意蕴，并结合自己的体验，敞开心扉，追寻理\n想，拥抱未来。要理解诗歌运用意象抒发感情的手\n法，把握小说叙事和抒情的特点，体会诗歌和小说\n的独特魅力；学习从语言、形象、情感等不同角度\n欣赏作品，获得审美体验；尝试写作诗歌。\n1\n毛泽东手书《沁园春·长沙》\n沁园春·长沙a\n毛泽东\n独立寒秋，\n湘江北去，\n橘子洲b头。\n看万山红遍，\n层林尽染c；\n漫江d碧透，\n百舸e争流。\n鹰击长空，\n鱼翔浅底f，\n万类霜天竞自由g。\n怅h寥廓i，\n问苍茫j大地，\n谁主k沉浮l？\na 选自《毛泽东诗词集》（中央文献出版社1996年版）。\nb 〔橘子洲〕又名水陆洲，在长沙城西的湘江中。\nc 〔层林尽染〕山上一层层的树林全都经霜变红，像\n染过一样。\nd 〔漫江〕满江。漫，遍布。\ne 〔舸（ɡě）〕大船。这里泛指船只。\nf 〔鹰击长空，鱼翔浅底〕鹰在广阔的天上飞，鱼在\n清澈的水里游。"
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "【教材插图】人教版高中语文必修上册\n第一单元\n第2页其他1 毛泽东手书《沁园春·长沙》：展示毛泽东的书法艺术作品，内容为词作《沁园春·长沙》的部分手稿。\n标注：1；毛泽东手书《沁园春·长沙》"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "电话：×××-××××××××\n2\n目  录\n第一单元\n1 沁园春·长沙/毛泽东\n2 立在地球边上放号/郭沫若\n红烛/闻一多\n  * 峨日朵雪峰之侧/昌耀\n  * 致云雀/雪莱\n3 百合花/茹志鹃\n  * 哦，香雪/铁凝\n单元学习任务\n4 喜看稻菽千重浪\n  * 心有一团火，温暖众人心/ 林为民\n  *“探界者”钟扬/叶雨婷\n5 以工匠精神雕琢时代品质/李斌\n6 芣苢/ 《诗经·周南》\n插秧歌/杨万里\n单元学习任务\n第三单元\n7 短歌行/曹操\n  * 归园田居（其一）/陶渊明\n第二单元                                                   31\n    ——记首届国家最高科技奖获得者袁隆平/沈英甲\n1\n 2\n 4\n 4\n 6\n 7\n12\n19\n29\n32\n38\n43\n51\n53\n53\n55\n57 \n58\n59\n1\n目录\n 8 梦游天姥吟留别/李白\n 登高/杜甫\n  * 琵琶行并序/ 白居易\n 9 念奴娇·赤壁怀古/苏轼\n  * 永遇乐·京口北固亭怀古/辛弃疾\n  * 声声慢（寻寻觅觅）/李清照\n单元学习任务\n第四单元\n学习活动\n  一 记录家乡的人和物\n  二 家乡文化生活现状调查\n  三 参与家乡文化建设\n第五单元\n《乡土中国》\n10 劝学/《荀子》\n     * 师说/韩愈\n11 反对党八股（节选）/毛泽东\n12 拿来主义/鲁迅\n13 *读书：目的和前提/黑塞\n     * 上图书馆/王佐良\n单元学习任务\n2\n家乡文化生活                                               71\n整本书阅读                                                79\n"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "【教材插图】人教版高中语文必修上册\n第一单元\n第3页其他 毛泽东手书《沁园春·长沙》：毛泽东手书《沁园春·长沙》手稿，草书，内容为上阕（止于“谁主沉浮”）；下阕为页内另行排印的正文，非手稿内容。\n标注：沁园春；独立寒秋，湘江北去，橘子洲头。看万山红遍，层林尽染；漫江碧透，百舸争流。鹰击长空，鱼翔浅底，万类霜天竞自由。怅寥廓，问苍茫大地，谁主沉浮？"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "“香雪们”青春\n的纯真和质朴，让人感受到生命的美好。阅读时注意欣赏小说清新的笔调，以及洋\n溢在淡雅文字中的诗情画意。\n单元学习任务\n一 本单元作品抒发的都是青春情怀。作品中的哪些地方最让你感动？哪些是你以前未曾留\n意，而读过之后感受很深的？哪些已经点燃了你思考人生、积极上进的热情？认真阅\n读、欣赏这些作品，从你最有感触的一点出发，与同学就“青春的价值”这一话题展\n开讨论。\n二 反复诵读本单元诗歌作品，围绕“意象”和“诗歌语言”探讨欣赏诗歌的方法，揣摩\n作品的意蕴和情感，感受不同的风格。\n1. 五首诗歌风格各异，但诗人都善于运用意象来表达自己的情思。任选一首，想一\n想：诗中运用了哪些意象？这些意象有怎样的特点？激发了你怎样的情思？如何\n通过意象来欣赏诗歌？记录下自己的思考，写一则札记。\n2. 查找毛泽东《沁园春·长沙》的写作背景资料，建议阅读埃德加·斯诺的《毛泽\n东自传》，了解毛泽东青年时期的革命经历，加深对这首词主旨的理解。还要注意\n感受词作的意境，抓住“红遍”“尽染”“碧透”等富有表现力的词语来欣赏这首\n词。选取自己印象最深的一点进行分析并与同学交流。\n3. 任选一首诗，有感情地朗读，把你对诗作的理解通过朗读表达出来。同学之间相\n互点评。\n三 《百合花》写的是战争年代一名革命军人的牺牲，《哦，香雪》写的是改革开放初期山\n村少女对现代生活的向往。"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 0,
+   "supplementedBlocks": 0,
+   "addedChars": 0
+  },
+  "needsClarification": false,
+  "directoryEvidence": {
+   "status": "unique",
+   "lessonNo": 1,
+   "book": "人教版高中语文必修上册",
+   "sourceNo": 3
+  },
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+第1课【教材来源3】
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "1"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "【教材"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "第"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 3,
+  "qualifies16": false,
+  "sample": "【教材"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "1"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"第1课【教材来源3】"}
+
+event: done
+data: {"answer":"第1课【教材来源3】","thinkSeconds":2.5,"conversationId":9005,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[{"book":"人教版高中语文必修上册","chapter":"","section":"","page_start":-4,"page_end":-2,"sourceNo":3}],"kbCandidates":[{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":1,"page_end":2,"sourceNo":1},{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":2,"page_end":2,"sourceNo":2},{"book":"人教版高中语文必修上册","chapter":"","section":"","page_start":-4,"page_end":-2,"sourceNo":3},{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":3,"page_end":3,"sourceNo":4},{"book":"人教版高中语文必修上册","chapter":"第一单元","section":"","page_start":28,"page_end":29,"sourceNo":5}],"citationStatus":"verified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

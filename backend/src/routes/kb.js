@@ -346,6 +346,58 @@ function directoryLessonMatch(dir, lessonName) {
   }
   return null;
 }
+// 课次问题的书册提示（第八轮 GPT 裁决 C-A）：取本轮问题或已确认对话主题里的
+// 《…》书名。课名本身也常带《》号（《沁园春·长沙》是哪一课），只认像书名的那
+// 个——须含“必修／选修／册”等书册字样；没有像书名的《》时返回 ''（无提示）。
+function extractBookHint(question, topicQuestion) {
+  const text = [question, topicQuestion].filter(Boolean).join('\n');
+  for (const m of String(text).matchAll(/《([^》]{2,40})》/g)) {
+    const t = m[1].trim();
+    if (/必修|选修|册/.test(t)) return t;
+  }
+  return '';
+}
+// 全库目录精确匹配＋书册提示过滤＋去重（第八轮 GPT 裁决 C-A）：
+// - unique：唯一书册、唯一课次，含 row（该书目录行）、lessonNo、book。
+// - multiBook：多本书同名，books 列各书 {book, lessonNo, row}——不按相关度选一本。
+// - conflict：同一本书内同课名对应多个不同课次，books 列各课次。
+// - none：无精确命中。
+// 同书重复目录块（同一本书、同一课次）去重为一本；书册提示只看提示的书。
+function queryDirectoryForLesson(dirRows, lessonName, bookHint) {
+  const target = normalizeLessonName(lessonName);
+  if (!target) return { status: 'none' };
+  const normBook = (s) => String(s || '').replace(/\s+/g, '');
+  const hint = bookHint ? normBook(bookHint) : '';
+  const byBook = new Map(); // book -> Map<lessonNo, row>
+  for (const row of dirRows || []) {
+    const dir = parseDirectoryBlock(row);
+    if (!dir) continue;
+    if (hint) {
+      const nb = normBook(row.book);
+      if (!(nb === hint || nb.includes(hint) || hint.includes(nb))) continue;
+    }
+    const num = directoryLessonMatch(dir, target);
+    if (num == null) continue;
+    if (!byBook.has(row.book)) byBook.set(row.book, new Map());
+    const m = byBook.get(row.book);
+    if (!m.has(num)) m.set(num, row);
+  }
+  if (!byBook.size) return { status: 'none' };
+  if (byBook.size === 1) {
+    const [book, m] = [...byBook.entries()][0];
+    const nums = [...m.keys()];
+    if (nums.length === 1) {
+      const lessonNo = nums[0];
+      return { status: 'unique', lessonNo, book, row: m.get(lessonNo), lessonDisplay: lessonName };
+    }
+    return { status: 'conflict', books: nums.map((n) => ({ book, lessonNo: n, row: m.get(n) })) };
+  }
+  const books = [];
+  byBook.forEach((m, book) => {
+    [...m.keys()].forEach((n) => books.push({ book, lessonNo: n, row: m.get(n) }));
+  });
+  return { status: 'multiBook', books };
+}
 // Q13 同页图文绑定（第六轮 GPT-B 裁决 3A）：选中来源含图片描述片段时，批量补取
 // 其同身份文字块（同书同册同章同节同起止页、仅单页 [p,p]、不增名额、不重排
 // 编号；context 与 sentSources 同步补入）。多个同身份文字块去重后全部保留，
@@ -403,7 +455,8 @@ function trimImageBlockForFaq(text) {
   if (cp.length <= FAQ_IMAGE_HEAD_CP) return t;
   return cp.slice(0, FAQ_IMAGE_HEAD_CP).join('') + '……（表格全文略）';
 }
-async function searchKbContext(question, topK = 5, profileId) {
+async function searchKbContext(question, topK = 5, profileId, opts = {}) {
+const topicQuestion = opts && opts.topicQuestion ? String(opts.topicQuestion) : '';
 // 向量链和关键词链互不依赖，并行跑（以前是串行等三段）；标准问答复用向量，拿到向量后再跑
 const vecChain = (async () => {
 try {
@@ -423,7 +476,27 @@ console.warn('[rag] 关键词检索失败：', e.message);
 return [];
 }
 })();
-const [{ vec, vecRows: vecRowsRaw }, kwRows] = await Promise.all([vecChain, kwChain]);
+// 目录链（第八轮 GPT 裁决 C-A）：课次问题时与向量／关键词链并行跑全库目录精确
+// 匹配，书册提示来自本轮问题或已确认对话主题；目录机会须在 isOffTopic 提前
+// 返回之前获得执行机会。失败时降级为无目录证据，不炸检索。
+const dirChain = isLessonQuestion(question) ? (async () => {
+try {
+const lessonName = extractLessonName(question);
+const bookHint = extractBookHint(question, topicQuestion);
+const rows = await dao.kbDirectoryBlocks(profileId);
+return { lessonName, bookHint, rows };
+} catch (e) {
+console.warn('[rag] 目录块取回失败，目录证据降级：', e.message);
+return null;
+}
+})() : null;
+const [{ vec, vecRows: vecRowsRaw }, kwRows, dirData] = await Promise.all([vecChain, kwChain, dirChain || Promise.resolve(null)]);
+// 目录证据（检索侧已做全库精确歧义检查）：供提示词（buildFinalQuestion）与
+// 路由层正文输出门（resolveLessonEvidence）共用；所有返回路径都带上它。
+let directoryEvidence = null;
+if (dirData && dirData.lessonName) {
+  directoryEvidence = queryDirectoryForLesson(dirData.rows, dirData.lessonName, dirData.bookHint);
+}
 // P1 相关性门槛：向量块按余弦距离过滤，超过阈值的块不进 RRF。
 const vecRows = filterByDistance(vecRowsRaw);
 // 头名距离：向量原始结果第一名的余弦距离（过滤前），供上层判断"干净查"的结果
@@ -454,8 +527,8 @@ console.warn('[rag] 问答库检索失败：', e.message);
 // 所以向量检索成功（vec 非空）且返回了原始结果、但全被门槛滤掉、且无标准问答命中时，
 // 判定为题外问题，整轮不拼课本上下文（关键词链的结果也一并丢弃），上层降级为普通问答。
 // 向量检索本身失败（vec 为空）时不走这条，仍保留纯关键词兜底。
-if (isOffTopic(vec, vecRowsRaw, vecRows, faq)) {
-return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [] };
+if (isOffTopic(vec, vecRowsRaw, vecRows, faq) && !(directoryEvidence && directoryEvidence.status !== 'none')) {
+return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [], directoryEvidence };
 }
 // 命中标准问答时只留 2 块教材佐证（2026-10-22 优化）：标准答案已人工校准，
 // 全量 5 块拼进去只是白烧 token、拖慢回答；没命中时保持 topK 不变
@@ -465,16 +538,24 @@ return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, s
 // 关键词独占块设门槛（2026-12-10 验收 Q2/Q3 引用杂根因修法）：通用词匹配的
 // 无关块在这里被清掉，由向量路下一名补位；再进前言过滤和 topK 截断。
 const fused = filterKeywordOnlyBlocks(rrfFuse(vecRows, kwRows), vecRows, dao.extractKeywordGrams(question));
-// Q10 目录豁免（第六轮 GPT-B 裁决 2）：仅限课次意图；目录块须通过既有检索
-// 门槛（已在 fused 里），按融合原序混入候选、占现有 1 个来源名额。
+// Q10 目录豁免（第六轮 GPT-B 裁决 2；第八轮 GPT 裁决 C-A 补书册提示过滤）：
+// 仅限课次意图；目录块须通过既有检索门槛（已在 fused 里），按融合原序混入候选、
+// 占现有 1 个来源名额。有书册提示时只认提示的书（不能拿融合第一名当用户指定）。
 let directoryLessonNo = null;
 let directoryRow = null;
 if (isLessonQuestion(question)) {
   const lessonName = extractLessonName(question);
+  const bookHint = extractBookHint(question, topicQuestion);
+  const normBook = (s) => String(s || '').replace(/\s+/g, '');
+  const hint = bookHint ? normBook(bookHint) : '';
   if (lessonName) {
     for (const r of fused) {
       const dir = parseDirectoryBlock(r);
       if (!dir) continue;
+      if (hint) {
+        const nb = normBook(r.book);
+        if (!(nb === hint || nb.includes(hint) || hint.includes(nb))) continue;
+      }
       const num = directoryLessonMatch(dir, lessonName);
       if (num != null) {
         directoryRow = r; directoryLessonNo = num;
@@ -489,6 +570,29 @@ const nonPreface = fused.filter((r) => r.page_start > 0 || r === directoryRow);
 // 合并保留全部正文片段（bodyParts），fig/txt 同身份合成一条。
 const merged = mergeSourcesByIdentity(nonPreface.length ? nonPreface : fused);
 const uniq = merged.slice(0, faq ? 2 : topK);
+// 第八轮 GPT 裁决 C-A：目录证据行在既有名额内占位——目录块可能不进融合 top-9
+// （检索侧旧豁免只“救”不“捞”），命中行须替换最低优先级普通候选；总名额不
+// 增加，FAQ 存在时也遵守（名额仍为 faq ? 2 : topK）。
+if (directoryEvidence && directoryEvidence.status !== 'none') {
+  let rowsToSlot = [];
+  if (directoryEvidence.status === 'unique' && directoryEvidence.row) rowsToSlot = [directoryEvidence.row];
+  else if ((directoryEvidence.status === 'multiBook' || directoryEvidence.status === 'conflict') && Array.isArray(directoryEvidence.books)) rowsToSlot = directoryEvidence.books.map((b) => b.row).filter(Boolean);
+  const quota = faq ? 2 : topK;
+  const uniqKeys = new Set(uniq.map((r) => identityKeyOf(r)));
+  for (const r of rowsToSlot) {
+    if (uniqKeys.has(identityKeyOf(r))) continue;
+    if (uniq.length < quota) uniq.push(r);
+    else uniq[uniq.length - 1] = r; // 替换最低优先级普通候选
+    uniqKeys.add(identityKeyOf(r));
+  }
+  // 目录证据的 sourceNo 在最终 uniq 确定后回填（与 context 编号一致）；
+  // 行没进最终材料时不算可用证据（unique 降级为 none）。
+  if (directoryEvidence.status === 'unique' && directoryEvidence.row) {
+    const idx = uniq.findIndex((r) => identityKeyOf(r) === identityKeyOf(directoryEvidence.row));
+    if (idx >= 0) directoryEvidence.sourceNo = idx + 1;
+    else { directoryEvidence = { status: 'none' }; }
+  }
+}
 // Q13 同页图文绑定（第六轮 GPT-B 裁决 3A）：选中来源含图片描述片段时，批量补取
 // 其同身份文字块；补取失败 warn 后继续，不炸检索。
 try {
@@ -497,7 +601,7 @@ try {
   console.warn('[rag] 同页图文补取失败，继续用原检索结果：', e.message);
   supplementStats = null;
 }
-if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [] };
+if (!uniq.length && !faq) return { context: '', refs: [], faq: null, topDistance, faqDistances, faqGate, supplementStats, sentSources: [], directoryEvidence };
 const fmtPage = (r) => {
 if (r.page_start <= 0) return '前言'; // 前言/导引块（PDF 前 7 页，无书页码）
 return r.page_start === r.page_end? `第${r.page_start}页`: `第${r.page_start}-${r.page_end}页`;
@@ -591,7 +695,7 @@ if (faq) {
     });
   }
 }
-return { context, refs, faq, topDistance, faqDistances, faqGate, supplementStats, sentSources };
+return { context, refs, faq, topDistance, faqDistances, faqGate, supplementStats, sentSources, directoryEvidence };
 }
 
 router.get('/status', ah(async (req, res) => {
@@ -698,6 +802,8 @@ module.exports.checkFaqElementGate = checkFaqElementGate;
 module.exports.decideFaqAdoption = decideFaqAdoption;
 module.exports.isLessonQuestion = isLessonQuestion;
 module.exports.extractLessonName = extractLessonName;
+module.exports.extractBookHint = extractBookHint;
+module.exports.queryDirectoryForLesson = queryDirectoryForLesson;
 module.exports.parseDirectoryBlock = parseDirectoryBlock;
 module.exports.directoryLessonMatch = directoryLessonMatch;
 module.exports.supplementSamePageText = supplementSamePageText;

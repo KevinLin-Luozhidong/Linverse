@@ -1,0 +1,240 @@
+{
+ "key": "q13x-3",
+ "q": "q13",
+ "rep": 3,
+ "stream": true,
+ "question": "练习册上找单词",
+ "session": "q13x-3",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 1,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…",
+  "已查课本，正在回答…"
+ ],
+ "done": {
+  "model": "workers",
+  "fallback": true,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": true,
+  "citationStatus": "unverified",
+  "gate": "retrieval",
+  "conversationId": 9035,
+  "kbRefs": [],
+  "kbCandidates": [
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 89,
+    "page_end": 89,
+    "sourceNo": 1
+   },
+   {
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 2 TRAVELLING AROUND",
+    "section": "",
+    "page_start": 25,
+    "page_end": 25,
+    "sourceNo": 2
+   },
+   {
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 61,
+    "page_end": 61,
+    "sourceNo": 3
+   },
+   {
+    "book": "人教版高中英语必修第三册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 117,
+    "page_end": 117,
+    "sourceNo": 4
+   },
+   {
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "page_start": 115,
+    "page_end": 115,
+    "sourceNo": 5
+   }
+  ]
+ },
+ "bridgeCalls": [
+  {
+   "kind": "embed",
+   "ok": true,
+   "error": null
+  },
+  {
+   "kind": "chat",
+   "stream": true,
+   "ok": true,
+   "finish_reason": "length",
+   "error": null,
+   "chars": 2052
+  }
+ ]
+}
+--- RETRIEVALS ---
+[
+ {
+  "query": "练习册上找单词",
+  "topDistance": 0.40200395560217,
+  "faqDistances": [
+   0.497537195976111,
+   0.499030545382771
+  ],
+  "faq": null,
+  "refs": [
+   {
+    "sourceNo": 1,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "89-89",
+    "faq": false
+   },
+   {
+    "sourceNo": 2,
+    "book": "人教版高中英语必修第一册",
+    "chapter": "UNIT 2 TRAVELLING AROUND",
+    "section": "",
+    "pages": "25-25",
+    "faq": false
+   },
+   {
+    "sourceNo": 3,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "61-61",
+    "faq": false
+   },
+   {
+    "sourceNo": 4,
+    "book": "人教版高中英语必修第三册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "117-117",
+    "faq": false
+   },
+   {
+    "sourceNo": 5,
+    "book": "人教版高中英语必修第二册",
+    "chapter": "WORKBOOK",
+    "section": "",
+    "pages": "115-115",
+    "faq": false
+   }
+  ],
+  "sentSources": [
+   {
+    "sourceNo": 1,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nWORKBOOK\n第89页其他：这是一张英语单词搜索游戏（Word Search）的插图，用于练习词汇查找。\n标注：O U P C H F M O B G J N L；R U A R B M C R A C K Z U；E L B A W T F S P H X W R；S E N S I W A S M V D S E；C Y M H T N S U R V I V E；U I S M O L H F I S Y D G；E E V A E H O F W T R A P；T S U P P L Y E T C E C A；S T R I K E A R K K H H P",
+     "heating, machines, etc.\n5\n: a mountain from which gas,\n death destroy survive\nash, and hot rocks sometimes burst out\n crash shelter disaster\n6\n: a place built to give protection,\nespecially from danger or bad weather\nEarthquakes are a form of natural\n.\nThey are so powerful that they can cause tall\n2\t Circle the verbs in the puzzle. Then\n to the ground in just\nbuildings to\ncomplete the sentences with the\na few seconds. In fact, most of the\ncorrect forms of the verbs.\nin an earthquake are caused by falling houses or\nbuildings.",
+     "NATURAL DISASTERS\nUsing Words and Expressions\n1\t Match each word with its definition.\nsnowstorm last night.\n6\t The child was\n from the ruins\nby a young volunteer after the earthquake.\nelectricity\nvolcano\nflood\n7\t I was shocked when I saw on TV that so\nlandslide\ndrought\nshelter\n in the\nmany people were\nburning buildings.\n1\n: a long period of time with\n8\t The Red Cross Society of China is\nlittle or no rain\n the disaster-hit area with\n2\n: the falling of a lot of earth and\ndoctors and medical supplies.\nrocks down a mountain\n3\n: a large amount of water\noverflowing and causing a lot of damage\n3\t Complete the passage with the correct\n4\n: a form of power for lighting,\nforms of the words below.\n",
+     "New research data from earthquake\nM\nJ\nP\nL\nH\nB\nO\nF\nG\nU\nN\nC\nO\nzones is helping architects to design safer\nC\nK\nA\nU\nB\nA\nR\nM\nC\nU\nZ\nR\nR\n during\nbuildings that will not be\nF\nX\nB\nR\nW\nP\nE\nT\nH\nL\nW\nA\nS\nan earthquake. Instead of being fixed in place\nA\nD\nN\nE\nI\nM\nS\nW\nV\nE\nS\nS\nS\nlike most ordinary buildings, the new buildings\nS\nI\nM\nE\nT\nR\nC\nN\nV\nY\nV\nH\nU\nthey have designed can move. Other researchers\nhave designed small round houses that will not\nH\nY\nS\nG\nO\nI\nU\nL\nS\nI\nD\nM\nF\nfall down when there is a quake. Because the\nO\nR\nV\nP\nE\nW\nE\nH\nT\nE\nA\nA\nF\n strong\nhouses are round, they can\nY\nE\nU\nA\nP\nT\nT\nL\nC\nS\nC\nP\nE\nwinds and floods, and are good\nA\nH\nR\nP\nK\nK\nS\nE\nK\nT\nH\nI\nR\nduring a disaster.\n1\t He made a stupid decision and now he is\nThe photo below shows a special earthquake-proof house in Sichuan, China."
+    ]
+   },
+   {
+    "sourceNo": 2,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第一册\nUNIT 2 TRAVELLING AROUND\n第25页表格：英语发音练习表，通过单词分组展示不同字母组合的读音。\n标注：ck；ch；tch；ph；sh；th；th；wh；wh；ng；qu；gu；igh；kn；mb；wr；c；c；g；g；x；x；ck：ticket、pack；ch：search、check；tch：catch、Dutch；ph：photo、graph；sh：wish、shock；th：thing、think；th：weather、neither；wh：when、what；wh：who、whose；ng：song、wing；qu：quarter、request；gu：guest、guide；igh：high、night；kn：know、knee；mb：climb、comb；wr：write、wrist；c：copy、local；c：face、twice；g：green、blog；g：large、general；x：text、except；x：exam、exact",
+     "Do you have any plans for the holiday?\nB:\t Hi, Wang Lei! Yes, I’m planning to travel to Jiuzhaigou. Actually, I’ve just\nfinished the travel arrangements!\nA:\t Oh, good idea! Jiuzhaigou is an extremely beautiful place.\nB:\t Yes, I’m looking forward to seeing the colourful lakes, amazing waterfalls ...\nA:\t How are you getting ready for your trip?\nB:\t I’m …\nPronunciation\n 1\t Listen and repeat.",
+     "Then add more words to each group.\nck\nch\ntch\nph\nsh\nth\nth\nwh\nwh\nng\nqu\nticket\nsearch\t catch\n photo\nwish\nthing\t weather when\t who\nsong\t quarter\npack\ncheck\nDutch\t graph\nshock\nthink\t neither\nwhat\t whose\t wing\t request\nc\nc\ng\ng\nx\nx\ngu\nigh\nkn\nmb\nwr\nguest\nhigh\nknow\t climb\t write\ncopy\nface\ngreen\t large\ntext\nexam\nguide\nnight\ncomb\t wrist\nlocal\ntwice\nblog\ngeneral\t except\t exact\nknee\n 2\t Listen to the sentences below. Notice the pronunciation of the letters in bold.\n1\t A traveller without observation is a bird without wings. (Moslih Eddin Saadi)\n2\t To travel is to discover that everyone is wrong about other countries.",
+     "Then share your travel plans with a partner.\nWhere: Jiuzhaigou, China\nWhere: Neuschwanstein Castle, Germany\nWhy famous: amazing waterfalls,\nWhy famous: the model for the castle\ncolourful lakes, beautiful mountains\nin Disneyland\nBest time to visit:\nBest time to visit:\nApril/May or September/October\nSeptember/October (autumn)\nEXAMPLE\nA:\t Hi, Julie!"
+    ]
+   },
+   {
+    "sourceNo": 3,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第二册\nWORKBOOK\n第61页其他：这是一个单词搜索游戏（Word Search Puzzle）的网格，用于找出隐藏在字母矩阵中的单词。\n标注：E R U P T；P R E S S；S S E N O；B N O I T；S U I P R；K E E V A；F L A S C；H I P R O",
+     "1\t The local government tries to find a balance\n2\n between\nbetween economic development and\nwork and family can be a big challenge for\n.\nheritage\nmany parents.\n2\t The issue whether they should\n3\t If the power company\n the old buildings in the\n, they will take on the\ntown gets a lot of attention these days.\nresponsibility to protect the Semmering\n3\t The new assistant impressed the boss with\nRailway ( 塞默灵铁路).\n for solving\nhis creative\n4\t The scientists\nthe company’s problems.\nand finally proved that the medicine helps\n4\t The department held a meeting to discuss\nimprove people’s health.\n the new\nhow to\n5\t The museum\nproduct.\nwhich helps visitors realise the importance\n5\t The organisers did their best to\nof cultural heritage protection.\n the situation from\n6\t UNESCO\n that\ngetting worse.\n",
+     "CULTURAL HERITAGE\nUNIT 1\nUsing Words and Expressions\n1\t Find seven words with p as the first\nmake\nestablish\nkeep\nraise\nletter in the puzzle and circle them.\nrun\ninvestigate\nconduct\nsign\nCheck their meanings and complete\nthe sentences below with the correct\nforms of the words from the puzzle.\nERUPTPMCRACKP\nPRESERVEAPHXR\nSSENOEWASAVDE\nBNOITCETORPIV\nSUIPROTESTSYE\nKEEVANHOFNVLN\nFLASOPORPECET\nHIPROMOTERKHT\n1\n a proposal\n2\n the issue\n3\n a programme\n4\n hundreds of tests\n5\n funds\n6\n a document\n7\n a balance\n8\n a committee\n1\t The purpose of the concert is to\n(Words are hidden horizontally,\nvertically, or back to front.)\n for cultural\nheritage protection in Tongli.\n"
+    ]
+   },
+   {
+    "sourceNo": 4,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第三册\nWORKBOOK\n第117页表格 Irregular Verbs：不规则动词表（Irregular Verbs）第 1 页：be–put，共 66 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；be (am, is, are) was, were been；bear bore born, borne；beat beat beaten；become became become；begin began begun；bet bet bet；bite bit bitten；blow blew blown；break broke broken；bring brought brought；build built built；burn burnt/burned burnt/burned；buy bought bought；catch caught caught；choose chose chosen；come came come；cost cost cost；cut cut cut；deal dealt dealt；dig dug dug；do (does) did done；draw drew drawn；dream dreamt/dreamed dreamt/dreamed；drink drank drunk；drive drove driven；eat ate eaten；fall fell fallen；feed fed fed；feel felt felt；fight fought fought；find found found；fly flew flown；forget forgot forgotten；forgive forgave forgiven；get got got/gotten；give gave given；go went gone；grow grew grown；hang（悬挂） hung hung；have (has) had had；hear heard heard；hide hid hidden；hit hit hit；hold held held；hurt hurt hurt；keep kept kept；know knew known；lay laid laid；lead led led；lean leant/leaned leant/leaned；leap leapt/leaped leapt/leaped；learn learnt/learned learnt/learned；leave left left；lend lent lent；let let let；lie（躺） lay lain；light lit/lighted lit/lighted；lose lost lost；make made made；mean meant meant；meet met met；mistake mistook mistaken；overcome overcame overcome；oversleep overslept overslept；pay paid paid；put put put",
+     "become\ngrow\ngrew\ngrown\nbegin\nbegan\nbegun\nhung\nhang ( 悬挂)\nhung\nbet\nbet\nbet\nhave (has)\nhad\nhad\nbite\nbit\nbitten\nhear\nblew\nheard\nheard\nblow\nblown\nbreak\nhide\nhid\nhidden\nbroke\nbroken\nbring\nhit\nhit\nhit\nbrought\nbrought\nhold\nheld\nheld\nbuild\nbuilt\nbuilt\nburn\nburnt/burned\nhurt\nhurt\nhurt\nburnt/burned\nkeep\nkept\nkept\nbuy\nbought\nbought\ncatch\n"
+    ]
+   },
+   {
+    "sourceNo": 5,
+    "bodyParts": [
+     "【教材插图】人教版高中英语必修第二册\nWORKBOOK\n第115页表格 Irregular Verbs：不规则动词表（Irregular Verbs）第 2 页：read–write，共 42 个动词；左表与右表各列原形、过去式、过去分词三列。\n标注：Verb Past tense Past participle；read /riːd/ read /red/ read /red/；ride rode ridden；ring rang rung；rise rose risen；run ran run；say said said；see saw seen；sell sold sold；send sent sent；set set set；shake shook shaken；shine shone shone；shoot shot shot；show showed shown；shut shut shut；sing sang sung；sit sat sat；sleep slept slept；slide slid slid；smell smelt/smelled smelt/smelled；speak spoke spoken；speed sped/speeded sped/speeded；spell spelt/spelled spelt/spelled；spend spent spent；spread spread spread；stand stood stood；steal stole stolen；stick stuck stuck；strike struck struck/stricken；sweep swept swept；swim swam swum；take took taken；teach taught taught；tell told told；think thought thought；throw threw thrown；understand understood understood；upset upset upset；wake woke woken；wear wore worn；win won won；write wrote written"
+    ]
+   }
+  ],
+  "supplementStats": {
+   "supplementedSources": 4,
+   "supplementedBlocks": 9,
+   "addedChars": 5143
+  },
+  "needsClarification": false,
+  "directoryEvidence": null,
+  "resolvedTopic": null
+ }
+]
+--- FINAL ANSWER (done.answer, verbatim) ---
+我没有收到对应图片，现有材料只有图片描述，不能确认图片中的词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[
+ {
+  "sourceNo": 1,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "图"
+ },
+ {
+  "sourceNo": 2,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "图"
+ },
+ {
+  "sourceNo": 3,
+  "maxOverlapCP": 2,
+  "qualifies16": false,
+  "sample": "中的"
+ },
+ {
+  "sourceNo": 4,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "图"
+ },
+ {
+  "sourceNo": 5,
+  "maxOverlapCP": 1,
+  "qualifies16": false,
+  "sample": "图"
+ }
+]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: status
+data: {"text":"已查课本，正在回答…"}
+
+event: token
+data: {"text":"我没有收到对应图片，现有材料只有图片描述，不能确认图片中的词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。"}
+
+event: done
+data: {"answer":"我没有收到对应图片，现有材料只有图片描述，不能确认图片中的词。请告诉我是哪个册次、哪一页，或上传对应图片，我再帮你逐字定位。","thinkSeconds":19.7,"conversationId":9035,"model":"workers","fallback":true,"webSearched":false,"searchError":null,"kbUsed":true,"kbRefs":[],"kbCandidates":[{"book":"人教版高中英语必修第一册","chapter":"WORKBOOK","section":"","page_start":89,"page_end":89,"sourceNo":1},{"book":"人教版高中英语必修第一册","chapter":"UNIT 2 TRAVELLING AROUND","section":"","page_start":25,"page_end":25,"sourceNo":2},{"book":"人教版高中英语必修第二册","chapter":"WORKBOOK","section":"","page_start":61,"page_end":61,"sourceNo":3},{"book":"人教版高中英语必修第三册","chapter":"WORKBOOK","section":"","page_start":117,"page_end":117,"sourceNo":4},{"book":"人教版高中英语必修第二册","chapter":"WORKBOOK","section":"","page_start":115,"page_end":115,"sourceNo":5}],"citationStatus":"unverified","gate":"retrieval"}
+
+
+--- END RAW SSE ---

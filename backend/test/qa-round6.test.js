@@ -136,8 +136,13 @@ describe('Round6 A2：问题分析与槽位模板', () => {
     assert.ok(qi.references.includes('人'));
     assert.ok(qi.attributes.includes('氨基酸差异'));
     const slots = parseQuestionSlots('细胞色素c表里，猕猴和狗与人的氨基酸差异各是多少');
-    assert.equal(slots.length, 1);
+    // 第八轮 GPT 裁决 A：问比较时除 numeric 槽位外另有 comparison 槽位。
+    assert.equal(slots.length, 2);
     assert.equal(slots[0].kind, 'numeric');
+    assert.equal(slots[1].kind, 'comparison');
+    assert.deepEqual(slots[1].subjects, ['猕猴', '狗']);
+    assert.equal(slots[1].reference, '人');
+    assert.equal(slots[1].indicator, '氨基酸差异');
   });
   it('Q7：字段＋开放范围槽位', () => {
     const slots = parseQuestionSlots('元素周期表里 106 号以后的格子有没有写价层电子排布');
@@ -172,11 +177,12 @@ describe('Round6 A2：同一局部事实记录绑定', () => {
   const q6Parts = ['（猕猴 1、狗 11 个）'];
   it('Q6：同记录内最近实体配对，1 不得命中 11', () => {
     const facts = parseAnswerFacts('根据提供的教材内容，猕猴与人的氨基酸差异为1个，而狗与人的氨基酸差异为11个。', q6Info, q6Slots);
-    assert.equal(facts.length, 2);
+    // 第八轮 GPT 裁决 A：numeric 事实之外另有 2 条 comparison 配对事实。
+    assert.equal(facts.length, 4);
     assert.ok(facts.every((f) => bindFactToSource(f, q6Parts, q6Info)));
     const wrong = parseAnswerFacts('猕猴与人的氨基酸差异为11个。', q6Info, q6Slots);
-    assert.equal(wrong.length, 1);
-    assert.equal(bindFactToSource(wrong[0], q6Parts, q6Info), false);
+    assert.equal(wrong.length, 2);
+    assert.ok(wrong.every((f) => bindFactToSource(f, q6Parts, q6Info) === false));
   });
   it('Q3：元素表行按槽位解析，原子序数不得当相对原子质量', () => {
     const qMass = '钪的相对原子质量是多少';
@@ -305,7 +311,8 @@ describe('Round6 A2：答案单元划分与标记附着', () => {
     let text = CIT(1) + '答案是44.955912。';
     let units = splitAnswerUnits(text);
     let marks = attachMarkers(text, units);
-    assert.equal(marks[0].unitIdx, null);
+    // 第八轮 GPT 裁决 D1 改判：答案开头标记组后接本单元正文 → 归本单元。
+    assert.equal(marks[0].unitIdx, 0);
     text = '答案是44.955912' + CIT(1) + '，还有后半句。';
     units = splitAnswerUnits(text);
     marks = attachMarkers(text, units);

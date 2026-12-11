@@ -1,0 +1,55 @@
+{
+ "key": "q16",
+ "q": "q16",
+ "rep": 1,
+ "stream": true,
+ "question": "今天天气怎么样",
+ "session": "q16",
+ "httpStatus": 200,
+ "handlerError": null,
+ "sseError": null,
+ "tokenEvents": 0,
+ "resetEvents": 0,
+ "partialEvents": 0,
+ "statusTexts": [
+  "正在查课本…"
+ ],
+ "done": {
+  "model": "custom",
+  "fallback": false,
+  "webSearched": false,
+  "searchError": null,
+  "kbUsed": false,
+  "citationStatus": null,
+  "gate": "refused",
+  "conversationId": 9016,
+  "kbRefs": [],
+  "kbCandidates": []
+ },
+ "bridgeCalls": [
+  {
+   "kind": "chat",
+   "stream": false,
+   "ok": true,
+   "finish_reason": "stop",
+   "error": null,
+   "chars": 1
+  }
+ ]
+}
+--- RETRIEVALS ---
+[]
+--- FINAL ANSWER (done.answer, verbatim) ---
+这个问题不在高中学习范围内，我答不了
+--- END FINAL ANSWER ---
+--- OVERLAPS ---
+[]
+--- RAW SSE ---
+event: status
+data: {"text":"正在查课本…"}
+
+event: done
+data: {"answer":"这个问题不在高中学习范围内，我答不了","thinkSeconds":2.3,"conversationId":9016,"model":"custom","fallback":false,"webSearched":false,"searchError":null,"kbUsed":false,"kbRefs":[],"gate":"refused"}
+
+
+--- END RAW SSE ---
