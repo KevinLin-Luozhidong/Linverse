@@ -298,7 +298,7 @@ assert.ok(!out.includes('要求：'), '不恢复整段“要求：”尾部');
 });
 it('资料说明补精简示例句；user 尾部只有一句作答提示', () => {
 const out = buildFinalQuestion('集合的定义是什么', null, ctx);
-assert.ok(out.includes('采用教材内容时，在相应句末写【教材来源N】。'), '应补精简示例句');
+assert.ok(out.includes('采用教材内容时，在相应句末写【教材来源N】；同一个来源编号整篇只标注一次'), '应补精简示例句（含同源只标一次）');
 assert.ok(out.includes('用户问题：集合的定义是什么\n请直接作答，不回显上述问答模板。'), 'user 尾部最多加一句作答提示');
 });
 it('system 精简句与注入句表同步', () => {
