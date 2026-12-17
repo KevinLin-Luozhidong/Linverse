@@ -30,17 +30,30 @@ const end = r.page_end? Number(r.page_end): start
 if (!Number.isFinite(end) || end < start) return ''
 return end === start? `第${start}页`: `第${start}–${end}页`
 }
+// 同一来源整篇只显示一次（2026-12-17 用户反馈引用刷屏）：模型每句都标同一
+// 来源时，后续重复括注直接去掉，正文保持干净；去重键是渲染后的括注本身，
+// 同书同页的不同编号也只显示一次。只影响展示，不动后端核验与引用卡片。
+const seen = new Set<string>()
 const renderNo = (n: number): string => {
 const r = byNo.get(n)
-if (!r) return `教材来源${n}（未核验）`
+let out: string
+if (!r) out = `教材来源${n}（未核验）`
+else {
 const page = pageLabel(r)
-return page? `（参考《${r.book}》${page}）`: `（参考《${r.book}》）`
+out = page? `（参考《${r.book}》${page}）`: `（参考《${r.book}》）`
+}
+if (seen.has(out)) return ''
+seen.add(out)
+return out
 }
 return text.replace(/\u3010教材来源\s*(\d+)\s*(?:[–—-]\s*(\d+))?\u3011/g, (_m, a: string, b: string | undefined) => {
 const start = parseInt(a, 10)
 const end = b? parseInt(b, 10): start
 const parts: string[] = []
-for (let n = start; n <= end && n <= start + 20; n++) parts.push(renderNo(n))
+for (let n = start; n <= end && n <= start + 20; n++) {
+const part = renderNo(n)
+if (part) parts.push(part)
+}
 return parts.join('、')
-})
+}).replace(/、(?=[。；！？\n]|$)/g, '')
 }

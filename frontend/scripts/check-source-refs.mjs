@@ -122,7 +122,30 @@ const noNo = [{ book: CHEM1, chapter: '', section: '', page_start: 133, page_end
 assert.equal(replaceSourceIds(`见${M(1)}。`, noNo), '见教材来源1（未核验）。');
 });
 
-console.log(`\nreplaceSourceIds 回归：${n}/12 通过`);
+// 13. 同一来源每句都标：只显示首次，后续重复括注去掉（2026-12-17 引用刷屏）
+check('同一来源重复标注只显示一次', () => {
+const out = replaceSourceIds(`定律也叫惯性定律${M(1)}。物体保持原状态的性质叫惯性${M(1)}。力是改变状态的原因${M(1)}。`, refs133);
+assert.equal(out, `定律也叫惯性定律（参考《${CHEM1}》第133页）。物体保持原状态的性质叫惯性。力是改变状态的原因。`);
+assert.equal(out.split('参考《').length - 1, 1);
+});
+
+// 14. 同书同页不同编号也只显示一次；不同页照常各显示
+check('同书同页不同编号去重、不同页保留', () => {
+const refs = [ref(1, CHEM1, 133, 133), ref(2, CHEM1, 133, 133), ref(3, CHEM1, 134, 134)];
+const out = replaceSourceIds(`甲${M(1)}。乙${M(2)}。丙${M(3)}。`, refs);
+assert.equal(out, `甲（参考《${CHEM1}》第133页）。乙。丙（参考《${CHEM1}》第134页）。`);
+});
+
+// 15. 区间里含已显示来源：只留新来源，不留顿号残渣
+check('区间含已显示来源不留顿号', () => {
+const refs = [ref(1, CHEM1, 133, 133), ref(2, CHEM1, 134, 134)];
+assert.equal(
+replaceSourceIds(`甲${M(1)}。乙${MR(1, 2)}。`, refs),
+`甲（参考《${CHEM1}》第133页）。乙（参考《${CHEM1}》第134页）。`,
+);
+});
+
+console.log(`\nreplaceSourceIds 回归：${n}/15 通过`);
 } finally {
 rmSync(outDir, { recursive: true, force: true});
 }
