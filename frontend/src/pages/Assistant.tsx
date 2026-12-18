@@ -1137,17 +1137,32 @@ export default function Assistant({ profileId, active = true, prefill = null, on
   // 模型菜单：内置是独立的一行（站主的 Key，不用自己填），和"自定义那栏填自己 Key 的智谱"是两回事，
   // 只是刚好用了同一个模型（glm-4v-flash）——不能把「内置」角标贴在智谱行上（2026-12-07 用户纠正）。
   // 内置没配好时不出现这行。
-  // GPT 行排最前（默认主答，不用填 Key）；智谱内置保留为备选行。
-  const menuModels = [
+  // 菜单分组（2026-12-18 用户拍板）：GPT 与智谱同收「内置」组放一起排最前（都不用填 Key），
+  // 自填 Key 的模型另成「我的模型」组。只改分组与文案，不改选择逻辑/默认值/兜底。
+  const builtinModels = [
     ...(gptAvailable ? [{ v: 'gpt', label: 'GPT' }] : []),
-    ...models,
     ...((builtinLoaded && builtinAvailable && builtinLabel)
-      ? [{ v: 'builtin', label: `${builtinLabel}备选` }]
+      ? [{ v: 'builtin', label: builtinLabel }]
       : []),
   ]
+  const menuModels = [...builtinModels, ...models]
   // 点开模型菜单时内置行还没出来，当场再问一次后端——挂载那次可能赶在凭证就绪前
   // 401 了，重试窗口也可能没覆盖到；菜单是用户实际看的地方，这里兜底最稳。
   // 内置行已在就不重复问。
+  const renderModelRow = (m: { v: string; label: string }) => (
+    <button key={m.v} className={m.v === model ? 'on' : ''}
+      onClick={() => {
+        setModel(m.v)
+        setCurrentModel(m.v, profileId, true) // 用户手动选模型：记一笔，迟到的设置回包不得盖掉
+        modelChoiceSeqRef.current++
+        setMenuOpen(false)
+      }}>
+      {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
+      <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ opacity: 0.55, fontSize: 12 }}>{m.v === 'gpt' ? '不用填 Key · 默认' : m.v === 'builtin' ? '不用填 Key' : m.label}</span>
+      </span>
+    </button>
+  )
   const toggleMenu = () => {
     if (!menuOpen && !(builtinLoaded && builtinAvailable && builtinLabel)) refreshBuiltin()
     setMenuOpen((v) => !v)
@@ -1226,22 +1241,15 @@ export default function Assistant({ profileId, active = true, prefill = null, on
             <>
               <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={() => setMenuOpen(false)} />
               <div className="model-menu" style={{ zIndex: 50 }}>
-                {/* 菜单分两组：上面"模型"是"用谁回答"，下面"功能"是"回答时加什么"，各带小标题，不再混成一长串 */}
-                <div className="model-menu-label">模型</div>
-                {menuModels.map((m) => (
-                  <button key={m.v} className={m.v === model ? 'on' : ''}
-                    onClick={() => {
-                      setModel(m.v)
-                      setCurrentModel(m.v, profileId, true) // 用户手动选模型：记一笔，迟到的设置回包不得盖掉
-                      modelChoiceSeqRef.current++
-                      setMenuOpen(false)
-                    }}>
-                    {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
-                    <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.v === 'gpt' ? '不用填 Key · 默认' : m.v === 'builtin' ? '不用填 Key' : m.label}</span>
-                    </span>
-                  </button>
-                ))}
+                {/* 菜单分组（2026-12-18 用户拍板）：「内置」GPT+智谱放一起排最前（不用填 Key），
+                    「我的模型」自填 Key 的另成一组，下面「功能」是回答时加什么 */}
+                {builtinModels.length > 0 && <div className="model-menu-label">内置</div>}
+                {builtinModels.map(renderModelRow)}
+                {builtinModels.length > 0 && (
+                  <div style={{ height: 1, background: 'var(--bd)', margin: '6px 8px' }} />
+                )}
+                <div className="model-menu-label">我的模型</div>
+                {models.map(renderModelRow)}
                 <div style={{ height: 1, background: 'var(--bd)', margin: '6px 8px' }} />
                 <div className="model-menu-label">功能</div>
                 <button className={deepThink ? 'on' : ''}
