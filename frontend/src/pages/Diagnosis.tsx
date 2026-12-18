@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { I, Toast, Spin, Empty, useToast } from '../components'
 import {
   diagSubjects, diagStart, diagSubmit, diagHistory, kbPdfUrl,
+  getCurrentModel, effectiveModelName, getCustomName,
   type DiagSubject, type DiagQuiz, type DiagSubmitResult, type DiagHistoryItem,
   type DiagWeakPoint,
 } from '@api'
@@ -11,7 +12,7 @@ import PdfViewer from './PdfViewer'
 
 // 知识点诊断（2026-12-18 新增）：选学科（可按书）→ 12 题 → 判分 → 薄弱点指回教材页。
 // 题面/选项/解析走 richText 的 KaTeX 管线；「看教材第X页」复用 Kb 的 PDF 查看器与页码偏移；
-// 「让 GPT 讲讲」经 onAskGpt 跳问答页预填问题（App 负责切 tab + 传预填文本）。
+// 「让 X 讲讲」（X=当前选中模型名）经 onAskGpt 跳问答页预填问题（App 负责切 tab + 传预填文本）。
 // 数据来源 xiaoyang111222/cn-math-taxonomy（CC BY-NC 4.0），页脚署名。
 
 // 学科卡配色：六科各一色，装饰看得见（用户定：淡渐变不够）
@@ -133,6 +134,18 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
       onBack?.()
     }
   }
+
+  // 「让 X 讲讲」按钮跟着当前选中模型变名（2026-12-18 用户拍板：选谁写谁，
+  // 预填过去实际用哪个模型，按钮就写哪个，不写死 GPT）。每次渲染现读，
+  // 在问答页切了模型再回来，名字跟着变。
+  const curModel = getCurrentModel(profileId)
+  const deepThinkOn = typeof localStorage !== 'undefined' && localStorage.getItem('linverse.deepThink') === '1'
+  const askModelName =
+    curModel === 'gpt' ? 'GPT'
+    : curModel === 'builtin' || curModel === 'custom' ? getCustomName()
+    : effectiveModelName(curModel, deepThinkOn)
+      || ({ deepseek: 'DeepSeek', gemini: 'Gemini', openai: 'OpenAI' } as Record<string, string>)[curModel]
+      || 'AI'
 
   const last = history[0]
 
@@ -315,7 +328,7 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
                       </button>
                     )}
                     <button className="mini-btn" onClick={() => askGpt(w)}>
-                      <I n="sparkle" size={14} /> 让 GPT 讲讲
+                      <I n="sparkle" size={14} /> 让 {askModelName} 讲讲
                     </button>
                   </div>
                 </div>
