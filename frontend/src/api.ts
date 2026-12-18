@@ -957,3 +957,36 @@ export const getLatestShantouBoard = (region: string = DEFAULT_REGION_ID) =>
   get<ShantouBoard | null>(`/shantou?region=${encodeURIComponent(region)}`)
 export const getShantouBoardByDate = (date: string, region: string = DEFAULT_REGION_ID) =>
   get<ShantouBoard | null>(`/shantou/${encodeURIComponent(date)}?region=${encodeURIComponent(region)}`)
+
+// ---- 知识点诊断（2026-12-18 新增）----
+export interface DiagBookStat { book: string; points: number; questions: number }
+export interface DiagSubject { subject: string; books: DiagBookStat[] }
+export interface DiagChoice { key: string; text: string }
+export interface DiagQuestion {
+  questionId: string; pointId: string; pointName: string;
+  type: 'choice' | 'numeric'; prompt: string; choices: DiagChoice[] | null;
+}
+export interface DiagQuiz { subject: string; book: string | null; questions: DiagQuestion[] }
+export interface DiagResultItem {
+  questionId: string; correct: boolean; correctAnswer: string;
+  explanation: string; pointId: string; pointName: string;
+}
+export interface DiagPrerequisite { pointId: string; name: string; book: string; page: number | null }
+export interface DiagWeakPoint {
+  pointId: string; name: string; book: string; chapter: string;
+  page: number | null; prerequisites: DiagPrerequisite[];
+}
+export interface DiagSubmitResult {
+  total: number; correct: number; results: DiagResultItem[]; weakPoints: DiagWeakPoint[];
+}
+export interface DiagHistoryItem {
+  id: number; subject: string; book: string | null; total: number; correct: number;
+  weakPointNames: string[]; createdAt: string;
+}
+export const diagSubjects = () => get<DiagSubject[]>('/diagnosis/subjects')
+export const diagStart = (subject: string, book?: string | null) =>
+  post<DiagQuiz>('/diagnosis/start', { subject, book: book || undefined })
+export const diagSubmit = (subject: string, book: string | null,
+  answers: { questionId: string; answer: string }[]) =>
+  post<DiagSubmitResult>('/diagnosis/submit', { subject, book: book || undefined, answers })
+export const diagHistory = () => get<DiagHistoryItem[]>('/diagnosis/history')

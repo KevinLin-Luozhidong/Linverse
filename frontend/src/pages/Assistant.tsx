@@ -474,7 +474,13 @@ function thinkLabel(m: ChatMsg): string {
   return m.deepThink ? `已深度思考 · ${m.thinkSeconds} 秒` : `用时 ${m.thinkSeconds} 秒`
 }
 
-export default function Assistant({ profileId, active = true }: { profileId: string | null; active?: boolean }) {
+export default function Assistant({ profileId, active = true, prefill = null, onPrefillConsumed }: {
+  profileId: string | null; active?: boolean;
+  // 诊断页「让 GPT 讲讲」预填：nonce 变化时把问题填进输入框（不自动发送，用户确认再发）；
+  // 输入框已有草稿时追加在草稿后、不覆盖；消费后回调父级清空，防重挂载重放（GPT 审稿 P2）
+  prefill?: { text: string; nonce: number } | null;
+  onPrefillConsumed?: () => void;
+}) {
   const [convs, setConvs] = useState<ConversationMeta[]>([])
   // 每日早报 / 汕头看板共用一条入口横幅：挂载时各拉最新一期，哪个拉到就显示哪个，
   // 失败/暂无数据都静默（不弹错、不挡聊天）。覆盖层首次打开后常驻挂载，display 显隐
@@ -515,6 +521,12 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const [convId, setConvId] = useState<string | null>(null)
   const [msgs, setMsgs] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
+  useEffect(() => {
+    if (!prefill) return
+    setInput((prev) => (prev.trim() ? prev + '\n\n' + prefill.text : prefill.text))
+    onPrefillConsumed?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.nonce])
   const [sending, setSending] = useState(false)
   const sendReqIdRef = useRef<string>('') // 发送请求时的唯一ID，防止切会话后消息串台
   const openSeqRef = useRef(0) // 打开会话的序号，只让最后一次点击的响应写状态，防止后发先至

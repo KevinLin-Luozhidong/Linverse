@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Assistant from './pages/Assistant'
 import Tools from './pages/Tools'
+import Diagnosis from './pages/Diagnosis'
 import Profile from './pages/Profile'
 import Settings from './pages/Settings'
 import Report from './pages/Report'
@@ -11,7 +12,7 @@ import { listProfiles, createProfile, claimProfile, getSettings, siteStatus, get
 // App：底部三栏导航（AI助手 / 学习工具 / 个人中心）
 // 个人中心内嵌设置 / 学习报告 / 我的收藏三个二级页；负责账号初始化与外观偏好应用
 // 桌面（1024px 以上）：底部导航收起，改走左侧边栏（见下方 aside.sidebar，样式在 styles.css 末尾）
-type Tab = 'assistant' | 'tools' | 'me'
+type Tab = 'assistant' | 'diagnosis' | 'tools' | 'me'
 type MeView = 'profile' | 'settings' | 'report'
 
 export default function App() {
@@ -19,7 +20,7 @@ export default function App() {
   const qp = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null
   const initTab = (qp?.get('tab') as Tab) || 'assistant'
   const initView = (qp?.get('view') as MeView) || 'profile'
-  const [tab, setTab] = useState<Tab>(['assistant', 'tools', 'me'].includes(initTab) ? initTab : 'assistant')
+  const [tab, setTab] = useState<Tab>(['assistant', 'diagnosis', 'tools', 'me'].includes(initTab) ? initTab : 'assistant')
   const [meView, setMeView] = useState<MeView>(initView) // 个人中心内当前视图
   const [profileId, setProfileId] = useState<string | null>(() => getPid())
   const [toast, setToast] = useState('')
@@ -39,6 +40,15 @@ export default function App() {
   const [visitedTabs, setVisitedTabs] = useState<Tab[]>([initTab])
   // 个人中心二级页同理：首次进入挂载，之后常驻
   const [visitedMe, setVisitedMe] = useState<MeView[]>([initView])
+  // 诊断页「让 GPT 讲讲」：切到 AI助手并预填问题（nonce 保证同一问题连点也重新预填）。
+  // 预填绑定发起账号、被 Assistant 消费后清空，切账号也清——防重挂载重放旧内容（GPT 审稿 P2）
+  const [askPrefill, setAskPrefill] = useState<{ text: string; nonce: number; profileId: string | null } | null>(null)
+  const prefillSeq = useRef(0) // 递增计数器保证 nonce 唯一（Date.now 同毫秒连点会撞，GPT 窄审 P3）
+  const askGpt = (question: string) => {
+    setAskPrefill({ text: question, nonce: ++prefillSeq.current, profileId })
+    goTab('assistant')
+  }
+  useEffect(() => { setAskPrefill(null) }, [profileId])
 
   // 访问密码门：启动时先问后端有没有设密码、以及本次请求带没带有效凭证。
   // loading=查状态中，open=要输密码，pass=通过（没设密码也算通过）
@@ -249,9 +259,10 @@ export default function App() {
   }
 
   // 底部导航激活态用填充版图标（未选中用描边版），颜色加形状双保险
-  const filledIcon = { chat: 'chatFilled', grid: 'gridFilled', user: 'userFilled' } as const
-  const tabs: { id: Tab; label: string; icon: 'chat' | 'grid' | 'user' }[] = [
+  const filledIcon = { chat: 'chatFilled', target: 'target', grid: 'gridFilled', user: 'userFilled' } as const
+  const tabs: { id: Tab; label: string; icon: 'chat' | 'target' | 'grid' | 'user' }[] = [
     { id: 'assistant', label: 'AI助手', icon: 'chat' },
+    { id: 'diagnosis', label: '诊断', icon: 'target' },
     { id: 'tools', label: '学习工具', icon: 'grid' },
     { id: 'me', label: '个人中心', icon: 'user' },
   ]
@@ -401,7 +412,15 @@ export default function App() {
         {visitedTabs.includes('assistant') && (
           <div className="tabview" key={'a' + profileId}
             style={{ display: tab === 'assistant' ? 'block' : 'none' }}>
-            <Assistant profileId={profileId} active={tab === 'assistant'} />
+            <Assistant profileId={profileId} active={tab === 'assistant'}
+              prefill={askPrefill && askPrefill.profileId === profileId ? askPrefill : null}
+              onPrefillConsumed={() => setAskPrefill(null)} />
+          </div>
+        )}
+        {visitedTabs.includes('diagnosis') && (
+          <div className="tabview" key={'d' + profileId}
+            style={{ display: tab === 'diagnosis' ? 'block' : 'none' }}>
+            <Diagnosis profileId={profileId} onAskGpt={askGpt} />
           </div>
         )}
         {visitedTabs.includes('tools') && (

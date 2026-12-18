@@ -825,6 +825,8 @@ module.exports = {
   kbFaqSearch, kbFaqInsertBatch,
   getLatestBriefing, getBriefingByDate,
   getLatestShantouBoard, getShantouBoardByDate,
+  diagSubjectStats, diagPickQuestions, diagQuestionsByIds, diagPrerequisites,
+  diagInsertRecord, diagHistory,
 };
 
 // ---------- RAG 知识库 ----------
@@ -1087,6 +1089,107 @@ async function kbKeywordSearch(question, limit = 9, profileId) {
      FROM kb_chunks WHERE ${profileFilter}(${where})
      ORDER BY hits DESC, id ASC LIMIT ${safeLimit}`,
     allParams
+  );
+  return r.rows;
+}
+
+// ---------- 知识点诊断（2026-12-18 新增，纯新增层） ----------
+// 表：knowledge_points / point_prerequisites / point_questions / diagnosis_records
+// （数据侧建表入库；本层只读知识点与题目，只写 diagnosis_records）
+
+// 学科×书的点数/题数（诊断选学科页用）
+async function diagSubjectStats() {
+  const r = await query(
+    `SELECT kp.subject, kp.book,
+            COUNT(DISTINCT kp.id)::int AS points,
+            COUNT(q.id)::int AS questions
+       FROM knowledge_points kp
+       LEFT JOIN point_questions q ON q.point_id = kp.id
+      GROUP BY kp.subject, kp.book
+      ORDER BY kp.subject, kp.book`
+  );
+  return r.rows;
+}
+
+// 随机抽题：同一知识点最多 1 题（DISTINCT ON point_id 先在点内随机挑一题，
+// 再整体随机排序取 limit）。difficulties 非空时只从这些难度里抽
+// （路由先抽 basic/standard，不够再补其他难度）。
+// 只返回题面字段，绝不带 answer/explanation。
+async function diagPickQuestions(subject, book, limit, difficulties) {
+  const params = [subject, book || null, limit];
+  let diffFilter = '';
+  if (Array.isArray(difficulties) && difficulties.length) {
+    params.push(difficulties);
+    diffFilter = `AND q.difficulty = ANY($${params.length})`;
+  }
+  const r = await query(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (q.point_id)
+              q.id AS question_id, q.point_id, kp.name AS point_name,
+              q.type, q.prompt, q.choices, q.difficulty
+         FROM point_questions q
+         JOIN knowledge_points kp ON kp.id = q.point_id
+        WHERE kp.subject = $1
+          AND ($2::text IS NULL OR kp.book = $2)
+          ${diffFilter}
+        ORDER BY q.point_id, random()
+     ) picked
+     ORDER BY random()
+     LIMIT $3`,
+    params
+  );
+  return r.rows;
+}
+
+// 按 ID 取题（含答案/解析/所属知识点定位），提交判分用
+async function diagQuestionsByIds(ids) {
+  const r = await query(
+    `SELECT q.id AS question_id, q.point_id, q.type, q.prompt, q.choices,
+            q.answer, q.explanation,
+            kp.name AS point_name, kp.subject, kp.book, kp.chapter, kp.page
+       FROM point_questions q
+       JOIN knowledge_points kp ON kp.id = q.point_id
+      WHERE q.id = ANY($1)`,
+    [ids]
+  );
+  return r.rows;
+}
+
+// 一批知识点的先修点（一层）：返回行带 point_id 标明是谁的先修
+async function diagPrerequisites(pointIds) {
+  if (!pointIds.length) return [];
+  const r = await query(
+    `SELECT pp.point_id, kp.id AS prerequisite_id, kp.name, kp.book, kp.page
+       FROM point_prerequisites pp
+       JOIN knowledge_points kp ON kp.id = pp.prerequisite_id
+      WHERE pp.point_id = ANY($1)
+      ORDER BY pp.point_id, kp.name`,
+    [pointIds]
+  );
+  return r.rows;
+}
+
+// 写一条诊断记录（detail/weakPoints 是 JS 对象，存 jsonb）
+async function diagInsertRecord({ accountId, subject, book, total, correct, detail, weakPoints }) {
+  const r = await query(
+    `INSERT INTO diagnosis_records (account_id, subject, book, total, correct, detail, weak_points)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
+     RETURNING id, created_at`,
+    [accountId, subject, book || null, total, correct,
+     JSON.stringify(detail), JSON.stringify(weakPoints)]
+  );
+  return r.rows[0];
+}
+
+// 当前账号最近 N 条诊断记录摘要
+async function diagHistory(accountId, limit) {
+  const r = await query(
+    `SELECT id, subject, book, total, correct, weak_points, created_at
+       FROM diagnosis_records
+      WHERE account_id = $1
+      ORDER BY created_at DESC, id DESC
+      LIMIT $2`,
+    [accountId, limit]
   );
   return r.rows;
 }

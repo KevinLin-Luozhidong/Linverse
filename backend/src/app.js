@@ -133,6 +133,7 @@ app.use('/api', require('./routes/ai')); // /api/upload /api/ask /api/ocr /api/d
 app.use('/api/kb', require('./routes/kb')); // RAG 知识库：status/ingest/search（走全局 x-site-token 鉴权）
 app.use('/api/briefings', require('./routes/briefings')); // 每日早报：全站公共只读（走全局鉴权，不分账号）
 app.use('/api/shantou', require('./routes/shantou')); // 汕头看板：全站公共只读（走全局鉴权，不分账号）
+app.use('/api/diagnosis', require('./routes/diagnosis')); // 知识点诊断（走全局站点门+账号鉴权，记录按账号存）
 
 // 健康检查
 app.get('/api/health', (req, res) => res.json({ ok: true }));
