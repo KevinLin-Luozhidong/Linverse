@@ -2651,11 +2651,57 @@ function checkLessonAnswer(answer, ctx) {
   return { ok: false, reason: 'lesson-no-evidence', answer: LESSON_UNKNOWN_ANSWER };
 }
 
+
+// 化学气体/沉淀箭头确定性修正（2026-12-18 用户真机反馈：Zn+2H+→Zn2++H2↓
+// 氢气标成沉淀箭头，模型写错且原输出门只查比较/课次、没拦住）。
+// 气体后跟 ↓ 改 ↑，常见难溶沉淀后跟 ↑ 改 ↓；只改紧贴化学式后的箭头，
+// 讨论箭头对错本身的句子（附近有"写错/应标"等字样）不碰，防误伤讲解。
+const CHEM_SUB = (n) => `(?:${n}|${'₀₁₂₃₄₅₆₇₈₉'[n]}|_\\{?${n}\\}?)`;
+const CHEM_GASES = [
+  `H${CHEM_SUB(2)}S`, `C${CHEM_SUB(2)}H${CHEM_SUB(4)}`, `C${CHEM_SUB(2)}H${CHEM_SUB(2)}`,
+  `CO${CHEM_SUB(2)}`, `SO${CHEM_SUB(2)}`, `NO${CHEM_SUB(2)}`, `NH${CHEM_SUB(3)}`,
+  `CH${CHEM_SUB(4)}`, `Cl${CHEM_SUB(2)}`, `H${CHEM_SUB(2)}`, `O${CHEM_SUB(2)}`,
+  `N${CHEM_SUB(2)}`, 'HCl', 'HBr', 'HI', 'NO', 'CO',
+];
+const CHEM_PRECIPITATES = [
+  `BaSO${CHEM_SUB(4)}`, `PbSO${CHEM_SUB(4)}`, `BaCO${CHEM_SUB(3)}`, `CaCO${CHEM_SUB(3)}`,
+  `AgCl`, `AgBr`, `AgI`, `CaF${CHEM_SUB(2)}`,
+  `Mg\\(OH\\)${CHEM_SUB(2)}`, `Al\\(OH\\)${CHEM_SUB(3)}`, `Fe\\(OH\\)${CHEM_SUB(3)}`,
+  `Fe\\(OH\\)${CHEM_SUB(2)}`, `Cu\\(OH\\)${CHEM_SUB(2)}`, `Zn\\(OH\\)${CHEM_SUB(2)}`,
+];
+function fixChemArrows(text) {
+  let out = String(text || '');
+  const swap = (formulas, fromUni, fromTex, toUni, toTex) => {
+    // 前边界：公式前须是非字母数字（或行首），其后可带系数数字（2H₂↓）；
+    // 这样 H2O2 里的 O2（前为字母/数字连体）不会被误匹配（GPT 审 P1）
+    const re = new RegExp(
+      `(^|[^A-Za-z0-9₀-₉])(\\d*)(${formulas.join('|')})([\\s}]*?)(${fromUni}|\\\\${fromTex})(?![A-Za-z])`, 'g');
+    out = out.replace(re, (m, prefix, coeff, formula, gap, arrow, offset, whole) => {
+      const around = whole.slice(Math.max(0, offset - 24), offset + m.length + 40);
+      if (/写错|标错|误标|标反|错误|不对|不正确|应标|应该标|应为|应该是|应该写|应改|改成|不能标|不要标|别标|错在/.test(around)) return m;
+      // 反应物侧不碰（GPT 窄审 P2）：本段里公式在反应箭头之前、且前面没说"生成"，
+      // 是反应物/题干引用，箭头本身就不该有，翻转也错，原样保留
+      const segStart = Math.max(whole.lastIndexOf('\n', offset), whole.lastIndexOf('。', offset), whole.lastIndexOf('；', offset)) + 1;
+      const before = whole.slice(segStart, offset);
+      const segEndIdx = whole.slice(offset).search(/[\n。；]/);
+      const segAfter = segEndIdx === -1 ? whole.slice(offset) : whole.slice(offset, offset + segEndIdx);
+      const productSide = /→|⟶|->|=/.test(before) || /生成|产生|放出|逸出/.test(before);
+      if (!productSide && /→|⟶|->/.test(segAfter)) return m;
+      return prefix + coeff + formula + gap + (arrow === fromUni ? toUni : `\\${toTex}`);
+    });
+  };
+  swap(CHEM_GASES, '↓', 'downarrow', '↑', 'uparrow');
+  swap(CHEM_PRECIPITATES, '↑', 'uparrow', '↓', 'downarrow');
+  return out;
+}
+// 化学方程式类问题：流式先扣词过门再推，避免错误箭头先露出来（同比较/课次口径）
+const CHEM_QUESTION_RE = /化学|方程式|反应式|离子方程式|置换反应|复分解|生成气体|生成沉淀/;
+
 // 回答正文输出门（第八轮 GPT 裁决 A＋C）：ask/askStream 返回后、引用核验与存档前
 // 统一过一遍；比较结论或课次断言与证据冲突时替换正文（确定性句或固定无法确认说明），
 // 不得原样发布。流式分支须在推词前暂存（见路由层 needsAnswerGateBuffer）。
 function applyAnswerGates(answer, ctx) {
-  let out = String(answer || '');
+  let out = fixChemArrows(String(answer || ''));
   const qInfo = analyzeQuestion(ctx.question, ctx.topicQuestion);
   const slots = parseQuestionSlots(ctx.question, ctx.topicQuestion);
   const base = { ...ctx, qInfo, slots };
@@ -2668,7 +2714,8 @@ function applyAnswerGates(answer, ctx) {
 // 本轮问题是否需要输出门暂存（流式先扣词、门过后再一次性推，避免错误正文先露出来）。
 function needsAnswerGateBuffer(question, topicQuestion) {
   const slots = parseQuestionSlots(question, topicQuestion);
-  return slots.some((s) => s.kind === 'comparison' || s.kind === 'lesson');
+  if (slots.some((s) => s.kind === 'comparison' || s.kind === 'lesson')) return true;
+  return CHEM_QUESTION_RE.test(`${question || ''} ${topicQuestion || ''}`);
 }
 
 // 把教材/标准问答拼进本轮问题（纯函数，可离线测）。
@@ -3823,4 +3870,4 @@ function lookupEcdict(word) {
 }
 
 module.exports = router;
-module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, getVerbatimFaqAnswer, normalizeVerbatimQuestion, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer, extractBookTitles, canOverrideGateRefusal };
+module.exports._test = { buildFinalQuestion, Q10_LESSON_NOTE, Q6_COMPARISON_NOTE, contextHasDirectoryBlock, verifyCitations, buildProofGuidance, getVerbatimFaqAnswer, normalizeVerbatimQuestion, deriveConversationTitle, checkElementTriples, parseElementTriples, normalizeFactText, analyzeQuestion, parseQuestionSlots, splitFactRecords, splitFactRows, parseAnswerFacts, bindFactToSource, bindFactToRecord, splitAnswerUnits, attachMarkers, findVerbatimRuns, parseSlotAssertions, format5RunCoversClaims, computeFactVeto, computeLessonVeto, tryIndependentFactClaim, runHasEligibleBodyOccurrence, buildProtectedHeaderRanges, splitSentenceUnits, parseLessonDirectory, normalizeLessonName, parseComparisonSlot, parseComparisonSubjects, parseComparisonFactsInUnit, parseComparisonConclusions, checkComparisonAnswer, comparisonFallback, extractSourceComparisonValues, parseMarkdownTables, extractTableComparisonPairs, inferComparisonSlot, assessComparisonEvidence, COMPARISON_UNKNOWN_ANSWER, COMPARISON_CLARIFY_TABLE_ANSWER, pageRangeCovers, sourcePageRange, isValidCitedRange, slotCoveredByFacts, isD4Template, resolveLessonEvidence, parseAffirmativeLessonAssertions, checkLessonAnswer, applyAnswerGates, needsAnswerGateBuffer, fixChemArrows, extractBookTitles, canOverrideGateRefusal };

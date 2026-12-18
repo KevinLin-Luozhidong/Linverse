@@ -124,6 +124,7 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
     document.querySelector('.main')?.scrollTo({ top: 0 })
   }
   const handleBack = () => {
+    if (busy) return // 抽题/判分请求中不许返回，防请求完成后把人拽回答题/结果页（GPT 审 P2）
     if (phase === 'quiz') {
       if (answeredCount > 0) setConfirmLeave(true)
       else leaveQuiz()
@@ -161,7 +162,7 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
   return (
     <div className="diag-page">
       <div className="diag-head">
-        <button className="diag-back" onClick={handleBack} aria-label="返回">
+        <button className="diag-back" onClick={handleBack} disabled={busy} aria-label="返回">
           <I n="back" size={20} /><span>返回</span>
         </button>
         <span className="diag-head-icon"><I n="target" size={22} /></span>
