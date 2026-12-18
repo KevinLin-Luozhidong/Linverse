@@ -168,7 +168,9 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
       if (cancelled) return
       setFontSize(s.fontSize || 'medium')
       setTheme(s.theme || 'system')
-      const pv = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'custom'
+      // GPT 是内置默认（不用填 Key），设置页只管自填 Key 的供应商：gpt 映射到智谱栏显示。
+      const rawPv = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'custom'
+      const pv = rawPv === 'gpt' || rawPv === 'builtin' ? 'custom' : rawPv
       setProvider(pv)
       // 项 5：旧单 Key 自动搬家已删除——已明确归属某供应商的 Key，禁止因默认供应商
       // 不同而自动搬家；归属不明的旧全局 Key 保留为待迁移数据（见“已保存的 Key”下方

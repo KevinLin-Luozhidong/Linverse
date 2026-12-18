@@ -91,7 +91,7 @@ export interface ConversationMeta { id: string; title: string; createdAt: string
 export interface ChatMsg { role: 'user' | 'assistant'; content: string; imageUrl?: string; imgW?: number; imgH?: number; createdAt: string; webSearched?: boolean; kbUsed?: boolean; fallback?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string; thinkSeconds?: number; deepThink?: boolean; metadata?: { kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: string } }
 export interface Conversation extends ConversationMeta { messages: ChatMsg[] }
 
-export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; fallback?: boolean; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: 'verified' | 'unverified' | 'none'; gate?: string }
+export interface AskResult { answer: string; thinkSeconds: number; conversationId: string; model: string; fallback?: boolean; webSearched?: boolean; searchError?: string; kbUsed?: boolean; kbRefs?: KbRef[]; kbCandidates?: KbRef[]; citationStatus?: 'verified' | 'unverified' | 'none'; gate?: string; notice?: string | null }
 
 export interface Mistake {
   id: string; profileId: string; subject: string; questionText: string;
@@ -213,7 +213,7 @@ export async function ask(p: AskParams): Promise<AskResult> {
 
 // 联网搜索是否可用：只返回布尔值与内置供应商名，绝不返回 Key
 export const searchAvailability = () =>
-  get<{ builtinAvailable: boolean; builtinProvider: string; searchSupported: boolean }>('/search/availability')
+  get<{ builtinAvailable: boolean; builtinProvider: string; searchSupported: boolean; gptAvailable?: boolean; gptModel?: string }>('/search/availability')
 
 // 生成异常文案（与后端 providers.js 的 ABNORMAL_ANSWER_MESSAGE 同款）：
 // 主线路异常时，后端报这一句；前端收到后就地显示、不重问、不存档。
@@ -551,8 +551,9 @@ export const getCurrentModel = (profileId?: string | null): string => {
   adoptLegacyOnce()
   const pid = pidFor(profileId)
   const map = readJsonMap(MODEL_BY_PROFILE)
-  const stored = (pid && map[pid]) || 'custom'
-  return stored === 'workers' ? 'custom' : stored
+  // 2026-12-18 用户改令：GPT 替换智谱成为默认主答——没存过选择的新账号默认 'gpt'。
+  const stored = (pid && map[pid]) || 'gpt'
+  return stored === 'workers' ? 'gpt' : stored
 }
 export const setCurrentModel = (m: string, profileId?: string | null, manual = false) => {
   const pid = pidFor(profileId)

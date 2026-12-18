@@ -4,7 +4,7 @@ const express = require('express');
 const multer = require('multer');
 const dao = require('../db/dao');
 const { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, MAINLINE_RETRY_CONFIG } = require('../ai/providers');
-const { getBuiltinLine } = require('../builtin');
+const { getBuiltinLine, getGptLine } = require('../builtin');
 const { ah, need } = require('./helpers');
 const { isSmallTalk, isAnaphoricQuestion, resolveFollowUp } = require('./kb');
 
@@ -3017,27 +3017,97 @@ router.post('/ask', ah(async (req, res) => {
     if (!modelName) modelName = s.aiModel || 'glm-4v-flash';
   }
 
-  // 问答线路解析：用户填了当前线路的 Key → 走用户线路（模型名、地址都按用户设置）；
-  // 没填 → 兜底走内置供应商的线路（供应商 + 地址 + 模型 + Key 全套换过去），
-  // 不能拿内置 Key 去调用户线路的接口（比如拿智谱 Key 调 DeepSeek 会 401）。
-  // 内置供应商由环境变量 AI_API_PROVIDER 定（默认智谱），Key 是 AI_API_KEY。
-  // usedBuiltin：本次实际走的是内置线路——只用来告诉 providers 挑哪句额度文案
-  // （见 providers.ask/askStream 的 isBuiltinLine）；备用链路已断开，不再切 Workers。
-  let effModel = reqModel || 'deepseek';
+  // 问答线路解析（2026-12-18 用户改令：GPT 替换智谱成为默认主答模型）：
+  //  - 选 GPT 行（model='gpt'），或没填自己的 Key（新账号/未手动选）→ GPT 内置线路；
+  //  - 选智谱备选行（model='builtin'）→ 智谱内置线路；
+  //  - 填了自己的 Key 且选的是自填供应商 → 用户线路（模型名、地址按用户设置）。
+  // GPT 线路的 Key/模型/地址一律服务端定（环境变量 GPT_API_KEY/GPT_MODEL），
+  // 客户端传来的 aiKey/modelName 对 'gpt'/'builtin' 两行一律忽略，防注入。
+  // GPT 兜底智谱的情形（保证永不断答，notice 大白话告诉用户）：
+  //  带图（Jarvis 图片输入实测 502）、GPT 没配 Key、GPT 当日限额用完/问太快、
+  //  GPT 接口失败（见下面流式/非流式两处 fallback）。智谱线路本身不变。
+  // usedBuiltin：本次走站主内置线路（GPT 或智谱）——providers 挑额度文案用；
+  // usedGpt：本次实际走 GPT（限额已扣、失败时触发兜底）。
+  const gptLine = getGptLine();
+  const builtinLine = getBuiltinLine();
+  let effModel = reqModel || 'gpt';
   let effEndpoint = endpoint;
   let effModelName = modelName;
   let effAiKey = (aiKey || '').trim();
   let usedBuiltin = false;
-  if (!effAiKey) {
-    const builtin = getBuiltinLine();
-    if (builtin.apiKey) {
-      effModel = builtin.provider;
-      effEndpoint = builtin.endpoint;
-      effModelName = builtin.model;
-      effAiKey = builtin.apiKey;
+  let usedGpt = false;
+  let gptNotice = null;
+  const useZhipuLine = (notice) => {
+    if (builtinLine.apiKey) {
+      effModel = builtinLine.provider;
+      effEndpoint = builtinLine.endpoint;
+      effModelName = builtinLine.model;
+      effAiKey = builtinLine.apiKey;
       usedBuiltin = true;
+      usedGpt = false;
+      if (notice) gptNotice = notice;
+      return true;
     }
+    return false;
+  };
+  const wantGpt = reqModel === 'gpt' || (!effAiKey && reqModel !== 'builtin');
+  if (wantGpt) {
+    // 先无条件清掉客户端传来的 Key/模型名/地址，固定服务端线路（审稿 P1）：
+    // 哪怕后面兜底也失败，也绝不把客户端注入的 Key 转发给 Jarvis。
+    effModel = 'gpt';
+    effEndpoint = gptLine.endpoint;
+    effModelName = gptLine.model;
+    effAiKey = '';
+    if (imageUrl) {
+      useZhipuLine('GPT 暂时看不了图，这题用智谱回答');
+    } else if (!gptLine.apiKey) {
+      useZhipuLine(reqModel === 'gpt' ? 'GPT 还没配好，这题用智谱回答' : null);
+    } else {
+      // 先占位 GPT 线路，额度延后到真要调 GPT 前才扣（审稿 P2）：
+      // 关卡拒答、FAQ 逐字直返不调模型，不该占 GPT 额度。
+      effAiKey = gptLine.apiKey;
+      usedBuiltin = true;
+      usedGpt = true;
+    }
+  } else if (reqModel === 'builtin') {
+    useZhipuLine(null);
   }
+  // 真调 GPT 前扣额度（流式/非流式两处在调模型前各调一次本函数）：
+  // 超限/扣减失败就切智谱兜底并改 notice；返回是否仍走 GPT。
+  let gptQuotaChecked = false;
+  const ensureGptQuota = async () => {
+    if (!usedGpt || gptQuotaChecked) return usedGpt;
+    gptQuotaChecked = true;
+    let quota = null;
+    try {
+      quota = await dao.consumeGptQuota(profileId, clientIp(req));
+    } catch (e) {
+      console.error('[gpt-quota] 扣减失败，兜底智谱：', e.message);
+    }
+    if (quota && quota.allowed) return true;
+    const notice = !quota
+      ? 'GPT 暂时用不了，这题用智谱回答'
+      : quota.reason === 'account'
+        ? '你今天的 GPT 次数用完了（每天 100 次），这题用智谱回答，明天恢复'
+        : quota.reason === 'site'
+          ? '今天全站 GPT 次数用完了，这题用智谱回答，明天恢复'
+          : '问得太快了，这题先用智谱回答';
+    if (!useZhipuLine(notice)) {
+      // 智谱也没配 Key：明确失败（空 Key 报没填 Key），不继续调 GPT。
+      effAiKey = '';
+      usedGpt = false;
+    }
+    return usedGpt;
+  };
+  // GPT 失败兜底参数：流式/非流式两处共用。切智谱时模型/地址/Key 全套换，
+  // maxTokens 按智谱内置口径；notice 覆盖之前的提示（失败原因优先）。
+  const zhipuFallbackParams = () => (builtinLine.apiKey ? {
+    model: builtinLine.provider,
+    endpoint: builtinLine.endpoint,
+    modelName: builtinLine.model,
+    aiKey: builtinLine.apiKey,
+    maxTokens: BUILTIN_MAX_TOKENS,
+  } : null);
 
   // 相关性前置关卡 V2（2026-12-10 321288d 翻车重做，GPT 方案 1 裁决后修订）：
   // 321288d 的关卡走 ask() 调内置模型，ask() 会在系统提示词里追加家教提示词 +
@@ -3336,10 +3406,9 @@ router.post('/ask', ah(async (req, res) => {
     // 不得先露出来。仿 providers.js 的 bufferWordFind 模式。
     const gateBuffer = needsAnswerGateBuffer(question.trim(), followUp.topicQuestion);
     let gatedTokens = '';
+    let finalModel = effModel;
     try {
-      let { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = verbatimFaqAnswer
-        ? { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false }
-        : await askStream({
+      const runStream = (overrides) => askStream({
         model: effModel,
         question: finalQuestion,
         rawQuestion: question.trim(), // 搜索分类只看原问题：finalQuestion 拼了教材，里面常有"今年/现在"这类时效词（2026-11-28 跑题 bug）
@@ -3357,7 +3426,8 @@ router.post('/ask', ah(async (req, res) => {
         kbUsed,
         echoContext,
         sentSources: kbSentSources,
-        maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
+        // GPT 线路不传 maxTokens（上游忽略该字段）；智谱内置按原口径。
+        maxTokens: usedGpt ? undefined : (usedBuiltin ? BUILTIN_MAX_TOKENS : undefined),
         proofGuidance,
         deadlineAt,
         onToken: gateBuffer ? (t) => { gatedTokens += t; } : (t) => sendEvent('token', { text: t }),
@@ -3366,7 +3436,33 @@ router.post('/ask', ah(async (req, res) => {
         // 切备用前通知前端重置（清空已推的半截内容），再推备用答案；
         // 门暂存时前端还没收到词，重置只清空暂存、不发 reset 事件。
         onReset: gateBuffer ? () => { gatedTokens = ''; } : () => sendEvent('reset', {}),
+        ...overrides,
       });
+      let streamResult;
+      if (!verbatimFaqAnswer) {
+        await ensureGptQuota();
+        finalModel = effModel;
+      }
+      if (verbatimFaqAnswer) {
+        streamResult = { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false };
+      } else {
+        try {
+          streamResult = await runStream({});
+        } catch (gptErr) {
+          // GPT 失败自动兜底智谱（2026-12-18 改令配套）：已推半截词先 reset
+          // 让前端清空，再用智谱重答；智谱也没配 Key 时原样抛错。
+          const fb = usedGpt ? zhipuFallbackParams() : null;
+          if (!fb) throw gptErr;
+          console.error('[gpt-fallback] GPT 流式失败，切智谱：', gptErr && gptErr.message ? gptErr.message : gptErr);
+          gptNotice = 'GPT 这次没答上来，已自动切智谱回答';
+          gatedTokens = '';
+          if (!gateBuffer) sendEvent('reset', {});
+          sendEvent('status', { text: 'GPT 没答上来，正在用智谱回答…' });
+          finalModel = fb.model;
+          streamResult = await runStream(fb);
+        }
+      }
+      let { answer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = streamResult;
       // 第八轮 GPT 裁决 A＋C：正文输出门——比较结论／课次断言与证据冲突时替换
       // 正文，再核验与存档；不得原样发布。门暂存时这里一次性推门后的最终答案。
       answer = applyAnswerGates(answer, { question: question.trim(), topicQuestion: followUp.topicQuestion, sentSources: kbSentSources, refs: kbRefs, lessonEvidence, directoryEvidence: kbDirectoryEvidence });
@@ -3384,7 +3480,7 @@ router.post('/ask', ah(async (req, res) => {
       }
       // 额度超限（路由定的）优先于 providers 的搜索错误
       const searchError = routeSearchError || providerSearchError || null;
-      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath });
+      sendEvent('done', { answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : finalModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath, notice: gptNotice });
       return res.end();
     } catch (e) {
       sendEvent('error', { message: e instanceof Error ? e.message : '流式回答失败' });
@@ -3394,9 +3490,7 @@ router.post('/ask', ah(async (req, res) => {
 
   // 先调 AI，成功后再建会话存档（失败不留空会话）
   // webSearch：前端"联网搜索"开关；搜索 Key 已在上面解析好（用户智谱 Key 或内置 Key），不限聊的模型
-  const { answer: _askAnswer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = verbatimFaqAnswer
-    ? { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false }
-    : await ask({
+  const runAsk = (overrides) => ask({
     model: effModel,
     question: finalQuestion,
     rawQuestion: question.trim(), // 同上：搜索分类只看原问题
@@ -3413,12 +3507,32 @@ router.post('/ask', ah(async (req, res) => {
     kbUsed,
     echoContext,
     sentSources: kbSentSources,
-    maxTokens: usedBuiltin ? BUILTIN_MAX_TOKENS : undefined,
+    maxTokens: usedGpt ? undefined : (usedBuiltin ? BUILTIN_MAX_TOKENS : undefined),
     proofGuidance,
     deadlineAt,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
+    ...overrides,
   });
+  let askResult;
+  if (!verbatimFaqAnswer) await ensureGptQuota();
+  let finalModel = effModel;
+  if (verbatimFaqAnswer) {
+    askResult = { answer: verbatimFaqAnswer, thinkSeconds: 0, webSearched: false, searchError: null, fallback: false };
+  } else {
+    try {
+      askResult = await runAsk({});
+    } catch (gptErr) {
+      // GPT 失败自动兜底智谱（同流式分支）；智谱没配 Key 时原样抛错。
+      const fb = usedGpt ? zhipuFallbackParams() : null;
+      if (!fb) throw gptErr;
+      console.error('[gpt-fallback] GPT 失败，切智谱：', gptErr && gptErr.message ? gptErr.message : gptErr);
+      gptNotice = 'GPT 这次没答上来，已自动切智谱回答';
+      finalModel = fb.model;
+      askResult = await runAsk(fb);
+    }
+  }
+  const { answer: _askAnswer, thinkSeconds, webSearched, searchError: providerSearchError, fallback } = askResult;
   // 第八轮 GPT 裁决 A＋C：正文输出门——比较结论／课次断言与证据冲突时替换正文，
   // 再核验与存档；不得原样发布。
   const answer = applyAnswerGates(_askAnswer, { question: question.trim(), topicQuestion: followUp.topicQuestion, sentSources: kbSentSources, refs: kbRefs, lessonEvidence, directoryEvidence: kbDirectoryEvidence });
@@ -3430,7 +3544,7 @@ router.post('/ask', ah(async (req, res) => {
 
   // 额度超限（路由定的）优先于 providers 的搜索错误
   const searchError = routeSearchError || providerSearchError || null;
-  res.json({ answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : effModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath });
+  res.json({ answer, thinkSeconds, conversationId: cid, model: fallback ? 'workers' : finalModel, fallback: !!fallback, webSearched: !!webSearched, searchError, kbUsed, kbRefs: citation.verified, kbCandidates: kbRefs, citationStatus: citation.status, gate: gatePath, notice: gptNotice });
 }));
 
 // ---------- 联网搜索是否可用 ----------
@@ -3439,10 +3553,14 @@ router.post('/ask', ah(async (req, res) => {
 // 四家内置供应商都有搜索：智谱 web_search、Gemini grounding、OpenAI web_search、DeepSeek Search API。
 router.get('/search/availability', ah(async (req, res) => {
   const builtin = getBuiltinLine();
+  const gpt = getGptLine();
   res.json({
     builtinAvailable: !!builtin.apiKey,
     builtinProvider: builtin.provider,
     searchSupported: true,
+    // GPT 内置是否可用（2026-12-18 默认主答）：只回布尔值与模型名，绝不回 Key。
+    gptAvailable: !!gpt.apiKey,
+    gptModel: gpt.model,
   });
 }));
 

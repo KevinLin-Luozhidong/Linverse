@@ -541,7 +541,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // （下边 effect 首次载入当前账号时从后端设置读）；旧的 'demo' 自动迁过来
   const [model, setModel] = useState(() => {
     const saved = getCurrentModel()
-    return saved && saved !== 'demo' ? saved : 'custom'
+    return saved && saved !== 'demo' ? saved : 'gpt'
   })
   const [deepThink, setDeepThink] = useState(() => localStorage.getItem('linverse.deepThink') === '1')
   // 联网搜索开关：默认关，用户手动打开；用"自定义"那栏的智谱 Key 去搜，
@@ -555,6 +555,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   const [builtinAvailable, setBuiltinAvailable] = useState(false)
   const [builtinProvider, setBuiltinProvider] = useState('')
   const [builtinLoaded, setBuiltinLoaded] = useState(false)
+  // GPT 内置（2026-12-18 默认主答）：可用性以后端布尔值为准，不回 Key。
+  const [gptAvailable, setGptAvailable] = useState(false)
   // 内置是否可用：只问后端 /search/availability（只回布尔值，不回 Key）。
   // 失败要重试，不能一次失败就认命：助手页挂载时账号凭证可能还没就绪——
   // 本地记得账号 ID 但 token 丢了，App 要先走 claimProfile 重新认领，token 到位时
@@ -567,6 +569,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       setBuiltinSearchAvailable(!!s.builtinAvailable && !!s.searchSupported)
       setBuiltinAvailable(!!s.builtinAvailable)
       setBuiltinProvider(s.builtinProvider || '')
+      setGptAvailable(!!s.gptAvailable)
       setBuiltinLoaded(true)
       return true
     } catch {
@@ -685,7 +688,10 @@ export default function Assistant({ profileId, active = true }: { profileId: str
       if (cancelled) return
       // 迟到的回包不得覆盖用户刚做出的手动选择
       if (needDefault && modelChoiceSeqRef.current === seqAtRequest && !hasManualModelChoice(profileId)) {
-        const backendDefault = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'custom'
+        // 后端默认是智谱 custom 且没填自己的 Key 时，按新默认走 GPT（2026-12-18 改令）；
+        // 用户手动选过的模型上面已挡住，不会被这里盖掉。
+        const rawDefault = s.aiProvider && s.aiProvider !== 'demo' ? s.aiProvider : 'gpt'
+        const backendDefault = rawDefault === 'custom' && !getAiKey('custom', profileId) ? 'gpt' : rawDefault
         setModel(backendDefault)
         setCurrentModel(backendDefault, profileId)
       }
@@ -1001,8 +1007,10 @@ export default function Assistant({ profileId, active = true }: { profileId: str
             fallback: !!r.fallback,
             thinkSeconds: r.thinkSeconds || 0, deepThink,
           } : m)))
+          // GPT 兜底智谱等提示（限额/带图/失败）：大白话说一声
+          if (r.notice) setToast(r.notice)
           // 开了联网搜索却没搜到：按原因说一声，别让他以为开关是摆设
-          if (params.webSearch) searchErrorToast(r)
+          else if (params.webSearch) searchErrorToast(r)
         }
         reloadConvs()
       } catch (streamErr) {
@@ -1037,7 +1045,8 @@ export default function Assistant({ profileId, active = true }: { profileId: str
               setTypingFor(next.length - 1)
               return next
             })
-            if (params.webSearch) searchErrorToast(r)
+            if (r.notice) setToast(r.notice)
+            else if (params.webSearch) searchErrorToast(r)
           }
           reloadConvs()
         } else if (isCurrent()) {
@@ -1116,9 +1125,14 @@ export default function Assistant({ profileId, active = true }: { profileId: str
   // 模型菜单：内置是独立的一行（站主的 Key，不用自己填），和"自定义那栏填自己 Key 的智谱"是两回事，
   // 只是刚好用了同一个模型（glm-4v-flash）——不能把「内置」角标贴在智谱行上（2026-12-07 用户纠正）。
   // 内置没配好时不出现这行。
-  const menuModels = (builtinLoaded && builtinAvailable && builtinLabel)
-    ? [...models, { v: 'builtin', label: `内置${builtinLabel}` }]
-    : models
+  // GPT 行排最前（默认主答，不用填 Key）；智谱内置保留为备选行。
+  const menuModels = [
+    ...(gptAvailable ? [{ v: 'gpt', label: 'GPT' }] : []),
+    ...models,
+    ...((builtinLoaded && builtinAvailable && builtinLabel)
+      ? [{ v: 'builtin', label: `${builtinLabel}备选` }]
+      : []),
+  ]
   // 点开模型菜单时内置行还没出来，当场再问一次后端——挂载那次可能赶在凭证就绪前
   // 401 了，重试窗口也可能没覆盖到；菜单是用户实际看的地方，这里兜底最稳。
   // 内置行已在就不重复问。
@@ -1212,7 +1226,7 @@ export default function Assistant({ profileId, active = true }: { profileId: str
                     }}>
                     {m.v === model && <I n="check" size={15} sw={2.5} />}{effectiveModelName(m.v, deepThink) || m.label}
                     <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.v === 'builtin' ? '不用填 Key' : m.label}</span>
+                      <span style={{ opacity: 0.55, fontSize: 12 }}>{m.v === 'gpt' ? '不用填 Key · 默认' : m.v === 'builtin' ? '不用填 Key' : m.label}</span>
                     </span>
                   </button>
                 ))}
@@ -1248,7 +1262,11 @@ export default function Assistant({ profileId, active = true }: { profileId: str
         {/* 深度思考也收进模型菜单的功能组了，顶栏只留汉堡和模型胶囊 */}
         {statusCap && <span className={'status-cap ' + statusCap.cls}>{statusCap.t}</span>}
       </div>
-      {onBuiltin && (
+      {model === 'gpt' && gptAvailable ? (
+        <div style={{ padding: '6px 16px 0', fontSize: 12, color: 'var(--ink2)' }}>
+          当前用 GPT 回答，不用填 Key
+        </div>
+      ) : onBuiltin && (
         <div style={{ padding: '6px 16px 0', fontSize: 12, color: 'var(--ink2)' }}>
           当前用内置{builtinLabel}回答，不用填 Key
         </div>

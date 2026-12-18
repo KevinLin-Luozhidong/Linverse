@@ -12,7 +12,7 @@
 //   - 函数名、参数、返回值格式和原来完全一致，routes 不用改逻辑，只加 await
 // ============================================================================
 const { query, pool } = require('./index');
-const { getBuiltinLine } = require('../builtin');
+const { getBuiltinLine, getGptLine } = require('../builtin');
 // 问题核心词规范化与 kb.js 的 FAQ 主题门共用同一份（见 questionCore.js 头注释）
 const { normalizeQuestionCore } = require('../questionCore');
 
@@ -177,51 +177,58 @@ const SEARCH_QUOTA_PER_ACCOUNT_PER_DAY = 20;
 const SEARCH_QUOTA_SITE_PER_DAY = 200;
 const SEARCH_RATE_PER_ACCOUNT_PER_MIN = 5;
 const SEARCH_RATE_PER_IP_PER_MIN = 10;
-async function consumeSearchQuota(profileId, ip) {
+// GPT 内置额度（2026-12-18 GPT 替换智谱为默认主答后新增）：每账号每天
+// 100 次、全站每天 1000 次、每账号每分钟 5 次、每 IP 每分钟 10 次。
+// 估算：Jarvis 单题约 5k tokens、约 $0.003（2026-12-18 实测单题 1461
+// tokens 带教材材料），全站打满 1000 题/天约 $3，远低于 Jarvis 每日
+// 签到额度（连签封顶 $700/天）；限额主要防单账号刷爆与 Key 被盗刷，
+// 超限自动兜底智谱，不影响答题。专用 Key 本身另有 $200 总额上限。
+const GPT_QUOTA_PER_ACCOUNT_PER_DAY = 100;
+const GPT_QUOTA_SITE_PER_DAY = 1000;
+const GPT_RATE_PER_ACCOUNT_PER_MIN = 5;
+const GPT_RATE_PER_IP_PER_MIN = 10;
+// 通用额度扣减：搜索与 GPT 共用同一套原子逻辑，只是表名/限额/咨询锁不同。
+// 表名来自下面两个写死的配置对象，不接受外部输入，无注入面。
+async function consumeQuota(cfg, profileId, ip) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    // 咨询锁：同一时间只让一个扣减事务跑检查 + 扣减，避免两个并发同时看到余量 1 各扣一次
-    await client.query('SELECT pg_advisory_xact_lock(727001)');
-    // 顺手清 10 分钟前的旧事件行，表不会无限长
-    await client.query(`DELETE FROM web_search_events WHERE created_at < now() - interval '10 minutes'`);
-    // 全站当天总量
-    const site = await client.query(`SELECT COALESCE(SUM(used), 0)::int AS total FROM web_search_usage WHERE day = CURRENT_DATE`);
-    if (site.rows[0].total >= SEARCH_QUOTA_SITE_PER_DAY) {
+    await client.query(`SELECT pg_advisory_xact_lock(${cfg.lockId})`);
+    await client.query(`DELETE FROM ${cfg.eventsTable} WHERE created_at < now() - interval '10 minutes'`);
+    const site = await client.query(`SELECT COALESCE(SUM(used), 0)::int AS total FROM ${cfg.usageTable} WHERE day = CURRENT_DATE`);
+    if (site.rows[0].total >= cfg.sitePerDay) {
       await client.query('ROLLBACK');
       return { allowed: false, reason: 'site' };
     }
-    // 每分钟频率：账号 5 次、IP 10 次
     const rateAcc = await client.query(
-      `SELECT COUNT(*)::int AS c FROM web_search_events WHERE profile_id = $1 AND created_at > now() - interval '1 minute'`,
+      `SELECT COUNT(*)::int AS c FROM ${cfg.eventsTable} WHERE profile_id = $1 AND created_at > now() - interval '1 minute'`,
       [profileId]
     );
-    if (rateAcc.rows[0].c >= SEARCH_RATE_PER_ACCOUNT_PER_MIN) {
+    if (rateAcc.rows[0].c >= cfg.ratePerAccountPerMin) {
       await client.query('ROLLBACK');
       return { allowed: false, reason: 'rate_account' };
     }
     const rateIp = await client.query(
-      `SELECT COUNT(*)::int AS c FROM web_search_events WHERE ip = $1 AND created_at > now() - interval '1 minute'`,
+      `SELECT COUNT(*)::int AS c FROM ${cfg.eventsTable} WHERE ip = $1 AND created_at > now() - interval '1 minute'`,
       [ip || '']
     );
-    if (rateIp.rows[0].c >= SEARCH_RATE_PER_IP_PER_MIN) {
+    if (rateIp.rows[0].c >= cfg.ratePerIpPerMin) {
       await client.query('ROLLBACK');
       return { allowed: false, reason: 'rate_ip' };
     }
-    // 账号日限：条件 UPSERT——没超才 +1，超了返回 0 行（首日首用直接记 1 次）
     const up = await client.query(
-      `INSERT INTO web_search_usage (profile_id, day, used) VALUES ($1, CURRENT_DATE, 1)
-       ON CONFLICT (profile_id, day) DO UPDATE SET used = web_search_usage.used + 1
-       WHERE web_search_usage.used < $2
+      `INSERT INTO ${cfg.usageTable} (profile_id, day, used) VALUES ($1, CURRENT_DATE, 1)
+       ON CONFLICT (profile_id, day) DO UPDATE SET used = ${cfg.usageTable}.used + 1
+       WHERE ${cfg.usageTable}.used < $2
        RETURNING used`,
-      [profileId, SEARCH_QUOTA_PER_ACCOUNT_PER_DAY]
+      [profileId, cfg.perAccountPerDay]
     );
     if (up.rows.length === 0) {
       await client.query('ROLLBACK');
       return { allowed: false, reason: 'account' };
     }
     await client.query(
-      'INSERT INTO web_search_events (profile_id, ip) VALUES ($1, $2)',
+      `INSERT INTO ${cfg.eventsTable} (profile_id, ip) VALUES ($1, $2)`,
       [profileId, ip || '']
     );
     await client.query('COMMIT');
@@ -232,6 +239,22 @@ async function consumeSearchQuota(profileId, ip) {
   } finally {
     client.release();
   }
+}
+const SEARCH_QUOTA_CFG = {
+  usageTable: 'web_search_usage', eventsTable: 'web_search_events', lockId: 727001,
+  perAccountPerDay: SEARCH_QUOTA_PER_ACCOUNT_PER_DAY, sitePerDay: SEARCH_QUOTA_SITE_PER_DAY,
+  ratePerAccountPerMin: SEARCH_RATE_PER_ACCOUNT_PER_MIN, ratePerIpPerMin: SEARCH_RATE_PER_IP_PER_MIN,
+};
+const GPT_QUOTA_CFG = {
+  usageTable: 'gpt_usage', eventsTable: 'gpt_events', lockId: 727002,
+  perAccountPerDay: GPT_QUOTA_PER_ACCOUNT_PER_DAY, sitePerDay: GPT_QUOTA_SITE_PER_DAY,
+  ratePerAccountPerMin: GPT_RATE_PER_ACCOUNT_PER_MIN, ratePerIpPerMin: GPT_RATE_PER_IP_PER_MIN,
+};
+async function consumeSearchQuota(profileId, ip) {
+  return consumeQuota(SEARCH_QUOTA_CFG, profileId, ip);
+}
+async function consumeGptQuota(profileId, ip) {
+  return consumeQuota(GPT_QUOTA_CFG, profileId, ip);
 }
 
 async function updateProfile(id, name) {
@@ -704,11 +727,15 @@ async function getSettings(profileId) {
   if (hit.found) return { ...hit.value }; // 拷一份，避免调用方误改缓存里的对象
   let r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   if (r.rows.length === 0) {
-    // 第一次访问自动建一行默认设置：新账号默认走内置供应商的线路
-    // （跟着 AI_API_PROVIDER 走：默认智谱 custom；换内置供应商后新账号跟着换），
-    // 后端 AI_API_KEY 已内置该供应商的 Key，不用填 Key 就能直接问；想换供应商在设置里一键切
+    // 第一次访问自动建一行默认设置：新账号默认走 GPT 内置线路
+    // （2026-12-18 用户改令 GPT 替换智谱为默认主答；GPT 没配 Key 时
+    // 回落智谱内置线路）。都不用填 Key 就能直接问；想换供应商在设置里一键切。
+    const gpt = getGptLine();
     const builtin = getBuiltinLine();
-    await query('INSERT INTO settings ("profileId", "aiProvider", "aiEndpoint", "aiModel") VALUES ($1, $2, $3, $4)', [profileId, builtin.provider, builtin.endpoint, builtin.model]);
+    const seed = gpt.apiKey
+      ? { provider: 'gpt', endpoint: gpt.endpoint, model: gpt.model }
+      : builtin;
+    await query('INSERT INTO settings ("profileId", "aiProvider", "aiEndpoint", "aiModel") VALUES ($1, $2, $3, $4)', [profileId, seed.provider, seed.endpoint, seed.model]);
     r = await query('SELECT * FROM settings WHERE "profileId" = $1', [profileId]);
   }
   cacheSet(settingsCache, key, r.rows[0]);
@@ -783,7 +810,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, updateProfile, setAvatar,
+  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, consumeGptQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations, updateConversationTitle,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

@@ -668,6 +668,56 @@ const choice = data.choices?.[0] || {};
 return { text: choice.message?.content || '', finishReason: choice.finish_reason || null };
 }
 
+// ---------- GPT 内置线路（Jarvis 公益站 Responses 接口） ----------
+// 2026-12-18 用户改令：GPT 替换智谱成为默认主答模型。实测（2026-12-18，VM 直连）：
+//  - 只支持 Responses 接口且必须 stream=true；/chat/completions 直接 404。
+//  - gpt-6.1-sol 与 gpt-6-astra 可用，gpt-6.3-astra 暂停供应（恢复后改
+//    GPT_MODEL 环境变量即可切换，不用改代码）。
+//  - 带 instructions 时用我们的系统提示；不带会塞约 3456 tokens 的
+//    Codex 系统提示（又贵又跑题），所以 instructions 必带。
+//  - 图片输入两种格式都 502：带图问题路由层直接走智谱兜底，这里不接图。
+//  - max_output_tokens 实测被上游忽略，不传；长度靠系统提示里的字数目标。
+// Key 由路由层从服务端环境变量 GPT_API_KEY 解析后传进来（专用 Key、带
+// 额度上限），只放请求头，报错/日志绝不带 Key（providerError 同款）。
+const GPT_RESPONSES_URL = 'https://jarvisai.to/v1/responses';
+function gptResponsesBody({ modelName, question, historyMsgs, diagrams = true }) {
+  // 系统提示与智谱/DeepSeek 线路同款（分步骤、中文、LaTeX 公式、引用规则），
+  // 直接复用 openAICompatibleBody 的 messages[0]，不另写一份（同 Workers 做法）。
+  const systemMsg = openAICompatibleBody({ question: '', modelName: '', diagrams }).messages[0];
+  return {
+    model: modelName || 'gpt-6.1-sol',
+    instructions: systemMsg.content,
+    input: [
+      ...sanitizeHistory(historyMsgs),
+      { role: 'user', content: question },
+    ],
+    stream: true,
+  };
+}
+// Responses 流事件里抠正文增量（纯函数，可单测）；推理增量不进正文。
+function extractResponsesDelta(d) {
+  return d && d.type === 'response.output_text.delta' ? (d.delta || '') : '';
+}
+async function streamGpt({ question, aiKey, modelName, historyMsgs, onToken, diagrams = true, timeoutMs = 120000 }) {
+  const res = await fetchWithSafeRedirects(GPT_RESPONSES_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${aiKey}` },
+    body: JSON.stringify(gptResponsesBody({ modelName, question, historyMsgs, diagrams })),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw await providerError(res, 'GPT');
+  return pumpSseStream(res, extractResponsesDelta, onToken);
+}
+// 非流式入口：上游只接受流式，这里把流收完拼成整段返回（路由非流式分支用）。
+async function askGpt({ question, aiKey, modelName, historyMsgs, diagrams = true, timeoutMs = FETCH_TIMEOUT_MS }) {
+  let text = '';
+  const finishReason = await streamGpt({
+    question, aiKey, modelName, historyMsgs, diagrams, timeoutMs,
+    onToken: (t) => { text += t; },
+  });
+  return { text, finishReason };
+}
+
 // ---------- 智谱联网搜索 ----------
 // 独立接口（不走 /chat/completions）：POST https://open.bigmodel.cn/api/paas/v4/web_search
 // 只在"custom 供应商 + 地址是智谱 + 用户打开开关"时调用；失败不抛错，上层降级为普通问答
@@ -2088,6 +2138,9 @@ try {
         return askOpenAI({ question: finalQuestion, imageUrl, aiKey: key, modelName, historyMsgs, diagrams, timeoutMs });
       case 'custom':
         return askCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, diagrams, maxTokens, timeoutMs });
+      case 'gpt':
+        // GPT 内置线路不接图（上游图片输入 502）：带图由路由层改走智谱兜底。
+        return askGpt({ question: finalQuestion, aiKey: key, modelName, historyMsgs, diagrams, timeoutMs });
       case 'workers':
         return askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams, timeoutMs });
       default:
@@ -2168,7 +2221,12 @@ async function pumpSseStream(res, extract, onToken) {
   // content 且不报错时，只有这里能看到它是过滤、截断还是正常结束。
   // 只有带 finish_reason 的行（一般是最后一行）才记，不逐词刷日志。
   const noteFinish = (d) => {
-    const fr = d && (d.choices?.[0]?.finish_reason || d.candidates?.[0]?.finishReason || d.done_reason);
+    let fr = d && (d.choices?.[0]?.finish_reason || d.candidates?.[0]?.finishReason || d.done_reason);
+    // Responses 接口（GPT 线路）：response.incomplete 带 incomplete_details.reason，
+    // max_output_tokens 截断映射成 'length'，与 chat/completions 同口径判截断。
+    if (!fr && d && d.type === 'response.incomplete') {
+      fr = d.response?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : 'incomplete';
+    }
     if (fr) { finishReason = fr; console.error('[stream] finish_reason:', fr); }
   };
   // 流内 error 行（2026-12-11）：Ollama 中途推 {"error":"..."}、OpenAI 兼容
@@ -2176,10 +2234,25 @@ async function pumpSseStream(res, extract, onToken) {
   // extract 吞成空文本，最终当空答案或静默截断。统一抛错走生成失败
   // （上层 askStream 按一时性/异常分流），不把半截当完整答案。
   const throwIfStreamError = (d) => {
-    if (!d || !d.error) return;
-    const detail = typeof d.error === 'string' ? d.error : (d.error.message || d.error.code || '上游流式接口报错');
+    if (!d) return;
+    // Responses 接口（GPT 线路）的失败事件：type='error' 或 'response.failed'，
+    // 错误在 d.error / d.response.error 里；只取 message/code，绝不带 Key。
+    const respErr = d.type === 'response.failed' ? d.response?.error : null;
+    const raw = d.error || respErr;
+    // Responses incomplete（非 max_output_tokens 截断）：上游中断类不完整，
+    // 不能当成功答案返回——抛错走重试/兜底（审稿 P1）。length 截断由
+    // noteFinish 记 finishReason，最终校验判异常后同样触发兜底。
+    if (d.type === 'response.incomplete'
+      && d.response?.incomplete_details?.reason !== 'max_output_tokens') {
+      const err = new Error('上游流式接口报错：回答不完整');
+      err.code = 'incomplete';
+      throw err;
+    }
+    if (!raw && d.type !== 'error') return;
+    const detail = typeof raw === 'string' ? raw : (raw?.message || raw?.code || d.message || '上游流式接口报错');
     const err = new Error(`上游流式接口报错：${detail}`);
-    if (d.error && typeof d.error === 'object' && d.error.code) err.code = String(d.error.code);
+    const code = (raw && typeof raw === 'object' && raw.code) || d.code;
+    if (code) err.code = String(code);
     throw err;
   };
   try {
@@ -2435,6 +2508,9 @@ async function askStream({ model, question, rawQuestion, imageUrl, deepThink, ai
           case 'custom':
             streamFinishReason = await streamCustom({ question: finalQuestion, imageUrl, aiKey: key, endpoint, modelName, deepThink: !!deepThink, historyMsgs, onToken: emit, diagrams, maxTokens, timeoutMs });
             break;
+          case 'gpt':
+            streamFinishReason = await streamGpt({ question: finalQuestion, aiKey: key, modelName, historyMsgs, onToken: emit, diagrams, timeoutMs });
+            break;
           case 'workers': {
             const w0 = await askWorkersAI({ question: finalQuestion, imageUrl, historyMsgs, diagrams, timeoutMs });
             streamFinishReason = w0.finishReason;
@@ -2556,4 +2632,4 @@ async function classifyRelevance(question, builtin) {
 
 module.exports = { ask, askStream, listModels, isTimeSensitive, isNewsQuestion, stripTrailingSeparators, classifyRelevance, REFUSAL_ANSWER, answerHasProse, hasProseText, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, MAINLINE_RETRY_CONFIG };
 // 导出纯函数供自动化测试
-module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, stripGuidanceEcho, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, providerError, abnormalAnswerError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom };
+module.exports._test = { WORKERS_AI_URL, resolveCustomEndpoint, assertSafeEndpoint, isBlockedIp, extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody, normalizeModelIds, sanitizeHistory, geminiContents, fetchWithSafeRedirects, loadOllamaImage, ollamaMessages, isTimeSensitive, isNewsQuestion, buildSearchQuery, buildSearchBlock, normalizePublishDate, NEWS_OUTPUT_RULES, NEWS_JSON_RULES, renderNewsAnswer, extractNewsPartial, readPartialField, validateNewsItems, formatNewsAnswer, stripUnbalancedQuotes, stripTrailingSeparators, todayZh, todayISO, searchForQuestion, runSearch, searchWithGemini, searchWithOpenAI, searchWithDeepSeek, MODELS_TIMEOUT_MS, parseWorkersAIResponse, askWorkersAI, answerHasProse, classifyRelevance, buildGateRequestBody, RELEVANCE_GATE_PROMPT, hasProseText, dropDiagramFences, shouldInjectDiagramProtocol, isAbnormalAnswer, validateFinalAnswer, isWordFindQuestion, WORD_FIND_REFUSAL, WORD_FIND_REFUSAL_NO_IMAGE, wordFindLengthRefusal, isWordFindLengthError, extractLetterMatrices, locateWordInMatrix, extractClaimedWords, checkWordFindAnswer, stripTrailingPromptEcho, stripTrailingEchoCore, stripTrailingGuidance, stripGuidanceEcho, planVerifiedEcho, hasInstructionLeak, FORM_B_TAIL_SENTENCE, hasHeaderDump, stripHeaderDumpLines, ABNORMAL_ANSWER_MESSAGE, BUILTIN_QUOTA_MESSAGE, USER_QUOTA_MESSAGE, isQuotaExhaustedError, isTransientProviderError, callMainLineWithRetry, MAINLINE_RETRY_CONFIG, providerError, abnormalAnswerError, INJECTED_INSTRUCTION_SENTENCES, SYSTEM_TASK_REQUIREMENTS, GEMINI_SYSTEM_PROMPT, assertSentSourcesShape, askCustom, streamCustom, gptResponsesBody, extractResponsesDelta, askGpt, streamGpt, GPT_RESPONSES_URL };
