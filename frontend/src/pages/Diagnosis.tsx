@@ -138,6 +138,15 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
   // 「让 X 讲讲」按钮跟着当前选中模型变名（2026-12-18 用户拍板：选谁写谁，
   // 预填过去实际用哪个模型，按钮就写哪个，不写死 GPT）。每次渲染现读，
   // 在问答页切了模型再回来，名字跟着变。
+  // 实时性（2026-12-18 用户强调不要写死）：模型名不存 state、每次渲染现读；
+  // 再监听 focus/storage 强制重渲染——在问答页切了模型回来，按钮名立刻跟着变
+  const [, setModelTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setModelTick((n) => n + 1)
+    window.addEventListener('focus', bump)
+    window.addEventListener('storage', bump)
+    return () => { window.removeEventListener('focus', bump); window.removeEventListener('storage', bump) }
+  }, [])
   const curModel = getCurrentModel(profileId)
   const deepThinkOn = typeof localStorage !== 'undefined' && localStorage.getItem('linverse.deepThink') === '1'
   const askModelName =
