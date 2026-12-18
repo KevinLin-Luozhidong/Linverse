@@ -1132,7 +1132,10 @@ export default function Assistant({ profileId, active = true, prefill = null, on
   // 每次渲染都重读本地存的名字，设置页改完回来立刻生效
   const models = MODELS.map((m) => (m.v === 'custom' ? { ...m, label: getCustomName(customEndpoint) } : m))
   // 内置提醒：当前模型没填 Key 且站主配了内置时，聊天走内置，不用填 Key
-  const builtinLabel = models.find((m) => m.v === builtinProvider)?.label || ''
+  // 内置标签按服务端线路的供应商定名，不借用户"自定义"那栏的标签——那栏地址
+  // 不是智谱时标签会变「自定义」，内置行和「当前用内置X回答」就成了类名
+  // （2026-12-18 验收：选谁写谁）。内置 custom 线路就是智谱 glm-4v-flash。
+  const builtinLabel = ({ custom: '智谱', deepseek: 'DeepSeek', gemini: 'Gemini', openai: 'OpenAI' } as Record<string, string>)[builtinProvider] || ''
   const onBuiltin = builtinLoaded && builtinAvailable && !!builtinLabel && !getAiKey(model)
   // 模型菜单：内置是独立的一行（站主的 Key，不用自己填），和"自定义那栏填自己 Key 的智谱"是两回事，
   // 只是刚好用了同一个模型（glm-4v-flash）——不能把「内置」角标贴在智谱行上（2026-12-07 用户纠正）。

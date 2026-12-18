@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { I, Toast, Spin, Empty, useToast } from '../components'
 import {
   diagSubjects, diagStart, diagSubmit, diagHistory, kbPdfUrl,
-  getCurrentModel, effectiveModelName, getCustomName,
+  getCurrentModel, effectiveModelName,
   type DiagSubject, type DiagQuiz, type DiagSubmitResult, type DiagHistoryItem,
   type DiagWeakPoint,
 } from '@api'
@@ -150,10 +150,15 @@ export default function Diagnosis({ profileId, onAskGpt, onBack }: {
   }, [])
   const curModel = getCurrentModel(profileId)
   const deepThinkOn = typeof localStorage !== 'undefined' && localStorage.getItem('linverse.deepThink') === '1'
+  // 自填 Key 模型写具体模型名（如 glm-4v-flash、deepseek-flash），与模型菜单该行
+  // 主名一致（菜单也是 effectiveModelName 优先）；不能用 getCustomName() 那个
+  // 供应商类名——没传接口地址时它只会回「自定义」（2026-12-18 验收实测）。
+  // custom 没存模型名时后端默认 glm-4v-flash（ai.js），兜底同名不撒谎。
   const askModelName =
     curModel === 'gpt' ? 'GPT'
-    : curModel === 'builtin' || curModel === 'custom' ? getCustomName()
+    : curModel === 'builtin' ? '智谱'
     : effectiveModelName(curModel, deepThinkOn)
+      || (curModel === 'custom' ? 'glm-4v-flash' : '')
       || ({ deepseek: 'DeepSeek', gemini: 'Gemini', openai: 'OpenAI' } as Record<string, string>)[curModel]
       || 'AI'
 
