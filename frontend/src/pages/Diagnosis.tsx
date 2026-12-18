@@ -27,9 +27,10 @@ const subjectColor = (s: string) => SUBJECT_COLORS[s] || 'linear-gradient(135deg
 
 type Phase = 'pick' | 'quiz' | 'result'
 
-export default function Diagnosis({ profileId, onAskGpt }: {
+export default function Diagnosis({ profileId, onAskGpt, onBack }: {
   profileId: string | null
   onAskGpt?: (question: string) => void
+  onBack?: () => void // 回学习工具（诊断入口收在学习工具里，2026-12-18 用户拍板）
 }) {
   const [phase, setPhase] = useState<Phase>('pick')
   const [subjects, setSubjects] = useState<DiagSubject[]>([])
@@ -46,6 +47,7 @@ export default function Diagnosis({ profileId, onAskGpt }: {
   const [result, setResult] = useState<DiagSubmitResult | null>(null)
   const [pdfView, setPdfView] = useState<
     { book: string; file: string; off: number; lastBookPage?: number; bookPage: number } | null>(null)
+  const [confirmLeave, setConfirmLeave] = useState(false) // 答题中点返回的放弃确认
   const [toastMsg, toastKey, setToast] = useToast()
 
   const loadPick = () => {
@@ -110,7 +112,26 @@ export default function Diagnosis({ profileId, onAskGpt }: {
 
   const askGpt = (w: DiagWeakPoint) => {
     const where = w.page != null ? `（《${w.book}》第${w.page}页）` : `（《${w.book}》）`
-    onAskGpt?.(`请按教材讲解知识点：${w.name}${where}。我刚做诊断题没答对，请讲清概念、易错点，再出一道类似的练习题让我试试。`)
+    onAskGpt?.(`请按教材讲解知识点：${w.name}${where}。我刚做查漏补缺题没答对，请讲清概念、易错点，再出一道类似的练习题让我试试。`)
+  }
+
+  // 返回：答题中→回选学科（已答>0 先确认放弃）；结果页→回选学科；选学科→回学习工具
+  const leaveQuiz = () => {
+    setConfirmLeave(false)
+    setPhase('pick'); setQuiz(null); setAnswers({}); setResult(null)
+    loadPick()
+    document.querySelector('.main')?.scrollTo({ top: 0 })
+  }
+  const handleBack = () => {
+    if (phase === 'quiz') {
+      if (answeredCount > 0) setConfirmLeave(true)
+      else leaveQuiz()
+    } else if (phase === 'result') {
+      setPhase('pick'); loadPick()
+      document.querySelector('.main')?.scrollTo({ top: 0 })
+    } else {
+      onBack?.()
+    }
   }
 
   const last = history[0]
@@ -118,9 +139,12 @@ export default function Diagnosis({ profileId, onAskGpt }: {
   return (
     <div className="diag-page">
       <div className="diag-head">
+        <button className="diag-back" onClick={handleBack} aria-label="返回">
+          <I n="back" size={20} /><span>返回</span>
+        </button>
         <span className="diag-head-icon"><I n="target" size={22} /></span>
         <div>
-          <h2 className="diag-title">知识点诊断</h2>
+          <h2 className="diag-title">查漏补缺</h2>
           <p className="diag-sub">12 道题摸清薄弱点，错题直接指回教材哪一页</p>
         </div>
       </div>
@@ -131,7 +155,7 @@ export default function Diagnosis({ profileId, onAskGpt }: {
             <div className="diag-last">
               <I n="clock" size={15} />
               <span>
-                上次诊断：{last.subject}{last.book ? ` · ${last.book}` : ''}，
+                上次查漏补缺：{last.subject}{last.book ? ` · ${last.book}` : ''}，
                 答对 {last.correct}/{last.total}
                 {last.weakPointNames.length > 0 && <>，薄弱：{last.weakPointNames.slice(0, 3).join('、')}
                   {last.weakPointNames.length > 3 ? ` 等 ${last.weakPointNames.length} 个` : ''}</>}
@@ -141,10 +165,10 @@ export default function Diagnosis({ profileId, onAskGpt }: {
           )}
 
           {loading ? <Spin /> : loadError ? (
-            <Empty text={`诊断题库加载失败：${loadError}`}
+            <Empty text={`题库加载失败：${loadError}`}
               action={<button className="btn" onClick={loadPick}>重试</button>} />
           ) : subjects.length === 0 ? (
-            <Empty text="诊断题库还没入库，稍后再来" />
+            <Empty text="题库还没入库，稍后再来" />
           ) : (
             <>
               <div className="diag-subjects">
@@ -185,7 +209,7 @@ export default function Diagnosis({ profileId, onAskGpt }: {
               )}
 
               <button className="btn diag-start" onClick={start} disabled={busy || !selSubject}>
-                {busy ? '抽题中…' : `开始诊断（${selSubject}${selBook ? ' · 按书' : ' · 全科'}，12 题）`}
+                {busy ? '抽题中…' : `开始查漏补缺（${selSubject}${selBook ? ' · 按书' : ' · 全科'}，12 题）`}
               </button>
             </>
           )}
@@ -232,7 +256,7 @@ export default function Diagnosis({ profileId, onAskGpt }: {
           ))}
 
           <div className="diag-actions">
-            <button className="btn btn-ghost" onClick={() => setPhase('pick')} disabled={busy}>
+            <button className="btn btn-ghost" onClick={handleBack} disabled={busy}>
               放弃重选
             </button>
             <button className="btn" onClick={submit} disabled={busy}>
@@ -248,7 +272,7 @@ export default function Diagnosis({ profileId, onAskGpt }: {
           <div className="diag-score" style={{ background: subjectColor(quiz.subject) }}>
             <div className="diag-score-num">{result.correct}<span>/{result.total}</span></div>
             <div className="diag-score-text">
-              {quiz.subject}{quiz.book ? ` · ${quiz.book}` : ' · 全科'}诊断完成
+              {quiz.subject}{quiz.book ? ` · ${quiz.book}` : ' · 全科'}查漏补缺完成
               {result.weakPoints.length === 0
                 ? '，全对，这一块很扎实'
                 : `，${result.weakPoints.length} 个知识点要补`}
@@ -363,6 +387,19 @@ export default function Diagnosis({ profileId, onAskGpt }: {
             lastBookPage={pdfView.lastBookPage}
             file={pdfView.file}
           />
+        </div>
+      )}
+
+      {confirmLeave && (
+        <div className="diag-confirm-overlay" role="dialog" aria-modal="true">
+          <div className="diag-confirm-card">
+            <div className="diag-confirm-title">这轮还没提交</div>
+            <p className="diag-confirm-text">返回会放弃已经答的 {answeredCount} 道题，确定吗？</p>
+            <div className="diag-confirm-actions">
+              <button className="btn btn-ghost" onClick={() => setConfirmLeave(false)}>继续答题</button>
+              <button className="btn" onClick={leaveQuiz}>放弃返回</button>
+            </div>
+          </div>
         </div>
       )}
 

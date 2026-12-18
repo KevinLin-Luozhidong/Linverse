@@ -2222,6 +2222,25 @@ body::before {
 /* ---- 知识点诊断（2026-12-18 新增） ---- */
 .diag-page { padding: 16px 16px 32px; max-width: 760px; margin: 0 auto; }
 .diag-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.diag-back {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  min-height: 44px; padding: 8px 12px 8px 6px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line); color: var(--ink);
+  font-size: calc(15px * var(--fss)); font-weight: 600; cursor: pointer;
+}
+.diag-confirm-overlay {
+  position: fixed; inset: 0; z-index: 70; display: flex;
+  align-items: center; justify-content: center; padding: 20px;
+  background: rgba(15, 23, 42, .45);
+}
+.diag-confirm-card {
+  width: min(360px, 100%); background: var(--card); color: var(--ink);
+  border-radius: var(--radius-sm); padding: 20px; box-shadow: 0 18px 50px rgba(15, 23, 42, .3);
+}
+.diag-confirm-title { font-size: calc(17px * var(--fss)); font-weight: 800; }
+.diag-confirm-text { color: var(--ink2); line-height: 1.6; margin: 8px 0 16px; }
+.diag-confirm-actions { display: flex; gap: 10px; }
+.diag-confirm-actions .btn { flex: 1; padding: 12px 10px; }
 .diag-head-icon {
   display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; border-radius: 14px; color: #fff; flex: none;

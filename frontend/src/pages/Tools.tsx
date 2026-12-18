@@ -9,16 +9,18 @@ import { getStats, type Stats } from '@api'
 // 学习工具页：三张大卡片横向滑动选择 + 底部指示点
 // 选中一张进入工作区：被点的卡片缩小飞入左上角变成迷你切换器（FLIP 动画）
 // 三个工作区常驻挂载（display 切换），切换时保留各自状态
-type Tool = 'mistakes' | 'notes' | 'dict' | 'kb'
+type Tool = 'mistakes' | 'notes' | 'dict' | 'kb' | 'diagnosis'
 
-const TOOLS: { id: Tool; name: string; desc: string; icon: 'notebook' | 'edit' | 'dict' | 'book'; cls: 'blue' | 'green' | 'orange' | 'purple' }[] = [
+const TOOLS: { id: Tool; name: string; desc: string; icon: 'notebook' | 'edit' | 'dict' | 'book' | 'target'; cls: 'blue' | 'green' | 'orange' | 'purple' | 'rose' }[] = [
   { id: 'mistakes', name: '错题本', desc: '拍照收录错题，错因和正确答案可留白，按科目整理', icon: 'notebook', cls: 'blue' },
   { id: 'notes', name: '笔记本', desc: '课堂重点随手记，支持插图、标签和置顶', icon: 'edit', cls: 'green' },
   { id: 'dict', name: '词典', desc: '查词背词一条龙，生词本按记忆曲线复习', icon: 'dict', cls: 'orange' },
   { id: 'kb', name: '知识库', desc: '查课本的数据来源，哪几本书、多少知识块', icon: 'book', cls: 'purple' },
+  // 知识点诊断（2026-12-18 用户拍板收进学习工具，不占底部主导航）：点开跳诊断页，不走工作区
+  { id: 'diagnosis', name: '查漏补缺', desc: '12 道题摸清薄弱点，错题直接指回教材哪一页', icon: 'target', cls: 'rose' },
 ]
 
-export default function Tools({ profileId }: { profileId: string | null }) {
+export default function Tools({ profileId, onOpenDiagnosis }: { profileId: string | null; onOpenDiagnosis?: () => void }) {
   // 截图调试用：?tool=mistakes 直接进入某工具
   const qp = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null
   const initTool = (qp?.get('tool') as Tool) || null
@@ -55,6 +57,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
 
   // 点卡片：记录位置（First），然后进工作区
   const pick = (t: Tool) => (e: { currentTarget: HTMLButtonElement }) => {
+    if (t === 'diagnosis') { onOpenDiagnosis?.(); return }
     const r = e.currentTarget.getBoundingClientRect()
     setFlyTo('')
     setFly({ tool: t, left: r.left, top: r.top, width: r.width, height: r.height })
@@ -102,7 +105,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
     for (let i = 0; i < TOOLS.length - 1; i++) {
       timers.push(window.setTimeout(() => {
         setVisited((v) => {
-          const next = TOOLS.find((t) => !v.includes(t.id))
+          const next = TOOLS.find((t) => t.id !== 'diagnosis' && !v.includes(t.id))
           return next ? [...v, next.id] : v
         })
       }, 1500 * (i + 1)))
@@ -122,6 +125,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
     if (id === 'mistakes') return `${stats.mistakeCount} 道错题`
     if (id === 'notes') return `${stats.noteCount} 篇笔记`
     if (id === 'dict') return `${stats.wordCount} 个生词`
+    if (id === 'diagnosis') return '12 题摸底'
     return '点开查看'
   }
 
@@ -164,7 +168,7 @@ export default function Tools({ profileId }: { profileId: string | null }) {
         <button className="icon-btn" onClick={() => setActive(null)} aria-label="返回选择工具">
           <I n="back" size={20} />
         </button>
-        {TOOLS.map((t) => (
+        {TOOLS.filter((t) => t.id !== 'diagnosis').map((t) => (
           <button key={t.id}
             ref={(el) => { chipRefs.current[t.id] = el }}
             className={'mini-chip' + (t.id === active ? ' active' : '')}

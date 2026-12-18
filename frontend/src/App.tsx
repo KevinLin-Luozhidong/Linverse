@@ -260,9 +260,10 @@ export default function App() {
 
   // 底部导航激活态用填充版图标（未选中用描边版），颜色加形状双保险
   const filledIcon = { chat: 'chatFilled', target: 'target', grid: 'gridFilled', user: 'userFilled' } as const
+  // 诊断不占主导航（2026-12-18 用户拍板收进学习工具）：入口在学习工具页卡片，
+  // ?tab=diagnosis 直达仍可用；在诊断页时高亮「学习工具」表示它属于那一栏
   const tabs: { id: Tab; label: string; icon: 'chat' | 'target' | 'grid' | 'user' }[] = [
     { id: 'assistant', label: 'AI助手', icon: 'chat' },
-    { id: 'diagnosis', label: '诊断', icon: 'target' },
     { id: 'tools', label: '学习工具', icon: 'grid' },
     { id: 'me', label: '个人中心', icon: 'user' },
   ]
@@ -374,14 +375,17 @@ export default function App() {
           </div>
         </div>
         <nav className="sidebar-nav">
-          {tabs.map((t) => (
+          {tabs.map((t) => {
+            const on = tab === t.id || (t.id === 'tools' && tab === 'diagnosis')
+            return (
             <button key={t.id}
-              className={'sidebar-tab' + (tab === t.id ? ' active' : '')}
+              className={'sidebar-tab' + (on ? ' active' : '')}
               onClick={() => goTab(t.id)}>
-              <I n={tab === t.id ? filledIcon[t.icon] : t.icon} size={22} />
+              <I n={on ? filledIcon[t.icon] : t.icon} size={22} />
               <span>{t.label}</span>
             </button>
-          ))}
+            )
+          })}
         </nav>
         {tab === 'me' && (
           <div className="sidebar-sub">
@@ -420,13 +424,13 @@ export default function App() {
         {visitedTabs.includes('diagnosis') && (
           <div className="tabview" key={'d' + profileId}
             style={{ display: tab === 'diagnosis' ? 'block' : 'none' }}>
-            <Diagnosis profileId={profileId} onAskGpt={askGpt} />
+            <Diagnosis profileId={profileId} onAskGpt={askGpt} onBack={() => goTab('tools')} />
           </div>
         )}
         {visitedTabs.includes('tools') && (
           <div className="tabview" key={'t' + profileId}
             style={{ display: tab === 'tools' ? 'block' : 'none' }}>
-            <Tools profileId={profileId} />
+            <Tools profileId={profileId} onOpenDiagnosis={() => goTab('diagnosis')} />
           </div>
         )}
         {visitedTabs.includes('me') && (
@@ -453,14 +457,17 @@ export default function App() {
         )}
       </div>
       <nav className="tabbar">
-        {tabs.map((t) => (
+        {tabs.map((t) => {
+          const on = tab === t.id || (t.id === 'tools' && tab === 'diagnosis')
+          return (
           <button key={t.id}
-            className={'tab' + (tab === t.id ? ' active' : '')}
+            className={'tab' + (on ? ' active' : '')}
             onClick={() => goTab(t.id)}>
-            <I n={tab === t.id ? filledIcon[t.icon] : t.icon} size={24} />
+            <I n={on ? filledIcon[t.icon] : t.icon} size={24} />
             <span>{t.label}</span>
           </button>
-        ))}
+          )
+        })}
       </nav>
       <Toast msg={toast} />
     </div>
