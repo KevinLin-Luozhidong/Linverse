@@ -889,8 +889,13 @@ export const kbPdfHeaders = (): Record<string, string> => {
   }
 }
 export async function downloadKbPdf(book: string, file: string): Promise<void> {
-  const res = await fetch(kbPdfUrl(book), { headers: kbPdfHeaders() })
-  if (!res.ok) throw new Error('原书 PDF 下载失败，请稍后重试')
+  // download=1 标记整本下载，后端据此计下载限额（在线查阅 Range 不计）
+  const res = await fetch(`${kbPdfUrl(book)}&download=1`, { headers: kbPdfHeaders() })
+  if (!res.ok) {
+    // 超限等后端大白话提示直接抛给页面显示，不吞成笼统失败
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.message || '原书 PDF 下载失败，请稍后重试')
+  }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

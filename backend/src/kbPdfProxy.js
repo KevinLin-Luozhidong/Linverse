@@ -21,7 +21,7 @@ function storageObjectUrl(env, file) {
   return `${base}/storage/v1/object/authenticated/${BUCKET}/${encodeURIComponent(file)}`;
 }
 
-function createKbPdfHandler({ catalog = KB_PDFS, env = process.env, fetchImpl = globalThis.fetch } = {}) {
+function createKbPdfHandler({ catalog = KB_PDFS, env = process.env, fetchImpl = globalThis.fetch, quotaFn = null } = {}) {
   const byBook = new Map(catalog.map((entry) => [entry.book, entry]));
 
   return async function kbPdfHandler(req, res) {
@@ -35,6 +35,30 @@ function createKbPdfHandler({ catalog = KB_PDFS, env = process.env, fetchImpl = 
         error: 'kb_pdf_storage_not_configured',
         message: '原书 PDF 存储未配置',
       });
+    }
+
+    // 下载限额（2026-12-27 用户拍板）：只对整本下载计数——下载按钮带
+    // download=1，或无 Range 的整本 GET；在线查阅的 Range 分段不计数，
+    // HEAD/304 不计数。超限回 429 大白话，前端直接显示给用户。
+    const isDownload = req.method === 'GET'
+      && (req.query?.download === '1' || !req.headers?.range);
+    if (quotaFn && isDownload) {
+      let quota;
+      try {
+        quota = await quotaFn(req.profileId, entry.bytes);
+      } catch (error) {
+        // 计数本身坏了不挡正常下载（人少，先保可用），日志留痕待查。
+        console.error('[kb-pdf] 下载限额计数失败，放行本次下载:', error.message);
+        quota = { allowed: true };
+      }
+      if (!quota.allowed) {
+        return res.status(429).json({
+          error: quota.reason === 'site' ? 'kb_pdf_download_site_limit' : 'kb_pdf_download_account_limit',
+          message: quota.reason === 'site'
+            ? '本月课本下载流量已达上限，下个月再下吧，在线查阅不受影响'
+            : '今天下载的课本已经够多了（每天上限约 300MB），明天再下吧，在线查阅不受影响',
+        });
+      }
     }
 
     const headers = {

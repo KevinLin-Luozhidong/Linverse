@@ -120,6 +120,57 @@ describe('原书 PDF 代理', () => {
     assert.equal(Buffer.concat(res.body).toString(), '0123');
   });
 
+  it('整本下载计限额，超限 429 大白话且不触达上游', async () => {
+    let calls = 0;
+    const seen = [];
+    const handler = createKbPdfHandler({
+      catalog, env,
+      fetchImpl: async () => { calls += 1; return new Response('0123456789'); },
+      quotaFn: async (profileId, bytes) => { seen.push([profileId, bytes]); return { allowed: false, reason: 'account' }; },
+    });
+    const req = new EventEmitter();
+    req.method = 'GET';
+    req.query = { book: '测试书', download: '1' };
+    req.headers = {};
+    req.profileId = '42';
+    const res = await runHandler(handler, req);
+    assert.equal(res.statusCode, 429);
+    assert.match(Buffer.concat(res.body).toString(), /今天下载的课本已经够多了/);
+    assert.deepEqual(seen, [['42', 10]]);
+    assert.equal(calls, 0);
+  });
+
+  it('在线查阅 Range 分段不计限额', async () => {
+    let quotaCalls = 0;
+    const handler = createKbPdfHandler({
+      catalog, env,
+      fetchImpl: async () => new Response('0123', { status: 206, headers: { 'Content-Range': 'bytes 0-3/10' } }),
+      quotaFn: async () => { quotaCalls += 1; return { allowed: false, reason: 'site' }; },
+    });
+    const req = new EventEmitter();
+    req.method = 'GET';
+    req.query = { book: '测试书' };
+    req.headers = { range: 'bytes=0-3' };
+    const res = await runHandler(handler, req);
+    assert.equal(res.statusCode, 206);
+    assert.equal(quotaCalls, 0);
+  });
+
+  it('限额计数异常时放行下载，不挡正常使用', async () => {
+    const handler = createKbPdfHandler({
+      catalog, env,
+      fetchImpl: async () => new Response('0123456789'),
+      quotaFn: async () => { throw new Error('db down'); },
+    });
+    const req = new EventEmitter();
+    req.method = 'GET';
+    req.query = { book: '测试书', download: '1' };
+    req.headers = {};
+    const res = await runHandler(handler, req);
+    assert.equal(res.statusCode, 200);
+    assert.equal(Buffer.concat(res.body).toString(), '0123456789');
+  });
+
   it('未配置 Storage 时明确失败，不回退公开路径', async () => {
     const handler = createKbPdfHandler({ catalog, env: {}, fetchImpl: async () => { throw new Error('no'); } });
     const req = new EventEmitter();

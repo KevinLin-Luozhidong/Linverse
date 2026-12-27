@@ -150,7 +150,7 @@ export default function Kb(_props: { active?: boolean }) {
                         onClick={async () => {
                           setDownloadingBook(b.book)
                           try { await downloadKbPdf(b.book, KB_PDF[b.book].file) }
-                          catch { setToast('原书 PDF 下载失败，请稍后重试') }
+                          catch (e) { setToast(e instanceof Error ? e.message : '原书 PDF 下载失败，请稍后重试') }
                           finally { setDownloadingBook('') }
                         }}
                       >

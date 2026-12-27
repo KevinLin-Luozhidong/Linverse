@@ -285,6 +285,18 @@ GRANT SELECT, INSERT, UPDATE ON gpt_usage TO anon, authenticated;
 GRANT SELECT, INSERT, DELETE ON gpt_events TO anon, authenticated;
 ALTER TABLE public.gpt_usage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gpt_events ENABLE ROW LEVEL SECURITY;
+
+-- 原书 PDF 下载限额（2026-12-27 用户拍板，见迁移 017）：只记整本下载，
+-- 每账号每天 300MB、全站每月 4GB 熔断，防 egress 5GB/月爆量。
+CREATE TABLE IF NOT EXISTS pdf_download_usage (
+  profile_id INTEGER NOT NULL,
+  day DATE NOT NULL DEFAULT CURRENT_DATE,
+  bytes BIGINT NOT NULL DEFAULT 0,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (profile_id, day)
+);
+GRANT SELECT, INSERT, UPDATE ON pdf_download_usage TO anon, authenticated;
+ALTER TABLE public.pdf_download_usage ENABLE ROW LEVEL SECURITY;
 `;
 
 // ---------- 版本化迁移 ----------

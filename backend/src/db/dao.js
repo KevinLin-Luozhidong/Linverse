@@ -257,6 +257,54 @@ async function consumeGptQuota(profileId, ip) {
   return consumeQuota(GPT_QUOTA_CFG, profileId, ip);
 }
 
+// 原书 PDF 下载限额（2026-12-27 用户拍板「下载先搞限额」）：
+// Supabase 免费 egress 5GB/月，33 本全套 479MB，下全套约 10 次爆量。
+// 只对整本下载计数（在线查阅 Range 分段不计，见 kbPdfProxy）：
+// 每账号每天 300MB（约 20 本平均大小，正常学习用不完），
+// 全站每月 4GB 熔断（留 1GB 缓冲给在线查阅与其它流量）。
+// 按目录已知文件字节数在下载前预扣，咨询锁保证并发不超扣。
+const PDF_DOWNLOAD_ACCOUNT_BYTES_PER_DAY = 300 * 1024 * 1024;
+const PDF_DOWNLOAD_SITE_BYTES_PER_MONTH = 4 * 1024 * 1024 * 1024;
+async function consumePdfDownloadQuota(profileId, bytes) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(727003)');
+    const site = await client.query(
+      `SELECT COALESCE(SUM(bytes), 0)::bigint AS total FROM pdf_download_usage
+       WHERE day >= date_trunc('month', CURRENT_DATE)::date`
+    );
+    if (Number(site.rows[0].total) + bytes > PDF_DOWNLOAD_SITE_BYTES_PER_MONTH) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'site' };
+    }
+    const acc = await client.query(
+      'SELECT bytes FROM pdf_download_usage WHERE profile_id = $1 AND day = CURRENT_DATE',
+      [profileId]
+    );
+    const usedToday = acc.rows.length ? Number(acc.rows[0].bytes) : 0;
+    if (usedToday + bytes > PDF_DOWNLOAD_ACCOUNT_BYTES_PER_DAY) {
+      await client.query('ROLLBACK');
+      return { allowed: false, reason: 'account' };
+    }
+    await client.query(
+      `INSERT INTO pdf_download_usage (profile_id, day, bytes, downloads)
+       VALUES ($1, CURRENT_DATE, $2, 1)
+       ON CONFLICT (profile_id, day) DO UPDATE
+       SET bytes = pdf_download_usage.bytes + EXCLUDED.bytes,
+           downloads = pdf_download_usage.downloads + 1`,
+      [profileId, bytes]
+    );
+    await client.query('COMMIT');
+    return { allowed: true };
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch {}
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 async function updateProfile(id, name) {
   await query('UPDATE profiles SET name = $1 WHERE id = $2', [name, id]);
   // 只返回展示字段：凭证哈希等内部字段绝不进 API 响应（与 listProfiles 口径一致）
@@ -810,7 +858,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, consumeGptQuota, updateProfile, setAvatar,
+  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, consumeGptQuota, consumePdfDownloadQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations, updateConversationTitle,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,
