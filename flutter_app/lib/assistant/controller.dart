@@ -36,12 +36,13 @@ class AssistantController extends ChangeNotifier {
   String? conversationId;
   String? favoriteId;
   int libraryRevision = 0;
-  bool switching = false;
+  bool _switching = false;
   bool _disposed = false;
   StreamSubscription<AssistantEvent>? _subscription;
   AssistantTurn? _active;
 
   bool get streaming => _active != null;
+  bool get switching => _switching;
 
   void send(String question, {String? directAnswerTo}) {
     if (streaming || switching || question.trim().isEmpty) {
@@ -135,7 +136,7 @@ class AssistantController extends ChangeNotifier {
 
   void _cancel() {
     _active = null;
-    _subscription?.cancel();
+    _subscription?.cancel().ignore();
     _subscription = null;
   }
 
@@ -151,53 +152,58 @@ class AssistantController extends ChangeNotifier {
     }
   }
 
-  Future<void> open(LibraryItem? item) async {
-    if (switching) {
+  Future<void> _exclusive(Future<void> Function() action) async {
+    if (_disposed || switching) {
       return;
     }
-    switching = true;
+    _switching = true;
     notifyListeners();
     try {
-      final (id, history) = switch (item) {
-        null => (
-          (await repository.createConversation()).id,
-          <AssistantMessage>[],
-        ),
-        ConversationSummary() => (item.id, await repository.messages(item.id)),
-        AssistantFavorite() => (item.conversationId, [item.message]),
-      };
-      if (!_disposed) {
-        _cancel();
-        conversationId = id;
-        favoriteId = item is AssistantFavorite ? item.id : null;
-        turns
-          ..clear()
-          ..addAll(history.map(AssistantTurn._complete));
-        if (item == null) {
-          libraryRevision++;
-        }
-      }
+      await action();
     } finally {
+      _switching = false;
       if (!_disposed) {
-        switching = false;
         notifyListeners();
       }
     }
   }
 
-  Future<void> delete(Set<String> ids, {required bool favorites}) async {
-    if (favorites) {
-      await repository.deleteFavorites(ids);
-    } else {
-      await repository.deleteConversations(ids);
-    }
-    if (!_disposed && ids.contains(favorites ? favoriteId : conversationId)) {
+  Future<void> open(LibraryItem? item) => _exclusive(() async {
+    final (id, history) = switch (item) {
+      null => (
+        (await repository.createConversation()).id,
+        <AssistantMessage>[],
+      ),
+      ConversationSummary() => (item.id, await repository.messages(item.id)),
+      AssistantFavorite() => (item.conversationId, [item.message]),
+    };
+    if (!_disposed) {
       _cancel();
-      conversationId = favoriteId = null;
-      turns.clear();
-      notifyListeners();
+      conversationId = id;
+      favoriteId = item is AssistantFavorite ? item.id : null;
+      turns
+        ..clear()
+        ..addAll(history.map(AssistantTurn._complete));
+      if (item == null) {
+        libraryRevision++;
+      }
     }
-  }
+  });
+
+  Future<void> delete(Set<String> ids, {required bool favorites}) => _exclusive(
+    () async {
+      if (favorites) {
+        await repository.deleteFavorites(ids);
+      } else {
+        await repository.deleteConversations(ids);
+      }
+      if (!_disposed && ids.contains(favorites ? favoriteId : conversationId)) {
+        _cancel();
+        conversationId = favoriteId = null;
+        turns.clear();
+      }
+    },
+  );
 
   Future<void> favorite(AssistantMessage message) async {
     await repository.favorite(conversationId!, message.id);

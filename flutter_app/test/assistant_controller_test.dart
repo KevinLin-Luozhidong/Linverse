@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/assistant/controller.dart';
 import 'package:linverse_app/assistant/models.dart';
@@ -91,6 +93,64 @@ void main() {
     );
     expect(chat.turns.last.state, ReplyState.failed);
     expect(chat.conversationId, 'one');
+  });
+
+  test('删除当前会话期间禁止发送、切换和重复删除，成功后解锁', () async {
+    await chat.open(const ConversationSummary('one', '历史'));
+    final gate = Completer<void>();
+    fake.deletionDelay = gate.future;
+    final pending = chat.delete({'one'}, favorites: false);
+    expect(chat.switching, isTrue);
+    chat.send('并发发送');
+    await chat.open(null);
+    await chat.delete({'other'}, favorites: true);
+    expect(fake.requests, isEmpty);
+    expect(fake.sessions, isEmpty);
+    expect(fake.removedFavorites, isEmpty);
+    expect(chat.conversationId, 'one');
+    expect(chat.turns.single.message, history);
+    gate.complete();
+    await pending;
+    expect(chat.switching, isFalse);
+    expect(chat.conversationId, isNull);
+    expect(chat.turns, isEmpty);
+    chat.send('新问题');
+    expect(fake.requests.single.conversationId, isNull);
+  });
+
+  test('删除期间禁止重试，删除失败后保留原会话并允许重试', () async {
+    await chat.open(null);
+    chat.send('原问题');
+    chat.stop();
+    final turn = chat.turns.single;
+    final gate = Completer<void>();
+    fake.deletionDelay = gate.future;
+    final pending = chat.delete({'new'}, favorites: false);
+    chat.retry(turn);
+    expect(fake.requests, hasLength(1));
+    expect(chat.turns.single, same(turn));
+    gate.completeError(StateError('删除失败'));
+    await expectLater(pending, throwsStateError);
+    expect(chat.switching, isFalse);
+    expect(chat.conversationId, 'new');
+    chat.retry(turn);
+    expect(fake.requests, hasLength(2));
+    expect(fake.requests.last, same(turn.request));
+  });
+
+  test('取消订阅异步失败不抛出未捕获异常，也不影响新回答', () async {
+    final gate = Completer<void>();
+    fake.cancellationDelay = gate.future;
+    chat.send('原问题');
+    chat.stop();
+    fake.cancellationDelay = null;
+    chat.send('新问题');
+    gate.completeError(StateError('取消失败'));
+    await Future<void>.delayed(Duration.zero);
+    fake.streams.last.add(const AssistantToken('新回答'));
+    expect(chat.turns.first.state, ReplyState.stopped);
+    expect(chat.turns.last.answer, '新回答');
+    expect(chat.streaming, isTrue);
   });
 
   test('切换失败保留旧问题；切换成功取消订阅并忽略迟到结果', () async {

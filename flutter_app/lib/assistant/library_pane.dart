@@ -40,16 +40,22 @@ class _LibraryPaneState extends State<LibraryPane> {
   @override
   void didUpdateWidget(LibraryPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (revision != chat.libraryRevision || oldWidget.chat != chat) {
+    if (oldWidget.chat != chat) {
       load();
+    } else if (revision != chat.libraryRevision) {
+      refreshItems();
     }
   }
 
-  void load() {
+  void refreshItems() {
     revision = chat.libraryRevision;
     items = Future.sync(
       favorites ? chat.repository.favorites : chat.repository.conversations,
     );
+  }
+
+  void load() {
+    refreshItems();
     error = null;
     managing = false;
     selected.clear();
@@ -182,7 +188,7 @@ class _LibraryPaneState extends State<LibraryPane> {
             children: [
               Text(AssistantFailure.describe(snapshot.error!)),
               TextButton(
-                onPressed: () => setState(load),
+                onPressed: () => setState(refreshItems),
                 child: const Text('重新读取'),
               ),
             ],

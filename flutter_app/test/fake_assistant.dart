@@ -22,6 +22,8 @@ class FakeAssistant extends UnavailableAssistantRepository {
   (String, String)? mistake;
   bool reject = false;
   int cancellations = 0;
+  Future<void>? deletionDelay;
+  Future<void>? cancellationDelay;
 
   void check() {
     if (reject) {
@@ -67,6 +69,7 @@ class FakeAssistant extends UnavailableAssistantRepository {
 
   @override
   Future<void> deleteConversations(Set<String> ids) async {
+    await deletionDelay;
     check();
     deletions.add(ids);
     sessions.removeWhere((item) => ids.contains(item.id));
@@ -105,7 +108,10 @@ class FakeAssistant extends UnavailableAssistantRepository {
     requests.add(request);
     final stream = StreamController<AssistantEvent>(
       sync: true,
-      onCancel: () => cancellations++,
+      onCancel: () {
+        cancellations++;
+        return cancellationDelay;
+      },
     );
     streams.add(stream);
     return stream.stream;

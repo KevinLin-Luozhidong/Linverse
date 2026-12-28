@@ -251,6 +251,27 @@ void main() {
     expect(fake.cancellations, 2);
   });
 
+  testWidgets('流式完成刷新会话列表时保留管理模式和批量选择', (tester) async {
+    fake.sessions.addAll(const [
+      ConversationSummary('two', '力学'),
+      ConversationSummary('three', '英语'),
+    ]);
+    await tester.start(repository: fake, width: 1024);
+    await tester.ask('新问题');
+    await tester.inPane('管理');
+    await tester.inPane('力学');
+    await tester.inPane('英语');
+    fake.sessions.insert(0, const ConversationSummary('one', '新会话'));
+    fake.streams.single.add(const AssistantToken('回答'));
+    fake.streams.single.add(done);
+    await tester.pumpAndSettle();
+    expect(find.text('新会话'), findsOneWidget);
+    expect(find.text('取消管理'), findsOneWidget);
+    await tester.inPane('删除已选（2）');
+    await tester.label('确认删除');
+    expect(fake.deletions.single, {'two', 'three'});
+  });
+
   testWidgets('抽屉新建、选择、星标、单删取消与确认、批量删除会话', (tester) async {
     fake.sessions.addAll(const [
       ConversationSummary('one', '力学'),
