@@ -63,14 +63,13 @@ void main() {
     expect(find.text('今天想学点什么？'), findsOneWidget);
     expect(find.text(AssistantFailure.unavailable.message), findsOneWidget);
     expect(find.byType(ActionChip), findsNWidgets(3));
-    for (final name in ['拍照', '符号键盘']) {
-      final button = tester.widget<IconButton>(
-        find.byWidgetPredicate(
-          (widget) => widget is IconButton && widget.tooltip == '$name（下一批接入）',
-        ),
-      );
-      expect(button.onPressed, isNull);
-    }
+    IconButton button(String tooltip) => tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == tooltip,
+      ),
+    );
+    expect(button('拍照（下一批接入）').onPressed, isNull);
+    expect(button('符号键盘').onPressed, isNotNull);
     await tester.label('怎样理解惯性？');
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, '怎样理解惯性？');
@@ -188,6 +187,35 @@ void main() {
     expect(find.text('下一条草稿'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
     expect(find.byTooltip('停止'), findsNothing);
+  });
+
+  testWidgets('窄屏符号键盘可切组、光标插入、删除、清空及开合', (tester) async {
+    await tester.start(width: 320);
+    final field = find.byType(TextField);
+    final input = tester.widget<TextField>(field).controller!;
+    await tester.enterText(field, 'ab');
+    input.selection = const TextSelection.collapsed(offset: 1);
+    await tester.icon('符号键盘');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.label('√');
+    expect(input.text, 'a√b');
+    await tester.label('希腊');
+    await tester.label('α');
+    expect(input.text, 'a√αb');
+    await tester.icon('删除');
+    expect(input.text, 'a√b');
+    await tester.icon('关闭符号键盘');
+    expect(find.text('希腊'), findsNothing);
+    await tester.icon('符号键盘');
+    await tester.label('清空');
+    expect(input.text, isEmpty);
+    await tester.icon('符号键盘');
+    expect(find.text('清空'), findsNothing);
   });
 
   testWidgets('原样保留正文，已核验课本、折叠候选、联网来源分区', (tester) async {

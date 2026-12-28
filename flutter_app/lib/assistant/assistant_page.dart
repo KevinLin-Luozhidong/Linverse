@@ -8,6 +8,7 @@ import 'library_pane.dart';
 import 'model_menu.dart';
 import 'models.dart';
 import 'repository.dart';
+import 'symbol_keyboard.dart';
 
 class AssistantPage extends StatefulWidget {
   const AssistantPage({
@@ -34,6 +35,7 @@ class _AssistantPageState extends State<AssistantPage> {
   late AssistantController chat;
   late Future<List<ModelOption>> personal;
   bool sidebar = true;
+  bool symbols = false;
   bool scrollScheduled = false;
   AssistantTurn? lastTurn;
 
@@ -86,11 +88,16 @@ class _AssistantPageState extends State<AssistantPage> {
       return;
     }
     chat.send(input.text);
+    setState(() => symbols = false);
     input.clear();
     FocusScope.of(context).unfocus();
   }
 
-  Widget conversation(bool desktop, AsyncSnapshot<List<ModelOption>> models) {
+  Widget conversation(
+    bool desktop,
+    AsyncSnapshot<List<ModelOption>> models,
+    double height,
+  ) {
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
@@ -154,7 +161,26 @@ class _AssistantPageState extends State<AssistantPage> {
                   },
                 ),
         ),
-        _Composer(chat: chat, input: input, send: send),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (height - 112).clamp(0, height),
+          ),
+          child: SingleChildScrollView(
+            primary: false,
+            child: _Composer(
+              chat: chat,
+              input: input,
+              send: send,
+              symbols: symbols,
+              toggle: () {
+                if (!symbols) {
+                  FocusScope.of(context).unfocus();
+                }
+                setState(() => symbols = !symbols);
+              },
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -200,8 +226,10 @@ class _AssistantPageState extends State<AssistantPage> {
                     child: FutureBuilder(
                       key: ObjectKey(chat),
                       future: personal,
-                      builder: (context, models) =>
-                          conversation(desktop, models),
+                      builder: (context, models) => LayoutBuilder(
+                        builder: (context, bounds) =>
+                            conversation(desktop, models, bounds.maxHeight),
+                      ),
                     ),
                   ),
                 ),
@@ -282,11 +310,15 @@ class _Composer extends StatelessWidget {
     required this.chat,
     required this.input,
     required this.send,
+    required this.symbols,
+    required this.toggle,
   });
 
   final AssistantController chat;
   final TextEditingController input;
   final VoidCallback send;
+  final bool symbols;
+  final VoidCallback toggle;
 
   @override
   Widget build(BuildContext context) {
@@ -309,8 +341,11 @@ class _Composer extends StatelessWidget {
           children: [
             TextField(
               controller: input,
+              readOnly: symbols,
+              showCursor: symbols ? true : null,
+              onTap: symbols ? toggle : null,
               minLines: 1,
-              maxLines: 4,
+              maxLines: symbols ? 2 : 4,
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
               decoration: const InputDecoration(
@@ -325,14 +360,17 @@ class _Composer extends StatelessWidget {
                   onPressed: null,
                   icon: Icon(Icons.photo_camera_outlined),
                 ),
-                const IconButton(
-                  tooltip: '符号键盘（下一批接入）',
-                  onPressed: null,
-                  icon: Icon(Icons.functions),
+                IconButton(
+                  tooltip: '符号键盘',
+                  onPressed: toggle,
+                  isSelected: symbols,
+                  icon: const Icon(Icons.functions),
                 ),
                 Expanded(
                   child: Text(
-                    '拍照、符号键盘下一批接入',
+                    '拍照下一批接入',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -357,6 +395,7 @@ class _Composer extends StatelessWidget {
                   ),
               ],
             ),
+            if (symbols) SymbolKeyboard(input: input, close: toggle),
           ],
         ),
       ),

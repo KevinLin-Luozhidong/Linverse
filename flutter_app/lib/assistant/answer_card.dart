@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../formula/formula.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
@@ -75,7 +76,7 @@ class AnswerCard extends StatelessWidget {
                   ],
                 ),
                 if (answer.isNotEmpty)
-                  Text(
+                  AnswerBody(
                     answer,
                     style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
                   ),
