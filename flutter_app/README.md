@@ -1,4 +1,4 @@
-# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a–B3b 学习工具
+# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a–B3c 学习工具
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
 
@@ -8,7 +8,7 @@
 
 - `lib/tools/repository.dart`：读取返回各自完整列表（含归档），每条记录须有稳定 `id` 和 `updatedAt`。`save` 无 ID 时新建、有 ID 时更新，仓库负责生成 ID 和更新时间；写操作确认成功后页面重新读取。筛选和排序在本地进行。
 - 错题按科目筛选、按更新时间排序；单图附件沿用 `PlatformAdapter.pickFile`、`ImageAttachment.fromFile` 与 `ImageCropPage`，不上传。笔记标签以中英文逗号分隔，去重后筛选，置顶优先，再按更新时间倒序。
-- 知识库、查漏补缺仅提供可返回的下一批占位页。
+- 查漏补缺仍为可返回的下一批占位页。
 
 ## B3b 词典
 
@@ -17,6 +17,14 @@
 - `lookup` 返回 `null` 表示无词条。在线查询异常时尝试离线一次，明确未接入除外；手动离线不会转在线。
 - `vocabulary` 返回完整生词列表，`save` 按词条的 `word` 新增或更新，成功后才更新页面。新词立即到期，按到期时间复习；认识后间隔依次为 1、2、4、7、15、30 天，之后保持 30 天；不认识重置为 0 级，10 分钟后再复习。
 - `watchPack` 每次订阅先给当前状态，再报告下载进度（0–1）、已安装版本或损坏状态。`downloadPack` 和 `recoverPack` 只发起操作，页面不根据调用返回推断安装成功。
+
+## B3c 知识库
+
+学习工具 → 知识库。`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 和 `ToolsHome` 可注入 `kbRepository`。默认 `UnavailableKbRepository` 报告未接入，不联网。仅 `books()` 成功返回空列表时显示「还没有入库的书」。
+
+- `lib/kb/catalog.dart` 收录六科 33 本本地参考书目，测试 fake 返回 `kbCatalog`，不作为线上入库结果。`KbBook` 以完整书名为键，含科目、册别、正文末页页码和有符号 PDF 偏移；正文页数不是 PDF 文件总页数。
+- 按科目分组，可叠加书名、科目或册别搜索。桌面右栏、窄屏单栏。最近阅读在打开时按书名去重，最多六本，仅保留在当前学习工具页内存中，不代表 PDF 已加载成功。
+- 点书从 PDF 第 1 页开始，偏移用于书页映射，不跳过封面。预览与下载复用 B2d 的 `PdfSource` 和 `DownloadResult`，未提供时分别提示未接入。
 
 ## B2a AI助手
 

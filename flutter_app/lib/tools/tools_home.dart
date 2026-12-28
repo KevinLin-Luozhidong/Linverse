@@ -2,21 +2,32 @@ import 'package:flutter/material.dart';
 
 import '../dictionary/dictionary_page.dart';
 import '../dictionary/repository.dart';
+import '../kb/kb_page.dart';
+import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'book_page.dart';
 import 'repository.dart';
 
-class ToolsHome extends StatelessWidget {
+class ToolsHome extends StatefulWidget {
   const ToolsHome({
     super.key,
     required this.repository,
     required this.platform,
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
+    this.kbRepository = const UnavailableKbRepository(),
   });
   final ToolsRepository repository;
   final DictionaryRepository dictionaryRepository;
+  final KbRepository kbRepository;
   final PlatformAdapter platform;
+
+  @override
+  State<ToolsHome> createState() => _ToolsHomeState();
+}
+
+class _ToolsHomeState extends State<ToolsHome> {
+  final recentTitles = <String>[];
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +41,16 @@ class ToolsHome extends StatelessWidget {
       navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => title == '词典'
-              ? DictionaryPage(repository: dictionaryRepository)
-              : book != null
-              ? BookPage(book: book, repository: repository, platform: platform)
-              : Scaffold(
-                  appBar: AppBar(title: Text(title)),
-                  body: const Center(child: Text('下一批开放')),
+              ? DictionaryPage(repository: widget.dictionaryRepository)
+              : title == '知识库'
+              ? KbPage(
+                  repository: widget.kbRepository,
+                  recentTitles: recentTitles,
+                )
+              : BookPage(
+                  book: book!,
+                  repository: widget.repository,
+                  platform: widget.platform,
                 ),
         ),
       );

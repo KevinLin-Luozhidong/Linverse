@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../assistant/assistant_page.dart';
 import '../assistant/repository.dart';
 import '../dictionary/repository.dart';
+import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import '../tools/repository.dart';
@@ -25,6 +26,7 @@ class AppShell extends StatelessWidget {
     this.diagnosis = false,
     this.toolsRepository = const UnavailableToolsRepository(),
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
+    this.kbRepository = const UnavailableKbRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.platform = const PlatformAdapter(),
   });
@@ -33,6 +35,7 @@ class AppShell extends StatelessWidget {
   final bool diagnosis;
   final ToolsRepository toolsRepository;
   final DictionaryRepository dictionaryRepository;
+  final KbRepository kbRepository;
   final AssistantRepository assistantRepository;
   final PlatformAdapter platform;
 
@@ -100,6 +103,7 @@ class AppShell extends StatelessWidget {
                       repository: toolsRepository,
                       platform: platform,
                       dictionaryRepository: dictionaryRepository,
+                      kbRepository: kbRepository,
                     )
                   : Center(
                       child: ConstrainedBox(

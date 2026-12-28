@@ -7,6 +7,7 @@ import '../auth/recover_page.dart';
 import '../auth/register_page.dart';
 import '../auth/repository.dart';
 import '../dictionary/repository.dart';
+import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../shell/app_shell.dart';
 import '../tools/repository.dart';
@@ -42,6 +43,7 @@ abstract final class AppRouter {
     String name, {
     DictionaryRepository dictionaryRepository =
         const UnavailableDictionaryRepository(),
+    KbRepository kbRepository = const UnavailableKbRepository(),
     ToolsRepository toolsRepository = const UnavailableToolsRepository(),
     AuthRepository repository = const UnavailableAuthRepository(),
     AssistantRepository assistantRepository =
@@ -52,6 +54,7 @@ abstract final class AppRouter {
       generate(
         RouteSettings(name: route),
         dictionaryRepository: dictionaryRepository,
+        kbRepository: kbRepository,
         toolsRepository: toolsRepository,
         repository: repository,
         assistantRepository: assistantRepository,
@@ -63,6 +66,7 @@ abstract final class AppRouter {
     RouteSettings settings, {
     DictionaryRepository dictionaryRepository =
         const UnavailableDictionaryRepository(),
+    KbRepository kbRepository = const UnavailableKbRepository(),
     ToolsRepository toolsRepository = const UnavailableToolsRepository(),
     AuthRepository repository = const UnavailableAuthRepository(),
     AssistantRepository assistantRepository =
@@ -80,6 +84,7 @@ abstract final class AppRouter {
         _ => AppShell(
           tab: parseTab(target),
           dictionaryRepository: dictionaryRepository,
+          kbRepository: kbRepository,
           toolsRepository: toolsRepository,
           diagnosis: target == 'diagnosis',
           assistantRepository: assistantRepository,

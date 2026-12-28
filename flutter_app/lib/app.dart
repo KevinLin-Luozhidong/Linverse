@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'assistant/repository.dart';
 import 'auth/repository.dart';
 import 'dictionary/repository.dart';
+import 'kb/repository.dart';
 import 'platform/platform_adapter.dart';
 import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
@@ -16,12 +17,14 @@ class LinverseApp extends StatelessWidget {
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.toolsRepository = const UnavailableToolsRepository(),
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
+    this.kbRepository = const UnavailableKbRepository(),
     this.platform = const PlatformAdapter(),
   });
   final AuthRepository repository;
   final AssistantRepository assistantRepository;
   final ToolsRepository toolsRepository;
   final DictionaryRepository dictionaryRepository;
+  final KbRepository kbRepository;
   final PlatformAdapter platform;
 
   @override
@@ -42,6 +45,7 @@ class LinverseApp extends StatelessWidget {
       onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
         name,
         dictionaryRepository: dictionaryRepository,
+        kbRepository: kbRepository,
         repository: repository,
         toolsRepository: toolsRepository,
         assistantRepository: assistantRepository,
@@ -50,6 +54,7 @@ class LinverseApp extends StatelessWidget {
       onGenerateRoute: (settings) => AppRouter.generate(
         settings,
         dictionaryRepository: dictionaryRepository,
+        kbRepository: kbRepository,
         repository: repository,
         toolsRepository: toolsRepository,
         assistantRepository: assistantRepository,

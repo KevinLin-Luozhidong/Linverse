@@ -236,8 +236,8 @@ void main() {
       await tester.tapLabel(title);
       expect(
         find.text(
-          title == '词典'
-              ? '词典服务尚未接入'
+          title == '词典' || title == '知识库'
+              ? '$title服务尚未接入'
               : title.endsWith('本')
               ? '学习工具服务尚未接入'
               : '下一批开放',
