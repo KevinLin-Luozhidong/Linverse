@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../assistant/assistant_page.dart';
 import '../assistant/repository.dart';
+import '../dictionary/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import '../tools/repository.dart';
@@ -23,6 +24,7 @@ class AppShell extends StatelessWidget {
     required this.tab,
     this.diagnosis = false,
     this.toolsRepository = const UnavailableToolsRepository(),
+    this.dictionaryRepository = const UnavailableDictionaryRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.platform = const PlatformAdapter(),
   });
@@ -30,6 +32,7 @@ class AppShell extends StatelessWidget {
   final AppTab tab;
   final bool diagnosis;
   final ToolsRepository toolsRepository;
+  final DictionaryRepository dictionaryRepository;
   final AssistantRepository assistantRepository;
   final PlatformAdapter platform;
 
@@ -93,7 +96,11 @@ class AppShell extends StatelessWidget {
             if (rail != null) rail,
             Expanded(
               child: tab == AppTab.tools && !diagnosis
-                  ? ToolsHome(repository: toolsRepository, platform: platform)
+                  ? ToolsHome(
+                      repository: toolsRepository,
+                      platform: platform,
+                      dictionaryRepository: dictionaryRepository,
+                    )
                   : Center(
                       child: ConstrainedBox(
                         constraints: BoxConstraints(

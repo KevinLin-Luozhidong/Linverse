@@ -1,4 +1,4 @@
-# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a 学习工具
+# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a–B3b 学习工具
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
 
@@ -8,7 +8,15 @@
 
 - `lib/tools/repository.dart`：读取返回各自完整列表（含归档），每条记录须有稳定 `id` 和 `updatedAt`。`save` 无 ID 时新建、有 ID 时更新，仓库负责生成 ID 和更新时间；写操作确认成功后页面重新读取。筛选和排序在本地进行。
 - 错题按科目筛选、按更新时间排序；单图附件沿用 `PlatformAdapter.pickFile`、`ImageAttachment.fromFile` 与 `ImageCropPage`，不上传。笔记标签以中英文逗号分隔，去重后筛选，置顶优先，再按更新时间倒序。
-- 词典、知识库、查漏补缺仅提供可返回的下一批占位页。
+- 知识库、查漏补缺仅提供可返回的下一批占位页。
+
+## B3b 词典
+
+从学习工具进入词典。`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 和 `ToolsHome` 可注入 `dictionaryRepository`。默认 `UnavailableDictionaryRepository` 只报告未接入，不联网、不保存、不模拟下载。测试 fake 不随应用发布。
+
+- `lookup` 返回 `null` 表示无词条。在线查询异常时尝试离线一次，明确未接入除外；手动离线不会转在线。
+- `vocabulary` 返回完整生词列表，`save` 按词条的 `word` 新增或更新，成功后才更新页面。新词立即到期，按到期时间复习；认识后间隔依次为 1、2、4、7、15、30 天，之后保持 30 天；不认识重置为 0 级，10 分钟后再复习。
+- `watchPack` 每次订阅先给当前状态，再报告下载进度（0–1）、已安装版本或损坏状态。`downloadPack` 和 `recoverPack` 只发起操作，页面不根据调用返回推断安装成功。
 
 ## B2a AI助手
 

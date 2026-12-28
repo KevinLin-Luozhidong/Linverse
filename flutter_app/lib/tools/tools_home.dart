@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../dictionary/dictionary_page.dart';
+import '../dictionary/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'book_page.dart';
@@ -10,8 +12,10 @@ class ToolsHome extends StatelessWidget {
     super.key,
     required this.repository,
     required this.platform,
+    this.dictionaryRepository = const UnavailableDictionaryRepository(),
   });
   final ToolsRepository repository;
+  final DictionaryRepository dictionaryRepository;
   final PlatformAdapter platform;
 
   @override
@@ -25,7 +29,9 @@ class ToolsHome extends StatelessWidget {
       }
       navigator.push(
         MaterialPageRoute<void>(
-          builder: (_) => book != null
+          builder: (_) => title == '词典'
+              ? DictionaryPage(repository: dictionaryRepository)
+              : book != null
               ? BookPage(book: book, repository: repository, platform: platform)
               : Scaffold(
                   appBar: AppBar(title: Text(title)),

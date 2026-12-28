@@ -235,7 +235,13 @@ void main() {
     for (final title in ['词典', '知识库', '查漏补缺', '错题本', '笔记本']) {
       await tester.tapLabel(title);
       expect(
-        find.text(title.endsWith('本') ? '学习工具服务尚未接入' : '下一批开放'),
+        find.text(
+          title == '词典'
+              ? '词典服务尚未接入'
+              : title.endsWith('本')
+              ? '学习工具服务尚未接入'
+              : '下一批开放',
+        ),
         findsOneWidget,
       );
       if (title == '笔记本') {
