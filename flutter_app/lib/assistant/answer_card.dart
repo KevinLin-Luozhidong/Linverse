@@ -4,6 +4,7 @@ import '../formula/formula.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
+import 'image_crop.dart';
 import 'models.dart';
 
 class AnswerCard extends StatelessWidget {
@@ -40,11 +41,18 @@ class AnswerCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(Tokens.radius)
                   .copyWith(bottomRight: const Radius.circular(4)),
             ),
-            child: Text(
-              turn.question,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: colors.onPrimary,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (turn.preview case final image?)
+                  ImageThumbnail(image: image),
+                Text(
+                  turn.question,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: colors.onPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -127,7 +135,7 @@ class AnswerCard extends StatelessWidget {
                   _Actions(chat: chat, message: message, platform: platform),
                 ] else if (turn.state == ReplyState.streaming)
                   Text(
-                    '正在回答…',
+                    turn.awaitingImage ? '图片上传中…' : '正在回答…',
                     style: TextStyle(color: colors.onSurfaceVariant),
                   )
                 else
@@ -137,7 +145,9 @@ class AnswerCard extends StatelessWidget {
                         child: Semantics(
                           liveRegion: true,
                           child: Text(
-                            turn.error ?? '已停止接收回答。',
+                            turn.awaitingImage && turn.error != null
+                                ? '图片发送失败，已保留。${turn.error}'
+                                : turn.error ?? '已停止接收回答。',
                             style: TextStyle(
                               color: turn.error == null
                                   ? colors.onSurfaceVariant

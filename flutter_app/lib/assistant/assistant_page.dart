@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../platform/image_attachment.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'answer_card.dart';
 import 'controller.dart';
+import 'image_crop.dart';
 import 'library_pane.dart';
 import 'model_menu.dart';
 import 'models.dart';
@@ -38,6 +40,55 @@ class _AssistantPageState extends State<AssistantPage> {
   bool symbols = false;
   bool scrollScheduled = false;
   AssistantTurn? lastTurn;
+  ImageAttachment? attachment;
+  String? imageError;
+  bool picking = false;
+  int draftId = 0;
+
+  void clearDraft() {
+    draftId++;
+    picking = false;
+    attachment = null;
+    imageError = null;
+    input.clear();
+  }
+
+  Future<void> pick() async {
+    if (picking || chat.streaming || chat.switching) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final current = draftId;
+    setState(() => picking = true);
+    String? problem;
+    try {
+      final file = await widget.platform.pickFile();
+      if (!mounted || current != draftId || file == null) {
+        return;
+      }
+      final image = ImageAttachment.fromFile(file);
+      final result = await Navigator.push<ImageAttachment>(
+        context,
+        MaterialPageRoute(builder: (_) => ImageCropPage(image: image)),
+      );
+      if (mounted && current == draftId && result != null) {
+        attachment = result;
+      }
+    } on ImageProblem catch (error) {
+      problem = error.message;
+    } on UnsupportedError {
+      problem = '当前平台尚未接入拍照或选图。';
+    } catch (_) {
+      problem = '没能读取图片，请重新选择。';
+    } finally {
+      if (mounted && current == draftId) {
+        setState(() {
+          picking = false;
+          imageError = problem;
+        });
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -55,7 +106,7 @@ class _AssistantPageState extends State<AssistantPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.repository != widget.repository) {
       chat.dispose();
-      input.clear();
+      clearDraft();
       connect();
     }
   }
@@ -84,12 +135,15 @@ class _AssistantPageState extends State<AssistantPage> {
   }
 
   void send() {
-    if (input.text.trim().isEmpty || chat.switching || chat.streaming) {
+    if (picking ||
+        input.text.trim().isEmpty ||
+        chat.switching ||
+        chat.streaming) {
       return;
     }
-    chat.send(input.text);
+    chat.send(input.text, attachment: attachment);
     setState(() => symbols = false);
-    input.clear();
+    clearDraft();
     FocusScope.of(context).unfocus();
   }
 
@@ -170,7 +224,11 @@ class _AssistantPageState extends State<AssistantPage> {
             child: _Composer(
               chat: chat,
               input: input,
-              send: send,
+              send: picking ? null : send,
+              pick: picking || chat.streaming || chat.switching ? null : pick,
+              attachment: attachment,
+              imageError: imageError,
+              remove: () => setState(() => attachment = null),
               symbols: symbols,
               toggle: () {
                 if (!symbols) {
@@ -193,7 +251,7 @@ class _AssistantPageState extends State<AssistantPage> {
     final colors = Theme.of(context).colorScheme;
     final pane = LibraryPane(
       chat: chat,
-      onOpened: input.clear,
+      onOpened: () => setState(clearDraft),
       onClose: desktop ? null : () => scaffold.currentState!.closeDrawer(),
     );
     return Scaffold(
@@ -310,13 +368,21 @@ class _Composer extends StatelessWidget {
     required this.chat,
     required this.input,
     required this.send,
+    required this.pick,
+    required this.attachment,
+    required this.imageError,
+    required this.remove,
     required this.symbols,
     required this.toggle,
   });
 
   final AssistantController chat;
   final TextEditingController input;
-  final VoidCallback send;
+  final VoidCallback? send;
+  final VoidCallback? pick;
+  final ImageAttachment? attachment;
+  final String? imageError;
+  final VoidCallback remove;
   final bool symbols;
   final VoidCallback toggle;
 
@@ -339,6 +405,37 @@ class _Composer extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (imageError case final error?)
+              Semantics(
+                liveRegion: true,
+                child: Text(error, style: TextStyle(color: colors.error)),
+              ),
+            if (attachment case final image?)
+              Row(
+                spacing: 8,
+                children: [
+                  if (image.preview case final preview?)
+                    ImageThumbnail(image: preview),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          image.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(image.crop == null ? '原图' : '原图 + 选区（未裁剪）'),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '移除图片',
+                    onPressed: remove,
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
             TextField(
               controller: input,
               readOnly: symbols,
@@ -355,10 +452,10 @@ class _Composer extends StatelessWidget {
             ),
             Row(
               children: [
-                const IconButton(
-                  tooltip: '拍照（下一批接入）',
-                  onPressed: null,
-                  icon: Icon(Icons.photo_camera_outlined),
+                IconButton(
+                  tooltip: '拍照或选图',
+                  onPressed: pick,
+                  icon: const Icon(Icons.photo_camera_outlined),
                 ),
                 IconButton(
                   tooltip: '符号键盘',
@@ -368,7 +465,7 @@ class _Composer extends StatelessWidget {
                 ),
                 Expanded(
                   child: Text(
-                    '拍照下一批接入',
+                    '单图 ≤ 5 MB',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(

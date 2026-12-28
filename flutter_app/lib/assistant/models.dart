@@ -1,3 +1,5 @@
+import '../platform/image_attachment.dart';
+
 sealed class LibraryItem {
   const LibraryItem(this.id, this.title);
 
@@ -62,6 +64,7 @@ class AssistantRequest {
     this.deepThinking = false,
     this.webSearch = false,
     this.directAnswerTo,
+    this.attachment,
   });
 
   final String question;
@@ -70,6 +73,7 @@ class AssistantRequest {
   final bool deepThinking;
   final bool webSearch;
   final String? directAnswerTo;
+  final ImageAttachment? attachment;
 }
 
 enum AssistantFailure implements Exception {

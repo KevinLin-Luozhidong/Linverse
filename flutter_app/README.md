@@ -1,4 +1,4 @@
-# Linverse · 阶段 1 Flutter：B1 账号页与 B2a/B2b AI助手
+# Linverse · 阶段 1 Flutter：B1 账号页与 B2a/B2b/B2c AI助手
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
 
@@ -9,7 +9,7 @@
 - 模型胶囊先列内置 GPT、智谱（无需填写 Key），再列我的模型和深度思考、联网搜索开关。选择仅影响后续提问的参数，不会发起联网搜索或配置密钥。建议只填入多行草稿，点发送才提交。
 - `lib/assistant/models.dart` 以一次问答为一条 `AssistantMessage`。`AssistantToken` 追加原文；`AssistantDone` 须提供有效会话和消息 ID，有最终正文时替换增量，否则使用累积正文。空回答、会话不符、`AssistantError`、异常或缺少 `done` 的断流均不算完成。停止取消订阅；最后一轮失败或停止后可用原请求重试，不重复插入问题或覆盖新草稿。页面销毁时取消订阅，不做跨路由持久化或断点恢复。
 - 回答正文仅在展示时处理公式，消息原文不改写。参考课本只展示仓库返回的已核验引用；未确认候选默认折叠；信息来源只展示名称和地址，不打开外链。前端不核验、抓取或生成引用。
-- 复制与分享走 `PlatformAdapter`；收藏、存错题走仓库；直接回答带原消息 ID 再次调用 `ask`。只有接口成功才反馈成功。真实 AI、历史与收藏存储、错题服务、剪贴板和分享均未接入。拍照入口仍禁用。
+- 复制与分享走 `PlatformAdapter`；收藏、存错题走仓库；直接回答带原消息 ID 再次调用 `ask`。只有接口成功才反馈成功。真实 AI、历史与收藏存储、错题服务均未接入。
 - 手机使用会话 / 收藏抽屉，桌面使用可收起的同一会话栏。新建、切换、星标、单删及管理模式批量删除均以仓库结果为准，删除前确认。选择收藏展示该条问答，追问发到原会话；删除收藏不删除原会话。加载失败与空列表分开提示。
 
 ## B2b 公式与符号键盘
@@ -18,6 +18,13 @@
 - Web 入口按顺序加载本地 KaTeX CSS、JS、mhchem 和 `formula.js`，字体位于 `web/katex/fonts`。通过 `HtmlElementView` 和 `window.linverseMath` 排版 `\ce`、`\frac`、`\unit`、`\vect` 等，按内容测量，长式横向滚动。脚本缺失或渲染报错回退原文，不加载 CDN。非 Web 保留原文，后续在 `renderer_native.dart` 接入 ratex，不手写转换。
 - 输入区「符号键盘」提供常用、希腊、运算、函数、集合、几何组，窄屏横滑分组、纵滑键位。按光标或选区编辑纯文本，支持退格、清空、关闭，不自动加公式定界符或发送。
 - Flutter VM 测试覆盖解析、原文回退和键盘交互，不代替浏览器排版、字体加载、真机输入法或性能验收。本批入口直接加载 KaTeX，计入首屏预算；改为懒加载并复测前不能按需扣除。
+
+## B2c 问题图片
+
+- 输入区「拍照或选图」在 Web 使用系统文件选择器，能否直接拍照取决于浏览器和设备。复制、分享尝试调用浏览器 navigator，受权限和环境限制；失败会提示。非 Web 三项均明确未接入。
+- 每个问题可带一张 JPEG、PNG、GIF 或 WebP，原文件最多 5 MB（5 × 1024 × 1024 字节）。Web 读取前查大小，客户端在解码前从文件头检查单边不超过 8192 像素、总像素不超过 1600 万，并复核解码器报告的尺寸。选图取消不替换旧附件；浏览器漏报取消时，窗口恢复焦点后延迟检查文件，完全无事件时 3 分钟后解除等待。发送前可移除图片，仍需输入非空问题。
+- 拖动四角或框内移动，支持自由、1:1、4:3。`AssistantRequest.attachment` 保存文件名、类型、完整原图 bytes 与可选 `crop`（解码图左上为原点，左右除以宽、上下除以高，范围 0–1；用原图为 null）。缩略图展示原图。**选区不会删除框外内容，也不会压缩原文件**，请勿依赖选区隐藏隐私。`ImageProcessor.cropAndCompress` 仅预留接口。
+- 带图请求沿用 `AssistantRepository.ask`，首段回答之前显示上传中，不模拟进度或上传成功。默认仓库明确失败，不联网。成功后该轮释放原请求，图片只留最长边 112 像素的独立预览。停止或失败后原请求和预览保留在该轮，最后一轮可重试，不覆盖新草稿。真实传输、服务端复验、浏览器及真机验收待接入。
 
 ## B1 账号页
 
@@ -41,7 +48,7 @@
 |Flutter stable|3.50.4|仅 SDK flutter 和开发用 flutter_test|
 |Dart|3.14.4|随 Flutter，不单独升级|
 |pdfrx|3.9.1|PDF 组件批次再引，届时校验 WASM 同源和体积|
-|web|1.1.1|仅 Web 公式 DOM 接口，精确锁定|
+|web|1.1.1|Web 公式 DOM、选图、剪贴板与分享，精确锁定|
 |ratex_flutter|0.1.16|仅后续原生公式组件批次，**不支持 Web**|
 
 除 `web` 外不新增第三方直接依赖，保留冻结 SDK 自带 Material（沿用阶段 0 的弃用提示设置）。变更版本须重验相关项。
@@ -54,7 +61,7 @@ flutter pub get --offline
 dart format lib/auth lib/assistant lib/formula test/auth_test.dart test/auth_validation_test.dart test/assistant*.dart test/fake_assistant.dart test/formula_test.dart
 flutter analyze
 flutter test test/auth_validation_test.dart test/auth_test.dart
-flutter test test/assistant_controller_test.dart test/assistant_test.dart
+flutter test test/assistant_controller_test.dart test/assistant_test.dart test/image_attachment_test.dart
 flutter test
 flutter build web --release --no-web-resources-cdn
 ```
@@ -63,7 +70,7 @@ CI 预装冻结 SDK 和依赖缓存。脚本用 `flutter create --project-name l
 
 已准备好 SDK 缓存和包配置时，离线检查可用 `flutter --no-version-check analyze --no-pub` 和 `flutter --no-version-check test --no-pub`。测试不需要业务网络；Flutter 测试驱动自身需要本机回环端口。
 
-`--dart-define=API_BASE_URL=...` 仅用于非敏感地址，默认空即同源 `/api/...`。API 只定义错误、SSE 和会话边界，不发请求。文件选择、剪贴板、分享默认明确报未接入；后续条件导入。真实账号服务、人机和四位图形码、其他业务页面、上传压缩、流式恢复及平台插件均不在本批。
+`--dart-define=API_BASE_URL=...` 仅用于非敏感地址，默认空即同源 `/api/...`。API 只定义错误、SSE 和会话边界，不发请求。真实账号服务、人机和四位图形码、其他业务页面、上传压缩、流式恢复及平台插件均不在本批。
 
 ## 首屏性能预算（计划 5.1，开工前冻结，NOT_TESTED）
 

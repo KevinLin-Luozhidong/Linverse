@@ -68,7 +68,9 @@ void main() {
         (widget) => widget is IconButton && widget.tooltip == tooltip,
       ),
     );
-    expect(button('拍照（下一批接入）').onPressed, isNull);
+    expect(button('拍照或选图').onPressed, isNotNull);
+    await tester.icon('拍照或选图');
+    expect(find.text('当前平台尚未接入拍照或选图。'), findsOneWidget);
     expect(button('符号键盘').onPressed, isNotNull);
     await tester.label('怎样理解惯性？');
     final field = tester.widget<TextField>(find.byType(TextField));

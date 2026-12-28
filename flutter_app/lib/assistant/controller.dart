@@ -2,22 +2,29 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../platform/image_attachment.dart';
 import 'models.dart';
 import 'repository.dart';
 
 enum ReplyState { streaming, complete, stopped, failed }
 
 class AssistantTurn {
-  AssistantTurn._start(AssistantRequest this.request)
-    : state = ReplyState.streaming;
+  AssistantTurn._start(AssistantRequest request)
+    : _request = request,
+      preview = request.attachment?.preview,
+      state = ReplyState.streaming;
   AssistantTurn._complete(AssistantMessage this.message)
-    : request = null,
+    : preview = null,
       state = ReplyState.complete;
 
-  final AssistantRequest? request;
+  AssistantRequest? _request;
+  AssistantRequest? get request => _request;
+  final Uint8List? preview;
   AssistantMessage? message;
   ReplyState state;
   String? error;
+  bool get awaitingImage =>
+      request?.attachment != null && _partial.isEmpty && message == null;
   final _partial = StringBuffer();
 
   String get question => message?.question ?? request!.question;
@@ -44,7 +51,11 @@ class AssistantController extends ChangeNotifier {
   bool get streaming => _active != null;
   bool get switching => _switching;
 
-  void send(String question, {String? directAnswerTo}) {
+  void send(
+    String question, {
+    String? directAnswerTo,
+    ImageAttachment? attachment,
+  }) {
     if (streaming || switching || question.trim().isEmpty) {
       return;
     }
@@ -56,6 +67,7 @@ class AssistantController extends ChangeNotifier {
         deepThinking: deepThinking,
         webSearch: webSearch,
         directAnswerTo: directAnswerTo,
+        attachment: attachment,
       ),
     );
   }
@@ -115,6 +127,7 @@ class AssistantController extends ChangeNotifier {
             sources: event.sources,
           );
           turn._partial.clear();
+          turn._request = null;
           libraryRevision++;
           _finish(ReplyState.complete);
       }
