@@ -1,6 +1,12 @@
-# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手、B3a–B3d 学习工具与 B4 个人中心
+# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手、B3a–B3d 学习工具、B4 个人中心与 B5 早报看板
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
+
+## B5 早报看板
+
+AI 助手聊天区共用一条横幅：优先显示最新早报的日期和首条标题，否则显示汕头看板日期和天气，两者都没有时隐藏。进入 `/briefing` 后仅显示有数据的分段，返回保留对话和草稿。早报可按板块筛选、展开全文，Web 可在新标签页打开 HTTP(S) 原文。汕头看板按可用字段展示实况、日出日落、指标、预报、行程、展会及出行建议。
+
+通过 `LinverseApp.briefingRepository` 注入 `BriefingRepository`。`latestBriefing()` 和 `latestShantouBoard()` 独立返回最新一期或 `null`，日期为 `YYYY-MM-DD`，横幅和详情复用请求。默认仓库与原生外链未接入，不伪造数据。测试见 `test/briefing_test.dart`。
 
 ## B4 个人中心
 

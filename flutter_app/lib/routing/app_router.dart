@@ -7,6 +7,8 @@ import '../auth/login_page.dart';
 import '../auth/recover_page.dart';
 import '../auth/register_page.dart';
 import '../auth/repository.dart';
+import '../briefing/briefing_page.dart';
+import '../briefing/repository.dart';
 import '../diagnosis/diagnosis_page.dart';
 import '../diagnosis/repository.dart';
 import '../dictionary/repository.dart';
@@ -37,6 +39,7 @@ abstract final class AppRouter {
       },
       final path when authPaths.contains(path) => path,
       '/assistant' ||
+      '/briefing' ||
       '/tools' ||
       '/me' ||
       '/diagnosis' => uri.path.substring(1),
@@ -46,6 +49,8 @@ abstract final class AppRouter {
 
   static List<Route<dynamic>> initialRoutes(
     String name, {
+    BriefingRepository briefingRepository =
+        const UnavailableBriefingRepository(),
     ProfileRepository profileRepository = const UnavailableProfileRepository(),
     ProfilePreferences? preferences,
     ValueNotifier<ModelOption>? model,
@@ -60,9 +65,14 @@ abstract final class AppRouter {
         const UnavailableAssistantRepository(),
     PlatformAdapter platform = const PlatformAdapter(),
   }) => [
-    for (final route in [if (_target(name) == 'diagnosis') '/?tab=tools', name])
+    for (final route in [
+      if (_target(name) == 'diagnosis') '/?tab=tools',
+      if (_target(name) == 'briefing') '/assistant',
+      name,
+    ])
       generate(
         RouteSettings(name: route),
+        briefingRepository: briefingRepository,
         profileRepository: profileRepository,
         preferences: preferences,
         model: model,
@@ -78,6 +88,8 @@ abstract final class AppRouter {
 
   static Route<void> generate(
     RouteSettings settings, {
+    BriefingRepository briefingRepository =
+        const UnavailableBriefingRepository(),
     ProfileRepository profileRepository = const UnavailableProfileRepository(),
     ProfilePreferences? preferences,
     ValueNotifier<ModelOption>? model,
@@ -109,6 +121,14 @@ abstract final class AppRouter {
         '/register' => RegisterPage(repository: repository),
         '/recover' => RecoverPage(repository: repository),
         '/account' => AccountPage(repository: repository),
+        'briefing' => BriefingPage(
+          repository: briefingRepository,
+          platform: platform,
+          initial: switch (settings.arguments) {
+            final BriefingEntry entry => entry,
+            _ => null,
+          },
+        ),
         'diagnosis' =>
           model == null
               ? diagnosis(context, builtInModels.options.first.name)
@@ -118,6 +138,7 @@ abstract final class AppRouter {
                       diagnosis(context, option.name),
                 ),
         _ => AppShell(
+          briefingRepository: briefingRepository,
           tab: parseTab(target),
           authRepository:
               identical(repository, const UnavailableAuthRepository())

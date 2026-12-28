@@ -10,6 +10,11 @@ class DefaultAdapter implements PlatformAdapter {
   const DefaultAdapter();
 
   @override
+  Future<void> openExternal(Uri uri) async {
+    web.window.open(uri.toString(), '_blank', 'noopener,noreferrer');
+  }
+
+  @override
   Future<PickedFile?> pickFile() async {
     final input = web.HTMLInputElement()
       ..type = 'file'

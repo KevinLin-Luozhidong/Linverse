@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'assistant/models.dart';
 import 'assistant/repository.dart';
 import 'auth/repository.dart';
+import 'briefing/repository.dart';
 import 'diagnosis/repository.dart';
 import 'dictionary/repository.dart';
 import 'kb/repository.dart';
@@ -22,6 +23,7 @@ class LinverseApp extends StatefulWidget {
     this.toolsRepository = const UnavailableToolsRepository(),
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
     this.kbRepository = const UnavailableKbRepository(),
+    this.briefingRepository = const UnavailableBriefingRepository(),
     this.diagnosisRepository = const UnavailableDiagnosisRepository(),
     this.profileRepository = const UnavailableProfileRepository(),
     this.platform = const PlatformAdapter(),
@@ -31,6 +33,7 @@ class LinverseApp extends StatefulWidget {
   final ToolsRepository toolsRepository;
   final DictionaryRepository dictionaryRepository;
   final KbRepository kbRepository;
+  final BriefingRepository briefingRepository;
   final DiagnosisRepository diagnosisRepository;
   final ProfileRepository profileRepository;
   final PlatformAdapter platform;
@@ -75,6 +78,7 @@ class _LinverseAppState extends State<LinverseApp> {
                 : '/?${uri.query}'),
         onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
           name,
+          briefingRepository: widget.briefingRepository,
           profileRepository: widget.profileRepository,
           preferences: preferences,
           model: model,
@@ -88,6 +92,7 @@ class _LinverseAppState extends State<LinverseApp> {
         ),
         onGenerateRoute: (settings) => AppRouter.generate(
           settings,
+          briefingRepository: widget.briefingRepository,
           profileRepository: widget.profileRepository,
           preferences: preferences,
           model: model,

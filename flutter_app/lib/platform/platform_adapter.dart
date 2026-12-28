@@ -7,6 +7,7 @@ abstract interface class PlatformAdapter {
   Future<PickedFile?> pickFile();
   Future<void> copyText(String text);
   Future<void> shareText(String text);
+  Future<void> openExternal(Uri uri);
 }
 
 class PlaceholderAdapter implements PlatformAdapter {
@@ -20,4 +21,8 @@ class PlaceholderAdapter implements PlatformAdapter {
 
   @override
   Future<void> shareText(String text) async => throw UnsupportedError('分享尚未接入');
+
+  @override
+  Future<void> openExternal(Uri uri) async =>
+      throw UnsupportedError('外部链接尚未接入');
 }

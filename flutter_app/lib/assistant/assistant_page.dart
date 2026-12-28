@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../briefing/briefing_page.dart';
+import '../briefing/repository.dart';
 import '../platform/image_attachment.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
@@ -16,6 +18,7 @@ class AssistantPage extends StatefulWidget {
   const AssistantPage({
     super.key,
     this.repository = const UnavailableAssistantRepository(),
+    this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
     this.navigationRail,
     this.model,
@@ -24,6 +27,7 @@ class AssistantPage extends StatefulWidget {
   });
 
   final AssistantRepository repository;
+  final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
   final Widget? navigationRail;
   final ValueNotifier<ModelOption>? model;
@@ -187,6 +191,7 @@ class _AssistantPageState extends State<AssistantPage> {
             ],
           ),
         ),
+        BriefingPage.strip(repository: widget.briefingRepository),
         if (chat.switching) const LinearProgressIndicator(),
         if (chat.favoriteId != null)
           Text(

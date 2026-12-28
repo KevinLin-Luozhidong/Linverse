@@ -4,6 +4,7 @@ import '../assistant/assistant_page.dart';
 import '../assistant/models.dart';
 import '../assistant/repository.dart';
 import '../auth/repository.dart' show AuthRepository;
+import '../briefing/repository.dart';
 import '../dictionary/repository.dart';
 import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
@@ -37,6 +38,7 @@ class AppShell extends StatelessWidget {
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
     this.kbRepository = const UnavailableKbRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
+    this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
   });
 
@@ -50,6 +52,7 @@ class AppShell extends StatelessWidget {
   final DictionaryRepository dictionaryRepository;
   final KbRepository kbRepository;
   final AssistantRepository assistantRepository;
+  final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
 
   @override
@@ -97,6 +100,7 @@ class AppShell extends StatelessWidget {
         model: model,
         explanationTopic: explanationTopic,
         repository: assistantRepository,
+        briefingRepository: briefingRepository,
         platform: platform,
         navigationRail: rail,
         bottomNavigationBar: bar,
