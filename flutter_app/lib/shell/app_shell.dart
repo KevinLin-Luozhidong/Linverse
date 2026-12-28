@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../assistant/assistant_page.dart';
 import '../assistant/models.dart';
 import '../assistant/repository.dart';
+import '../auth/repository.dart' show AuthRepository;
 import '../dictionary/repository.dart';
 import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
+import '../profile/preferences.dart';
+import '../profile/profile_page.dart';
+import '../profile/repository.dart';
 import '../theme/tokens.dart';
 import '../tools/repository.dart';
 import '../tools/tools_home.dart';
@@ -25,6 +29,9 @@ class AppShell extends StatelessWidget {
     super.key,
     required this.tab,
     this.model,
+    this.preferences,
+    this.authRepository,
+    this.profileRepository = const UnavailableProfileRepository(),
     this.explanationTopic,
     this.toolsRepository = const UnavailableToolsRepository(),
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
@@ -34,6 +41,9 @@ class AppShell extends StatelessWidget {
   });
 
   final AppTab tab;
+  final ProfilePreferences? preferences;
+  final AuthRepository? authRepository;
+  final ProfileRepository profileRepository;
   final ValueNotifier<ModelOption>? model;
   final String? explanationTopic;
   final ToolsRepository toolsRepository;
@@ -106,29 +116,11 @@ class AppShell extends StatelessWidget {
                       dictionaryRepository: dictionaryRepository,
                       kbRepository: kbRepository,
                     )
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: Tokens.contentWidth(width),
-                        ),
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.all(16),
-                          children: [
-                            Text(
-                              '${tab.label}占位页',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            if (tab == AppTab.me)
-                              ListTile(
-                                title: const Text('账号设置'),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => navigator.pushNamed('/account'),
-                              ),
-                          ],
-                        ),
-                      ),
+                  : ProfilePage(
+                      authRepository: authRepository,
+                      repository: profileRepository,
+                      preferences: preferences,
+                      desktop: desktop,
                     ),
             ),
           ],

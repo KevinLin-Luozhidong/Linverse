@@ -12,6 +12,8 @@ import '../diagnosis/repository.dart';
 import '../dictionary/repository.dart';
 import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
+import '../profile/preferences.dart';
+import '../profile/repository.dart';
 import '../shell/app_shell.dart';
 import '../tools/repository.dart';
 
@@ -44,6 +46,8 @@ abstract final class AppRouter {
 
   static List<Route<dynamic>> initialRoutes(
     String name, {
+    ProfileRepository profileRepository = const UnavailableProfileRepository(),
+    ProfilePreferences? preferences,
     ValueNotifier<ModelOption>? model,
     DiagnosisRepository diagnosisRepository =
         const UnavailableDiagnosisRepository(),
@@ -59,6 +63,8 @@ abstract final class AppRouter {
     for (final route in [if (_target(name) == 'diagnosis') '/?tab=tools', name])
       generate(
         RouteSettings(name: route),
+        profileRepository: profileRepository,
+        preferences: preferences,
         model: model,
         diagnosisRepository: diagnosisRepository,
         dictionaryRepository: dictionaryRepository,
@@ -72,6 +78,8 @@ abstract final class AppRouter {
 
   static Route<void> generate(
     RouteSettings settings, {
+    ProfileRepository profileRepository = const UnavailableProfileRepository(),
+    ProfilePreferences? preferences,
     ValueNotifier<ModelOption>? model,
     DiagnosisRepository diagnosisRepository =
         const UnavailableDiagnosisRepository(),
@@ -111,6 +119,12 @@ abstract final class AppRouter {
                 ),
         _ => AppShell(
           tab: parseTab(target),
+          authRepository:
+              identical(repository, const UnavailableAuthRepository())
+              ? null
+              : repository,
+          profileRepository: profileRepository,
+          preferences: preferences,
           dictionaryRepository: dictionaryRepository,
           kbRepository: kbRepository,
           toolsRepository: toolsRepository,

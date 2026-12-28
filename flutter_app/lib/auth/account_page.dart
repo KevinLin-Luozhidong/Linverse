@@ -144,28 +144,31 @@ class _AccountState extends AuthState<AccountPage> {
       );
     }
     if (edit == null) {
-      return screen('账号设置', '管理你的个人资料和登录安全。', [
-        Column(
-          spacing: 0,
-          children: [
-            row('用户名', value: current.username),
-            const Divider(),
-            row('邮箱', value: current.email),
-            const Divider(),
-            row('昵称', value: current.nickname ?? '未设置'),
-            const Divider(),
-            row('修改密码', action: () => select(_Edit.password)),
-            const Divider(),
-            row('修改用户名', action: () => select(_Edit.username)),
-            const Divider(),
-            row('换绑邮箱', action: () => select(_Edit.email)),
-            const Divider(),
-            row('退出登录', action: () => logout(false)),
-            const Divider(),
-            row('退出所有设备', action: () => logout(true)),
-          ],
-        ),
-      ]);
+      return PopScope(
+        canPop: !busy,
+        child: screen('账号设置', '管理你的个人资料和登录安全。', [
+          Column(
+            spacing: 0,
+            children: [
+              row('用户名', value: current.username),
+              const Divider(),
+              row('邮箱', value: current.email),
+              const Divider(),
+              row('昵称', value: current.nickname ?? '未设置'),
+              const Divider(),
+              row('修改密码', action: () => select(_Edit.password)),
+              const Divider(),
+              row('修改用户名', action: () => select(_Edit.username)),
+              const Divider(),
+              row('换绑邮箱', action: () => select(_Edit.email)),
+              const Divider(),
+              row('退出登录', action: () => logout(false)),
+              const Divider(),
+              row('退出所有设备', action: () => logout(true)),
+            ],
+          ),
+        ], back: busy ? () {} : null),
+      );
     }
     return PopScope(
       canPop: false,

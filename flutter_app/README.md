@@ -1,6 +1,14 @@
-# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a–B3d 学习工具
+# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手、B3a–B3d 学习工具与 B4 个人中心
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
+
+## B4 个人中心
+
+`?tab=me` 或 `/me` 展示个人资料、学习报告、会话收藏与设置，桌面双栏。通过 `LinverseApp.profileRepository` 注入 `ProfileRepository`；默认未接入，加载失败可重试，不伪造统计或空收藏。账号设置直接打开 B1 `/account`，不依赖资料加载。
+
+从账号设置返回时重新加载资料、报告和收藏，加载中或失败时不展示上次结果。注入账号服务后，每次读取资料前先检查当前账号；已退出时不再请求资料。
+
+主题初始跟随系统，深浅色、字号及通知偏好在本次运行内跨标签保留，不持久化、不调用推送服务。测试见 `test/profile_test.dart`。
 
 ## B3a 学习工具
 

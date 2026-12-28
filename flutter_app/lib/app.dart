@@ -8,6 +8,8 @@ import 'diagnosis/repository.dart';
 import 'dictionary/repository.dart';
 import 'kb/repository.dart';
 import 'platform/platform_adapter.dart';
+import 'profile/preferences.dart';
+import 'profile/repository.dart';
 import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
 import 'tools/repository.dart';
@@ -21,6 +23,7 @@ class LinverseApp extends StatefulWidget {
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
     this.kbRepository = const UnavailableKbRepository(),
     this.diagnosisRepository = const UnavailableDiagnosisRepository(),
+    this.profileRepository = const UnavailableProfileRepository(),
     this.platform = const PlatformAdapter(),
   });
   final AuthRepository repository;
@@ -29,6 +32,7 @@ class LinverseApp extends StatefulWidget {
   final DictionaryRepository dictionaryRepository;
   final KbRepository kbRepository;
   final DiagnosisRepository diagnosisRepository;
+  final ProfileRepository profileRepository;
   final PlatformAdapter platform;
 
   @override
@@ -37,10 +41,12 @@ class LinverseApp extends StatefulWidget {
 
 class _LinverseAppState extends State<LinverseApp> {
   final model = ValueNotifier(builtInModels.options.first);
+  final preferences = ProfilePreferences();
 
   @override
   void dispose() {
     model.dispose();
+    preferences.dispose();
     super.dispose();
   }
 
@@ -48,38 +54,51 @@ class _LinverseAppState extends State<LinverseApp> {
   Widget build(BuildContext context) {
     final uri = kIsWeb ? Uri.base : Uri();
     final path = AppRouter.authPaths.contains(uri.path) ? uri.path : null;
-    return MaterialApp(
-      title: 'Linverse',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
-      initialRoute:
-          path ??
-          (uri.query.isEmpty || uri.fragment.startsWith('/')
-              ? null
-              : '/?${uri.query}'),
-      onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
-        name,
-        model: model,
-        diagnosisRepository: widget.diagnosisRepository,
-        dictionaryRepository: widget.dictionaryRepository,
-        kbRepository: widget.kbRepository,
-        repository: widget.repository,
-        toolsRepository: widget.toolsRepository,
-        assistantRepository: widget.assistantRepository,
-        platform: widget.platform,
-      ),
-      onGenerateRoute: (settings) => AppRouter.generate(
-        settings,
-        model: model,
-        diagnosisRepository: widget.diagnosisRepository,
-        dictionaryRepository: widget.dictionaryRepository,
-        kbRepository: widget.kbRepository,
-        repository: widget.repository,
-        toolsRepository: widget.toolsRepository,
-        assistantRepository: widget.assistantRepository,
-        platform: widget.platform,
+    return ListenableBuilder(
+      listenable: preferences,
+      builder: (context, child) => MaterialApp(
+        title: 'Linverse',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: preferences.mode,
+        builder: (context, child) => preferences.size == FontSize.standard
+            ? child!
+            : MediaQuery.withClampedTextScaling(
+                minScaleFactor: preferences.size.scale,
+                child: child!,
+              ),
+        initialRoute:
+            path ??
+            (uri.query.isEmpty || uri.fragment.startsWith('/')
+                ? null
+                : '/?${uri.query}'),
+        onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
+          name,
+          profileRepository: widget.profileRepository,
+          preferences: preferences,
+          model: model,
+          diagnosisRepository: widget.diagnosisRepository,
+          dictionaryRepository: widget.dictionaryRepository,
+          kbRepository: widget.kbRepository,
+          repository: widget.repository,
+          toolsRepository: widget.toolsRepository,
+          assistantRepository: widget.assistantRepository,
+          platform: widget.platform,
+        ),
+        onGenerateRoute: (settings) => AppRouter.generate(
+          settings,
+          profileRepository: widget.profileRepository,
+          preferences: preferences,
+          model: model,
+          diagnosisRepository: widget.diagnosisRepository,
+          dictionaryRepository: widget.dictionaryRepository,
+          kbRepository: widget.kbRepository,
+          repository: widget.repository,
+          toolsRepository: widget.toolsRepository,
+          assistantRepository: widget.assistantRepository,
+          platform: widget.platform,
+        ),
       ),
     );
   }

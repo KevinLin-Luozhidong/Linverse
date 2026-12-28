@@ -34,7 +34,7 @@ void main() {
         'AI助手' => '今天想学点什么？',
         '学习工具' => '我的学习工具',
         '查漏补缺' => '查漏补缺服务尚未接入',
-        _ => '${entry.value}占位页',
+        _ => '个人中心服务尚未接入',
       };
       expect(find.text(title), findsOneWidget);
       if (entry.value == '查漏补缺') {

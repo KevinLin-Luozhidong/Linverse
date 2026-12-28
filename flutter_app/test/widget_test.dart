@@ -20,7 +20,7 @@ void main() {
           find.text(switch (label) {
             'AI助手' => '今天想学点什么？',
             '学习工具' => '我的学习工具',
-            _ => '$label占位页',
+            _ => '个人中心服务尚未接入',
           }),
           findsOneWidget,
         );
