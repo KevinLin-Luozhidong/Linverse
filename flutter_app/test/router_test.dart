@@ -33,6 +33,7 @@ void main() {
       final title = switch (entry.value) {
         'AI助手' => '今天想学点什么？',
         '学习工具' => '我的学习工具',
+        '查漏补缺' => '查漏补缺服务尚未接入',
         _ => '${entry.value}占位页',
       };
       expect(find.text(title), findsOneWidget);

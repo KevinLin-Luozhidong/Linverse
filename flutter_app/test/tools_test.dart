@@ -229,19 +229,13 @@ void main() {
     expect(find.text('添加图片'), findsOneWidget);
   });
 
-  testWidgets('五卡与下一批入口返回，默认仓库不伪造空态或保存', (tester) async {
+  testWidgets('五卡入口返回，默认仓库不伪造空态或保存', (tester) async {
     await tester.openTools(const UnavailableToolsRepository());
     expect(find.byType(Card), findsNWidgets(5));
     for (final title in ['词典', '知识库', '查漏补缺', '错题本', '笔记本']) {
       await tester.tapLabel(title);
       expect(
-        find.text(
-          title == '词典' || title == '知识库'
-              ? '$title服务尚未接入'
-              : title.endsWith('本')
-              ? '学习工具服务尚未接入'
-              : '下一批开放',
-        ),
+        find.text(title.endsWith('本') ? '学习工具服务尚未接入' : '$title服务尚未接入'),
         findsOneWidget,
       );
       if (title == '笔记本') {

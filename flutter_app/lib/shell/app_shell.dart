@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../assistant/assistant_page.dart';
+import '../assistant/models.dart';
 import '../assistant/repository.dart';
 import '../dictionary/repository.dart';
 import '../kb/repository.dart';
@@ -23,7 +24,8 @@ class AppShell extends StatelessWidget {
   const AppShell({
     super.key,
     required this.tab,
-    this.diagnosis = false,
+    this.model,
+    this.explanationTopic,
     this.toolsRepository = const UnavailableToolsRepository(),
     this.dictionaryRepository = const UnavailableDictionaryRepository(),
     this.kbRepository = const UnavailableKbRepository(),
@@ -32,7 +34,8 @@ class AppShell extends StatelessWidget {
   });
 
   final AppTab tab;
-  final bool diagnosis;
+  final ValueNotifier<ModelOption>? model;
+  final String? explanationTopic;
   final ToolsRepository toolsRepository;
   final DictionaryRepository dictionaryRepository;
   final KbRepository kbRepository;
@@ -49,9 +52,6 @@ class AppShell extends StatelessWidget {
 
     void select(int index) {
       final next = AppTab.values[index];
-      if (diagnosis) {
-        navigator.pop();
-      }
       if (next != tab) {
         navigator.pushReplacementNamed('/?tab=${next.name}');
       }
@@ -84,6 +84,8 @@ class AppShell extends StatelessWidget {
           );
     if (tab == AppTab.assistant) {
       return AssistantPage(
+        model: model,
+        explanationTopic: explanationTopic,
         repository: assistantRepository,
         platform: platform,
         navigationRail: rail,
@@ -92,13 +94,12 @@ class AppShell extends StatelessWidget {
     }
 
     return Scaffold(
-      appBar: diagnosis ? AppBar(title: const Text('查漏补缺')) : null,
       body: SafeArea(
         child: Row(
           children: [
             if (rail != null) rail,
             Expanded(
-              child: tab == AppTab.tools && !diagnosis
+              child: tab == AppTab.tools
                   ? ToolsHome(
                       repository: toolsRepository,
                       platform: platform,
@@ -115,7 +116,7 @@ class AppShell extends StatelessWidget {
                           padding: const EdgeInsets.all(16),
                           children: [
                             Text(
-                              diagnosis ? '查漏补缺占位页' : '${tab.label}占位页',
+                              '${tab.label}占位页',
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineSmall,
                             ),
@@ -125,8 +126,6 @@ class AppShell extends StatelessWidget {
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => navigator.pushNamed('/account'),
                               ),
-                            if (diagnosis)
-                              const Text('下一批开放', textAlign: TextAlign.center),
                           ],
                         ),
                       ),

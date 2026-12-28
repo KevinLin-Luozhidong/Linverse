@@ -18,12 +18,16 @@ class AssistantPage extends StatefulWidget {
     this.repository = const UnavailableAssistantRepository(),
     this.platform = const PlatformAdapter(),
     this.navigationRail,
+    this.model,
+    this.explanationTopic,
     this.bottomNavigationBar,
   });
 
   final AssistantRepository repository;
   final PlatformAdapter platform;
   final Widget? navigationRail;
+  final ValueNotifier<ModelOption>? model;
+  final String? explanationTopic;
   final Widget? bottomNavigationBar;
 
   @override
@@ -93,11 +97,14 @@ class _AssistantPageState extends State<AssistantPage> {
   @override
   void initState() {
     super.initState();
+    final topic = widget.explanationTopic;
+    if (topic != null) input.text = '请讲讲$topic';
     connect();
   }
 
   void connect() {
-    chat = AssistantController(widget.repository)..addListener(changed);
+    chat = AssistantController(widget.repository, selection: widget.model)
+      ..addListener(changed);
     personal = Future.sync(widget.repository.myModels);
   }
 

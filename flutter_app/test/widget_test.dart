@@ -27,7 +27,7 @@ void main() {
         if (label == '学习工具') {
           await tester.tap(find.text('查漏补缺'));
           await tester.pumpAndSettle();
-          expect(find.text('查漏补缺占位页'), findsOneWidget);
+          expect(find.text('查漏补缺服务尚未接入'), findsOneWidget);
           await tester.tap(find.byType(BackButton));
           await tester.pumpAndSettle();
           expect(find.text('我的学习工具'), findsOneWidget);

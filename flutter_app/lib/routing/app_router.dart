@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../assistant/models.dart';
 import '../assistant/repository.dart';
 import '../auth/account_page.dart';
 import '../auth/login_page.dart';
 import '../auth/recover_page.dart';
 import '../auth/register_page.dart';
 import '../auth/repository.dart';
+import '../diagnosis/diagnosis_page.dart';
+import '../diagnosis/repository.dart';
 import '../dictionary/repository.dart';
 import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
@@ -41,6 +44,9 @@ abstract final class AppRouter {
 
   static List<Route<dynamic>> initialRoutes(
     String name, {
+    ValueNotifier<ModelOption>? model,
+    DiagnosisRepository diagnosisRepository =
+        const UnavailableDiagnosisRepository(),
     DictionaryRepository dictionaryRepository =
         const UnavailableDictionaryRepository(),
     KbRepository kbRepository = const UnavailableKbRepository(),
@@ -53,6 +59,8 @@ abstract final class AppRouter {
     for (final route in [if (_target(name) == 'diagnosis') '/?tab=tools', name])
       generate(
         RouteSettings(name: route),
+        model: model,
+        diagnosisRepository: diagnosisRepository,
         dictionaryRepository: dictionaryRepository,
         kbRepository: kbRepository,
         toolsRepository: toolsRepository,
@@ -64,6 +72,9 @@ abstract final class AppRouter {
 
   static Route<void> generate(
     RouteSettings settings, {
+    ValueNotifier<ModelOption>? model,
+    DiagnosisRepository diagnosisRepository =
+        const UnavailableDiagnosisRepository(),
     DictionaryRepository dictionaryRepository =
         const UnavailableDictionaryRepository(),
     KbRepository kbRepository = const UnavailableKbRepository(),
@@ -74,6 +85,15 @@ abstract final class AppRouter {
     PlatformAdapter platform = const PlatformAdapter(),
   }) {
     final target = _target(settings.name);
+    Widget diagnosis(BuildContext context, String name) => DiagnosisPage(
+      repository: diagnosisRepository,
+      modelName: name,
+      onExplain: (topic) {
+        final navigator = Navigator.of(context);
+        navigator.pop();
+        navigator.pushReplacementNamed('/assistant', arguments: (topic: topic));
+      },
+    );
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (context) => switch (target) {
@@ -81,12 +101,24 @@ abstract final class AppRouter {
         '/register' => RegisterPage(repository: repository),
         '/recover' => RecoverPage(repository: repository),
         '/account' => AccountPage(repository: repository),
+        'diagnosis' =>
+          model == null
+              ? diagnosis(context, builtInModels.options.first.name)
+              : ValueListenableBuilder(
+                  valueListenable: model,
+                  builder: (context, option, child) =>
+                      diagnosis(context, option.name),
+                ),
         _ => AppShell(
           tab: parseTab(target),
           dictionaryRepository: dictionaryRepository,
           kbRepository: kbRepository,
           toolsRepository: toolsRepository,
-          diagnosis: target == 'diagnosis',
+          model: model,
+          explanationTopic: switch (settings.arguments) {
+            (topic: final String topic) => topic,
+            _ => null,
+          },
           assistantRepository: assistantRepository,
           platform: platform,
         ),

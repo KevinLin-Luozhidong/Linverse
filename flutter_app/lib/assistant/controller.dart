@@ -33,11 +33,18 @@ class AssistantTurn {
 }
 
 class AssistantController extends ChangeNotifier {
-  AssistantController(this.repository);
+  AssistantController(this.repository, {this.selection});
 
   final AssistantRepository repository;
   final turns = <AssistantTurn>[];
-  ModelOption model = builtInModels.options.first;
+  final ValueNotifier<ModelOption>? selection;
+  ModelOption _model = builtInModels.options.first;
+  ModelOption get model => selection?.value ?? _model;
+  set model(ModelOption value) {
+    _model = value;
+    selection?.value = value;
+  }
+
   bool deepThinking = false;
   bool webSearch = false;
   String? conversationId;
