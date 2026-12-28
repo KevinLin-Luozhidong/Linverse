@@ -17,7 +17,11 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
         expect(
-          find.text(label == 'AI助手' ? '今天想学点什么？' : '$label占位页'),
+          find.text(switch (label) {
+            'AI助手' => '今天想学点什么？',
+            '学习工具' => '我的学习工具',
+            _ => '$label占位页',
+          }),
           findsOneWidget,
         );
         if (label == '学习工具') {
@@ -26,7 +30,7 @@ void main() {
           expect(find.text('查漏补缺占位页'), findsOneWidget);
           await tester.tap(find.byType(BackButton));
           await tester.pumpAndSettle();
-          expect(find.text('学习工具占位页'), findsOneWidget);
+          expect(find.text('我的学习工具'), findsOneWidget);
         }
       }
     });

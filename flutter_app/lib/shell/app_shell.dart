@@ -4,6 +4,8 @@ import '../assistant/assistant_page.dart';
 import '../assistant/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
+import '../tools/repository.dart';
+import '../tools/tools_home.dart';
 
 enum AppTab {
   assistant('AI助手', Icons.chat_outlined),
@@ -20,12 +22,14 @@ class AppShell extends StatelessWidget {
     super.key,
     required this.tab,
     this.diagnosis = false,
+    this.toolsRepository = const UnavailableToolsRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.platform = const PlatformAdapter(),
   });
 
   final AppTab tab;
   final bool diagnosis;
+  final ToolsRepository toolsRepository;
   final AssistantRepository assistantRepository;
   final PlatformAdapter platform;
 
@@ -88,36 +92,34 @@ class AppShell extends StatelessWidget {
           children: [
             if (rail != null) rail,
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: Tokens.contentWidth(width),
-                  ),
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      Text(
-                        diagnosis ? '查漏补缺占位页' : '${tab.label}占位页',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineSmall,
+              child: tab == AppTab.tools && !diagnosis
+                  ? ToolsHome(repository: toolsRepository, platform: platform)
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: Tokens.contentWidth(width),
+                        ),
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            Text(
+                              diagnosis ? '查漏补缺占位页' : '${tab.label}占位页',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            if (tab == AppTab.me)
+                              ListTile(
+                                title: const Text('账号设置'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => navigator.pushNamed('/account'),
+                              ),
+                            if (diagnosis)
+                              const Text('下一批开放', textAlign: TextAlign.center),
+                          ],
+                        ),
                       ),
-                      if (tab == AppTab.me)
-                        ListTile(
-                          title: const Text('账号设置'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => navigator.pushNamed('/account'),
-                        ),
-                      if (tab == AppTab.tools && !diagnosis)
-                        ListTile(
-                          title: const Text('查漏补缺'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => navigator.pushNamed('/?tab=diagnosis'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ],
         ),

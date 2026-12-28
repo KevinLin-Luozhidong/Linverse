@@ -30,12 +30,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final title = entry.value == 'AI助手' ? '今天想学点什么？' : '${entry.value}占位页';
+      final title = switch (entry.value) {
+        'AI助手' => '今天想学点什么？',
+        '学习工具' => '我的学习工具',
+        _ => '${entry.value}占位页',
+      };
       expect(find.text(title), findsOneWidget);
       if (entry.value == '查漏补缺') {
         await tester.pageBack();
         await tester.pumpAndSettle();
-        expect(find.text('学习工具占位页'), findsOneWidget);
+        expect(find.text('我的学习工具'), findsOneWidget);
       }
     });
   }

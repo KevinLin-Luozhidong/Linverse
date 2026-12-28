@@ -8,6 +8,7 @@ import '../auth/register_page.dart';
 import '../auth/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../shell/app_shell.dart';
+import '../tools/repository.dart';
 
 AppTab parseTab(String? value) => switch (value) {
   'tools' || 'diagnosis' => AppTab.tools,
@@ -38,6 +39,7 @@ abstract final class AppRouter {
 
   static List<Route<dynamic>> initialRoutes(
     String name, {
+    ToolsRepository toolsRepository = const UnavailableToolsRepository(),
     AuthRepository repository = const UnavailableAuthRepository(),
     AssistantRepository assistantRepository =
         const UnavailableAssistantRepository(),
@@ -46,6 +48,7 @@ abstract final class AppRouter {
     for (final route in [if (_target(name) == 'diagnosis') '/?tab=tools', name])
       generate(
         RouteSettings(name: route),
+        toolsRepository: toolsRepository,
         repository: repository,
         assistantRepository: assistantRepository,
         platform: platform,
@@ -54,6 +57,7 @@ abstract final class AppRouter {
 
   static Route<void> generate(
     RouteSettings settings, {
+    ToolsRepository toolsRepository = const UnavailableToolsRepository(),
     AuthRepository repository = const UnavailableAuthRepository(),
     AssistantRepository assistantRepository =
         const UnavailableAssistantRepository(),
@@ -69,6 +73,7 @@ abstract final class AppRouter {
         '/account' => AccountPage(repository: repository),
         _ => AppShell(
           tab: parseTab(target),
+          toolsRepository: toolsRepository,
           diagnosis: target == 'diagnosis',
           assistantRepository: assistantRepository,
           platform: platform,

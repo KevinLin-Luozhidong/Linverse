@@ -6,16 +6,19 @@ import 'auth/repository.dart';
 import 'platform/platform_adapter.dart';
 import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
+import 'tools/repository.dart';
 
 class LinverseApp extends StatelessWidget {
   const LinverseApp({
     super.key,
     this.repository = const UnavailableAuthRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
+    this.toolsRepository = const UnavailableToolsRepository(),
     this.platform = const PlatformAdapter(),
   });
   final AuthRepository repository;
   final AssistantRepository assistantRepository;
+  final ToolsRepository toolsRepository;
   final PlatformAdapter platform;
 
   @override
@@ -36,12 +39,14 @@ class LinverseApp extends StatelessWidget {
       onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
         name,
         repository: repository,
+        toolsRepository: toolsRepository,
         assistantRepository: assistantRepository,
         platform: platform,
       ),
       onGenerateRoute: (settings) => AppRouter.generate(
         settings,
         repository: repository,
+        toolsRepository: toolsRepository,
         assistantRepository: assistantRepository,
         platform: platform,
       ),

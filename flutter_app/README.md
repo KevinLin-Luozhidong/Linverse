@@ -1,6 +1,14 @@
-# Linverse · 阶段 1 Flutter：B1 账号页与 B2a–B2d AI助手
+# Linverse · 阶段 1 Flutter：B1 账号页、B2a–B2d AI助手与 B3a 学习工具
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
+
+## B3a 学习工具
+
+`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 可注入 `toolsRepository`。默认 `UnavailableToolsRepository` 的读取、保存和删除均抛出 `ToolsUnavailable`，不联网、不持久化，不以空列表或写入成功替代未接入。内存 fake 仅用于测试。
+
+- `lib/tools/repository.dart`：读取返回各自完整列表（含归档），每条记录须有稳定 `id` 和 `updatedAt`。`save` 无 ID 时新建、有 ID 时更新，仓库负责生成 ID 和更新时间；写操作确认成功后页面重新读取。筛选和排序在本地进行。
+- 错题按科目筛选、按更新时间排序；单图附件沿用 `PlatformAdapter.pickFile`、`ImageAttachment.fromFile` 与 `ImageCropPage`，不上传。笔记标签以中英文逗号分隔，去重后筛选，置顶优先，再按更新时间倒序。
+- 词典、知识库、查漏补缺仅提供可返回的下一批占位页。
 
 ## B2a AI助手
 
