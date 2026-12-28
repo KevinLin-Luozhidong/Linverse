@@ -339,22 +339,37 @@ class _DictSpinState extends State<DictSpin>
     return Center(
       child: RotationTransition(
         turns: _controller,
-        child: Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border(
-              top: BorderSide(color: colors.blue, width: 3),
-              right: BorderSide(color: track, width: 3),
-              bottom: BorderSide(color: track, width: 3),
-              left: BorderSide(color: track, width: 3),
-            ),
-          ),
+        child: CustomPaint(
+          size: const Size.square(26),
+          painter: _DictSpinPainter(colors.blue, track),
         ),
       ),
     );
   }
+}
+
+class _DictSpinPainter extends CustomPainter {
+  const _DictSpinPainter(this.active, this.track);
+  final Color active;
+  final Color track;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = track;
+    canvas.drawCircle(size.center(Offset.zero), size.width / 2 - 1.5, base);
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = active;
+    canvas.drawArc(rect.deflate(1.5), -1.5708, 1.5708, false, arc);
+  }
+  @override
+  bool shouldRepaint(_DictSpinPainter old) =>
+      old.active != active || old.track != track;
 }
 
 /// .empty：padding 56px 24px、ink3；.empty-icon 64px 圆 blue-soft/blue

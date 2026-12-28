@@ -220,12 +220,12 @@ class _BookPageState extends State<BookPage> {
       batchBusy = false;
       if (failed.isEmpty) selectMode = false;
     });
+    reload();
     showToast(
       failed.isEmpty
           ? '已删除 $okCount 条'
           : '删除 $okCount 条，${failed.length} 条失败可重试',
     );
-    reload();
   }
 
   Future<void> batchArchive(List<Note> shown) async {

@@ -205,6 +205,8 @@ class _EntryEditorState extends State<EntryEditor> {
       widget.onChanged?.call('已保存');
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
+      } else if (mounted) {
+        setState(() => saving = false);
       }
     } catch (_) {
       if (mounted) {
