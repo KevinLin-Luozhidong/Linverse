@@ -1,0 +1,216 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'repository.dart';
+
+enum ReplyState { streaming, complete, stopped, failed }
+
+class AssistantTurn {
+  AssistantTurn._start(AssistantRequest this.request)
+    : state = ReplyState.streaming;
+  AssistantTurn._complete(AssistantMessage this.message)
+    : request = null,
+      state = ReplyState.complete;
+
+  final AssistantRequest? request;
+  AssistantMessage? message;
+  ReplyState state;
+  String? error;
+  final _partial = StringBuffer();
+
+  String get question => message?.question ?? request!.question;
+  String get modelName => message?.modelName ?? request!.model.name;
+  String get answer => message?.answer ?? _partial.toString();
+}
+
+class AssistantController extends ChangeNotifier {
+  AssistantController(this.repository);
+
+  final AssistantRepository repository;
+  final turns = <AssistantTurn>[];
+  ModelOption model = builtInModels.options.first;
+  bool deepThinking = false;
+  bool webSearch = false;
+  String? conversationId;
+  String? favoriteId;
+  int libraryRevision = 0;
+  bool switching = false;
+  bool _disposed = false;
+  StreamSubscription<AssistantEvent>? _subscription;
+  AssistantTurn? _active;
+
+  bool get streaming => _active != null;
+
+  void send(String question, {String? directAnswerTo}) {
+    if (streaming || switching || question.trim().isEmpty) {
+      return;
+    }
+    _start(
+      AssistantRequest(
+        question: question,
+        conversationId: conversationId,
+        model: model,
+        deepThinking: deepThinking,
+        webSearch: webSearch,
+        directAnswerTo: directAnswerTo,
+      ),
+    );
+  }
+
+  void retry(AssistantTurn turn) {
+    if (streaming ||
+        switching ||
+        turns.lastOrNull != turn ||
+        (turn.state != ReplyState.failed && turn.state != ReplyState.stopped)) {
+      return;
+    }
+    turns.removeLast();
+    _start(turn.request!);
+  }
+
+  void _start(AssistantRequest request) {
+    final turn = AssistantTurn._start(request);
+    turns.add(turn);
+    _active = turn;
+
+    void fail(Object error) {
+      if (_active != turn) {
+        return;
+      }
+      turn.error = AssistantFailure.describe(error);
+      _finish(ReplyState.failed);
+    }
+
+    void receive(AssistantEvent event) {
+      if (_active != turn) {
+        return;
+      }
+      switch (event) {
+        case AssistantToken():
+          turn._partial.write(event.text);
+          notifyListeners();
+        case AssistantError():
+          fail(event.failure);
+        case AssistantDone():
+          final answer = event.text ?? turn.answer;
+          if (answer.trim().isEmpty ||
+              event.messageId.trim().isEmpty ||
+              event.conversationId.trim().isEmpty ||
+              (request.conversationId != null &&
+                  request.conversationId != event.conversationId)) {
+            fail(AssistantFailure.interrupted);
+            return;
+          }
+          conversationId = event.conversationId;
+          turn.message = AssistantMessage(
+            id: event.messageId,
+            question: request.question,
+            modelName: request.model.name,
+            answer: answer,
+            citations: event.citations,
+            candidates: event.candidates,
+            sources: event.sources,
+          );
+          turn._partial.clear();
+          libraryRevision++;
+          _finish(ReplyState.complete);
+      }
+    }
+
+    try {
+      _subscription = repository
+          .ask(request)
+          .listen(
+            receive,
+            onError: fail,
+            onDone: () => fail(AssistantFailure.interrupted),
+          );
+      notifyListeners();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  void _cancel() {
+    _active = null;
+    _subscription?.cancel();
+    _subscription = null;
+  }
+
+  void _finish(ReplyState state) {
+    _active!.state = state;
+    _cancel();
+    notifyListeners();
+  }
+
+  void stop() {
+    if (streaming) {
+      _finish(ReplyState.stopped);
+    }
+  }
+
+  Future<void> open(LibraryItem? item) async {
+    if (switching) {
+      return;
+    }
+    switching = true;
+    notifyListeners();
+    try {
+      final (id, history) = switch (item) {
+        null => (
+          (await repository.createConversation()).id,
+          <AssistantMessage>[],
+        ),
+        ConversationSummary() => (item.id, await repository.messages(item.id)),
+        AssistantFavorite() => (item.conversationId, [item.message]),
+      };
+      if (!_disposed) {
+        _cancel();
+        conversationId = id;
+        favoriteId = item is AssistantFavorite ? item.id : null;
+        turns
+          ..clear()
+          ..addAll(history.map(AssistantTurn._complete));
+        if (item == null) {
+          libraryRevision++;
+        }
+      }
+    } finally {
+      if (!_disposed) {
+        switching = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> delete(Set<String> ids, {required bool favorites}) async {
+    if (favorites) {
+      await repository.deleteFavorites(ids);
+    } else {
+      await repository.deleteConversations(ids);
+    }
+    if (!_disposed && ids.contains(favorites ? favoriteId : conversationId)) {
+      _cancel();
+      conversationId = favoriteId = null;
+      turns.clear();
+      notifyListeners();
+    }
+  }
+
+  Future<void> favorite(AssistantMessage message) async {
+    await repository.favorite(conversationId!, message.id);
+    if (!_disposed) {
+      libraryRevision++;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _cancel();
+    super.dispose();
+  }
+}

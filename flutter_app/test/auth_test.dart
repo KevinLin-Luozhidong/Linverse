@@ -1,0 +1,396 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/app.dart';
+import 'package:linverse_app/auth/repository.dart';
+import 'package:linverse_app/routing/app_router.dart';
+import 'package:linverse_app/theme/app_theme.dart';
+
+const address = 'student@example.org';
+const secret = 'studyMore';
+const student = (email: address, username: 'student', nickname: 'Learner');
+const updated = (message: '资料更新成功', requiresLogin: false);
+
+class FakeAuth extends UnavailableAuthRepository {
+  Account? current;
+  PasswordLogin? login;
+  CodeLogin? codeLogin;
+  ResetPassword? reset;
+  ChangeEmail? changed;
+  bool? all;
+  int registrations = 0;
+  int resends = 0;
+  int verifications = 0;
+  String? validTicket;
+  int sends = 0;
+  Completer<void>? pending;
+  @override
+  Future<Account?> currentAccount() async => current;
+  @override
+  Future<void> loginWithPassword(PasswordLogin request) async {
+    login = request;
+    if (request.password != secret) {
+      throw const AuthFailure(AuthError.credentials);
+    }
+    current = student;
+  }
+
+  @override
+  Future<void> sendLoginCode(String email) async {
+    sends++;
+    await pending?.future;
+  }
+
+  @override
+  Future<void> loginWithCode(CodeLogin request) async {
+    codeLogin = request;
+    current = student;
+  }
+
+  @override
+  Future<void> startRegistration(Registration request) async {
+    registrations++;
+  }
+
+  @override
+  Future<void> resendRegistrationCode(String email) async {
+    resends++;
+    validTicket = null;
+  }
+
+  @override
+  Future<String> verifyRegistration(EmailCode request) async {
+    verifications++;
+    final ticket = 'verified-$verifications';
+    validTicket = ticket;
+    return ticket;
+  }
+
+  @override
+  Future<AuthResult> finishRegistration(Profile request) async {
+    if (request.username == 'taken') {
+      throw const AuthFailure(AuthError.usernameTaken);
+    }
+    if (request.verification != validTicket) {
+      throw const AuthFailure(AuthError.expired);
+    }
+    return (message: '已创建账号', requiresLogin: true);
+  }
+
+  @override
+  Future<void> sendRecoveryCode(String email) async {}
+  @override
+  Future<void> resetPassword(ResetPassword request) async {
+    reset = request;
+  }
+
+  @override
+  Future<AuthResult> changePassword(ChangePassword request) async =>
+      (message: '请重新登录', requiresLogin: true);
+  @override
+  Future<AuthResult> changeUsername(ChangeUsername request) async {
+    current = (email: address, username: request.username, nickname: null);
+    return updated;
+  }
+
+  @override
+  Future<void> sendOldEmailCode(String password) async {}
+  @override
+  Future<void> sendNewEmailCode(
+    ({String password, String email}) request,
+  ) async {}
+  @override
+  Future<AuthResult> changeEmail(ChangeEmail request) async {
+    changed = request;
+    return updated;
+  }
+
+  @override
+  Future<AuthResult> logout({required bool allDevices}) async {
+    all = allDevices;
+    current = null;
+    return (message: '已退出', requiresLogin: true);
+  }
+}
+
+extension on WidgetTester {
+  Future<void> open(String route, AuthRepository repository) async {
+    await binding.setSurfaceSize(const Size(390, 760));
+    addTearDown(() => binding.setSurfaceSize(null));
+    await pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        initialRoute: route,
+        onGenerateInitialRoutes: (name) =>
+            AppRouter.initialRoutes(name, repository: repository),
+        onGenerateRoute: (settings) =>
+            AppRouter.generate(settings, repository: repository),
+      ),
+    );
+    await pumpAndSettle();
+  }
+
+  Future<void> tapLabel(String text) async {
+    final target = find.text(text).last;
+    await ensureVisible(target);
+    await pumpAndSettle();
+    await tap(target);
+    await pumpAndSettle();
+  }
+
+  Future<void> fill(int index, String value) async {
+    final target = find.byType(TextFormField).at(index);
+    await ensureVisible(target);
+    await enterText(target, value);
+    await pumpAndSettle();
+  }
+
+  void expectOnlyRoute(String name) {
+    final route = ModalRoute.of(element(find.byType(Scaffold)))!;
+    expect(route.settings.name, name);
+    expect(route.isFirst, isTrue);
+  }
+
+  Future<void> openRegistrationProfile(AuthRepository repository) async {
+    await open('/register', repository);
+    await fill(0, address);
+    await fill(1, secret);
+    await fill(2, secret);
+    await tapLabel('发送验证码');
+    await fill(0, '012345');
+    await tapLabel('下一步');
+  }
+
+  Future<void> completeRecovery() async {
+    await fill(0, address);
+    await tapLabel('发送验证码');
+    expect(find.text('如符合条件，验证码已发送。'), findsOneWidget);
+    await fill(0, '123456');
+    await fill(1, secret);
+    await fill(2, secret);
+    await tapLabel('重置密码');
+    expect(find.text('密码已重置'), findsOneWidget);
+  }
+}
+
+void main() {
+  testWidgets('默认未接入；个人中心账号入口', (tester) async {
+    await tester.pumpWidget(const LinverseApp());
+    await tester.tapLabel('个人中心');
+    await tester.tapLabel('账号设置');
+    expect(find.text('账号服务尚未接入。'), findsOneWidget);
+    await tester.tapLabel('去登录');
+    await tester.fill(0, address);
+    await tester.fill(1, secret);
+    await tester.tapLabel('登录');
+    expect(find.text('账号服务尚未接入。'), findsOneWidget);
+  });
+  testWidgets('登录标签保留邮箱，失败不枚举，用户名登录成功', (tester) async {
+    final fake = FakeAuth();
+    await tester.open('/login', fake);
+    await tester.fill(0, address);
+    await tester.tapLabel('验证码登录');
+    expect(find.text(address), findsOneWidget);
+    await tester.tapLabel('密码登录');
+    expect(find.text(address), findsOneWidget);
+    await tester.fill(1, 'incorrect');
+    await tester.tapLabel('登录');
+    expect(fake.login?.kind, IdentifierKind.email);
+    expect(find.text('账号或密码错误。'), findsOneWidget);
+    await tester.fill(0, 'student');
+    await tester.fill(1, secret);
+    await tester.tapLabel('记住登录');
+    await tester.tapLabel('登录');
+    expect(fake.login?.kind, IdentifierKind.username);
+    expect(fake.login?.remember, isTrue);
+    tester.expectOnlyRoute('/');
+    expect(find.text('今天想学点什么？'), findsOneWidget);
+  });
+  testWidgets('验证码登录只收邮箱，发码防重入与倒计时', (tester) async {
+    final fake = FakeAuth()..pending = Completer<void>();
+    await tester.open('/login', fake);
+    await tester.tapLabel('验证码登录');
+    await tester.fill(0, 'student');
+    await tester.tapLabel('发送验证码');
+    expect(fake.sends, 0);
+    await tester.fill(0, address);
+    await tester.tap(find.text('发送验证码'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '发送验证码'))
+          .onPressed,
+      isNull,
+    );
+    fake.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('秒后重发'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 60));
+    expect(find.text('发送验证码'), findsOneWidget);
+    await tester.fill(1, '012345');
+    await tester.tapLabel('登录');
+    expect(fake.codeLogin, (email: address, code: '012345', remember: false));
+    expect(fake.registrations, 0);
+    tester.expectOnlyRoute('/');
+  });
+  testWidgets('注册校验、独立重发与返回清空密码', (tester) async {
+    final fake = FakeAuth();
+    await tester.open('/register', fake);
+    await tester.fill(0, address);
+    await tester.fill(1, secret);
+    await tester.fill(2, 'different');
+    await tester.tapLabel('发送验证码');
+    expect(find.text('两次密码不一致。'), findsOneWidget);
+    expect(fake.registrations, 0);
+    await tester.fill(2, secret);
+    await tester.tapLabel('发送验证码');
+    await tester.pump(const Duration(seconds: 60));
+    await tester.tapLabel('重新发送');
+    expect(fake.registrations, 1);
+    expect(fake.resends, 1);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).at(1))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+  });
+  testWidgets('注册冲突只重选用户名，返回保留验证', (tester) async {
+    final fake = FakeAuth();
+    await tester.openRegistrationProfile(fake);
+    await tester.fill(0, 'taken');
+    await tester.tapLabel('完成注册');
+    expect(find.textContaining('已被使用'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tapLabel('下一步');
+    await tester.fill(0, 'student');
+    await tester.tapLabel('完成注册');
+    expect(find.text('欢迎信将由后端自动发送。'), findsOneWidget);
+    expect(fake.registrations, 1);
+    expect(fake.verifications, 1);
+    await tester.tapLabel('开始使用');
+    expect(find.text('密码登录'), findsOneWidget);
+  });
+  testWidgets('注册已验证后重发成功，必须重新输入并验证新码', (tester) async {
+    final fake = FakeAuth();
+    await tester.openRegistrationProfile(fake);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('邮箱已验证。'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 60));
+    await tester.tapLabel('重新发送');
+    expect(fake.resends, 1);
+    expect(find.text('邮箱已验证。'), findsNothing);
+    await tester.tapLabel('下一步');
+    expect(find.text('请输入 6 位数字验证码。'), findsOneWidget);
+    expect(fake.verifications, 1);
+    await tester.fill(0, '654321');
+    await tester.tapLabel('下一步');
+    expect(fake.verifications, 2);
+    await tester.fill(0, 'student');
+    await tester.tapLabel('完成注册');
+    expect(find.text('注册成功'), findsOneWidget);
+  });
+  testWidgets('完成注册时验证过期，回到验证码输入并支持重发和重新验证', (tester) async {
+    final fake = FakeAuth();
+    await tester.openRegistrationProfile(fake);
+    await tester.fill(0, 'student');
+    fake.validTicket = null;
+    await tester.tapLabel('完成注册');
+    expect(find.text('验证已过期，请重新验证。'), findsOneWidget);
+    expect(find.byKey(const ValueKey('code')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 60));
+    await tester.tapLabel('重新发送');
+    expect(fake.resends, 1);
+    await tester.fill(0, '654321');
+    await tester.tapLabel('下一步');
+    expect(fake.verifications, 2);
+    expect(find.text('student'), findsOneWidget);
+    await tester.tapLabel('完成注册');
+    expect(find.text('注册成功'), findsOneWidget);
+  });
+  testWidgets('找回密码要求重新登录', (tester) async {
+    final fake = FakeAuth();
+    await tester.open('/recover', fake);
+    await tester.completeRecovery();
+    expect(fake.reset, (email: address, code: '123456', password: secret));
+    await tester.tapLabel('重新登录');
+    tester.expectOnlyRoute('/login');
+    expect(find.text('密码登录'), findsOneWidget);
+  });
+  testWidgets('直接找回密码后顶部返回进入登录页而非个人中心', (tester) async {
+    await tester.open('/recover', FakeAuth());
+    await tester.completeRecovery();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    tester.expectOnlyRoute('/login');
+  });
+  testWidgets('从个人中心找回密码后系统返回进入登录页并清栈', (tester) async {
+    await tester.open('/?tab=me', FakeAuth());
+    await tester.tapLabel('账号设置');
+    await tester.tapLabel('去登录');
+    await tester.tapLabel('忘记密码？');
+    await tester.completeRecovery();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    tester.expectOnlyRoute('/login');
+  });
+  testWidgets('注入未登录账号，桌面显示学习装饰', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(LinverseApp(repository: FakeAuth()));
+    await tester.tapLabel('个人中心');
+    await tester.tapLabel('账号设置');
+    expect(find.byIcon(Icons.auto_stories_rounded), findsOneWidget);
+    expect(find.text('去登录'), findsOneWidget);
+  });
+  testWidgets('修改用户名、双验证码换绑、改密重新登录', (tester) async {
+    final fake = FakeAuth()..current = student;
+    await tester.open('/account', fake);
+    await tester.tapLabel('修改用户名');
+    await tester.fill(0, 'student2');
+    await tester.fill(1, secret);
+    await tester.tapLabel('保存修改');
+    expect(find.text('student2'), findsOneWidget);
+    await tester.tapLabel('换绑邮箱');
+    await tester.fill(0, secret);
+    await tester.tapLabel('发送旧邮箱验证码');
+    await tester.fill(1, '123456');
+    await tester.fill(2, 'new@example.org');
+    await tester.tapLabel('发送新邮箱验证码');
+    expect(find.textContaining('秒后重发'), findsNWidgets(2));
+    await tester.fill(3, '654321');
+    await tester.tapLabel('保存修改');
+    expect(fake.changed, (
+      password: secret,
+      oldCode: '123456',
+      email: 'new@example.org',
+      newCode: '654321',
+    ));
+    await tester.tapLabel('修改密码');
+    await tester.fill(0, secret);
+    await tester.fill(1, 'updatedSecret');
+    await tester.fill(2, 'updatedSecret');
+    await tester.tapLabel('保存修改');
+    expect(find.text('请重新登录'), findsOneWidget);
+    expect(find.text('去登录'), findsOneWidget);
+  });
+  for (final all in [true, false]) {
+    testWidgets('退出确认 allDevices=$all', (tester) async {
+      final fake = FakeAuth()..current = student;
+      await tester.open('/account', fake);
+      await tester.tapLabel(all ? '退出所有设备' : '退出登录');
+      expect(fake.all, isNull);
+      await tester.tapLabel('确认退出');
+      expect(fake.all, all);
+      expect(find.text('已退出'), findsOneWidget);
+    });
+  }
+}

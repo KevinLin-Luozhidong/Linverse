@@ -1,0 +1,68 @@
+# Linverse · 阶段 1 Flutter：B1 账号页与 B2a AI助手
+
+三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
+
+## B2a AI助手
+
+`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 接受 `assistantRepository` 与 `platform`，独立于 B1 的 `repository`。默认 `UnavailableAssistantRepository` 的读取和写入均报未接入，`ask` 返回未接入错误事件；不生成演示回答、不伪造空历史或写入成功。仅测试注入 fake。
+
+- 模型胶囊先列内置 GPT、智谱（无需填写 Key），再列我的模型和深度思考、联网搜索开关。选择仅影响后续提问的参数，不会发起联网搜索或配置密钥。建议只填入多行草稿，点发送才提交。
+- `lib/assistant/models.dart` 以一次问答为一条 `AssistantMessage`。`AssistantToken` 追加原文；`AssistantDone` 须提供有效会话和消息 ID，有最终正文时替换增量，否则使用累积正文。空回答、会话不符、`AssistantError`、异常或缺少 `done` 的断流均不算完成。停止取消订阅；最后一轮失败或停止后可用原请求重试，不重复插入问题或覆盖新草稿。页面销毁时取消订阅，不做跨路由持久化或断点恢复。
+- 回答正文只用纯文本，保留公式、换行与标记。参考课本只展示仓库返回的已核验引用；未确认候选默认折叠；信息来源只展示名称和地址，不打开外链。前端不核验、抓取或生成引用。
+- 复制与分享走 `PlatformAdapter`；收藏、存错题走仓库；直接回答带原消息 ID 再次调用 `ask`。只有接口成功才反馈成功。真实 AI、历史与收藏存储、错题服务、剪贴板和分享均未接入。拍照与符号键盘入口禁用；这两项和公式组件留到下一批。
+- 手机使用会话 / 收藏抽屉，桌面使用可收起的同一会话栏。新建、切换、星标、单删及管理模式批量删除均以仓库结果为准，删除前确认。选择收藏展示该条问答，追问发到原会话；删除收藏不删除原会话。加载失败与空列表分开提示。
+
+## B1 账号页
+
+个人中心 → 账号设置。以下是 Flutter 命名路由；Web 默认可用 `/#/login` 等哈希入口。直接访问 `/login` 等路径需要宿主将请求回退到应用入口，本批未配置服务器。
+
+- `/login`：邮箱或用户名密码登录、邮箱验证码登录（不自动注册），记住登录仅传递用户选择。
+- `/register`：邮箱和密码 → 邮箱验证 → 用户名与可选昵称 → 成功说明。验证结果仅在页面内存中使用，设名冲突可直接重选。
+- `/recover`：邮箱验证、重置密码，成功后重新登录。
+- `/account`：读取账号、修改密码或用户名、双验证码换绑邮箱、确认退出本机或全部设备。
+
+默认 `UnavailableAuthRepository` 的所有调用均抛出 `AuthFailure(AuthError.unavailable)`，不会联网、发邮件、创建会话或模拟成功。只有测试在 `LinverseApp`、`AppRouter` 或页面构造时注入 fake。页面不持久化或记录密码和验证码。
+
+接入前需冻结后端请求与结果、验证凭据生命周期、会话与全端失效语义，以及防枚举错误映射。发送接口应对账号存在与否给出一致响应；登录凭据不匹配统一映射为 `credentials`。`AuthResult.message` 须为可安全展示的文案，`requiresLogin` 指示是否需要重新登录。验证码有效期、限流、用户名保留与冷却、换绑限制均由后端强制执行。发信与预览域名方案待定，欢迎信由后端负责。前端测试不代表 K2-B、真实邮件或真机验收。
+
+## 依赖冻结
+
+沿用阶段 0 `linverse-flutter-spike/pubspec.yaml` 与 `docs/V0-toolchain.md`。pubspec 的范围是兼容下限，不代替 CI 精确钉版。
+
+|组件|精确版本|使用边界|
+|---|---|---|
+|Flutter stable|3.50.4|仅 SDK flutter 和开发用 flutter_test|
+|Dart|3.14.4|随 Flutter，不单独升级|
+|pdfrx|3.9.1|PDF 组件批次再引，届时校验 WASM 同源和体积|
+|ratex_flutter|0.1.16|仅原生公式组件批次，**不支持 Web**，Web 替代方案另验|
+
+本批零第三方直接依赖，保留冻结 SDK 自带 Material（沿用阶段 0 的弃用提示设置），不引入未使用的原生引擎、字体或 Web 资源，不将空壳构建视作 PDF/公式验收。变更版本须重验相关项。
+
+## CI（在 flutter_app 目录）
+
+```sh
+bash tool/scaffold.sh
+flutter pub get
+dart format lib/auth lib/assistant test/auth_test.dart test/auth_validation_test.dart test/assistant*.dart test/fake_assistant.dart
+flutter analyze
+flutter test test/auth_validation_test.dart test/auth_test.dart
+flutter test test/assistant_controller_test.dart test/assistant_test.dart
+flutter test
+flutter build web --release --no-web-resources-cdn
+```
+
+CI 预装冻结 SDK。脚本用 `flutter create --project-name linverse_app` 在临时目录生成 Android、iOS、macOS、Windows、Web，仅补缺失目录和元数据，不覆盖手写代码。平台目录不手写。本批不部署。CanvasKit、后续 KaTeX、pdfium.wasm 与字体均须同源打包、自托管，禁止 CDN；构建后另核网络请求，禁缓存敏感数据。
+
+已准备好 SDK 缓存和包配置时，离线检查可用 `flutter --no-version-check analyze --no-pub` 和 `flutter --no-version-check test --no-pub`。测试不需要业务网络；Flutter 测试驱动自身需要本机回环端口。
+
+`--dart-define=API_BASE_URL=...` 仅用于非敏感地址，默认空即同源 `/api/...`。API 只定义错误、SSE 和会话边界，不发请求。文件选择、剪贴板、分享默认明确报未接入；后续条件导入。真实账号服务、人机和四位图形码、其他业务页面、上传压缩、流式恢复及平台插件均不在本批。
+
+## 首屏性能预算（计划 5.1，开工前冻结，NOT_TESTED）
+
+|指标|阈值|测量条件|
+|---|---|---|
+|首屏同源资源压缩传输量|≤4 MB|release 构建 `--no-web-resources-cdn`，只计首屏必需资源，PDF/KaTeX 等按需资源不计入但须懒加载|
+|冷启动可交互|≤5 秒|大陆真机浏览器、4G、清缓存首访|
+|弱网首屏|≤8 秒出可交互骨架且有加载态|限速 1 Mbps 模拟|
+
+超预算带数据回报、不切域名；阈值调整须经审查登记，不在测后倒定及格线。

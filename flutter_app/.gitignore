@@ -1,0 +1,17 @@
+.dart_tool/
+.pub/
+.pub-cache/
+.flutter-plugins*
+build/
+coverage/
+.idea/
+*.iml
+.env*
+secrets/
+*.jks
+*.keystore
+key.properties
+**/ephemeral/
+**/Pods/
+**/.gradle/
+**/local.properties
