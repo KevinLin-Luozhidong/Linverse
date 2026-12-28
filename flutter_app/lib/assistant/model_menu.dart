@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
@@ -31,6 +33,8 @@ class _ModelMenuState extends State<ModelMenu> {
   @override
   Widget build(BuildContext context) {
     final personal = widget.personal;
+    final colors = Tokens.palette(context);
+    final radius = BorderRadius.circular(20);
     final groups = <ModelGroup>[
       builtInModels,
       (label: '我的模型', options: personal.data ?? const []),
@@ -104,30 +108,48 @@ class _ModelMenuState extends State<ModelMenu> {
           ),
         ),
       ],
-      builder: (context, controller, child) => FilledButton.tonal(
-        onPressed: controller.isOpen ? controller.close : controller.open,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            const Icon(Icons.auto_awesome_rounded, size: 18),
-            Flexible(
-              child: Text(
-                chat.model.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+      builder: (context, controller, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [Tokens.glassShadow(colors)],
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Material(
+              color: colors.card,
+              child: InkWell(
+                onTap: controller.isOpen ? controller.close : controller.open,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(color: colors.line, width: 1.5),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          chat.model.name,
+                          style: TextStyle(
+                            color: colors.ink,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 14, color: colors.ink),
+                    ],
+                  ),
+                ),
               ),
             ),
-            if (chat.deepThinking)
-              const Icon(
-                Icons.psychology_outlined,
-                size: 18,
-                semanticLabel: '深度思考已选',
-              ),
-            if (chat.webSearch)
-              const Icon(Icons.public, size: 18, semanticLabel: '联网搜索已选'),
-            const Icon(Icons.expand_more, size: 18),
-          ],
+          ),
         ),
       ),
     );

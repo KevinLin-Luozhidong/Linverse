@@ -20,7 +20,34 @@ abstract final class AppTheme {
         error: Tokens.red,
       ),
       scaffoldBackgroundColor: colors.bg,
-      navigationBarTheme: const NavigationBarThemeData(height: Tokens.tabHeight),
+      // 原站 .tabbar/.tab：64 高、玻璃底、无选中药丸，选中蓝+600，未选 ink3，11px
+      navigationBarTheme: NavigationBarThemeData(
+        height: Tokens.tabHeight,
+        backgroundColor: brightness == Brightness.dark
+            ? const Color.fromRGBO(16, 27, 49, .58)
+            : const Color.fromRGBO(255, 255, 255, .62),
+        indicatorColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 22,
+            color: states.contains(WidgetState.selected)
+                ? colors.blue
+                : colors.ink3,
+          ),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontSize: 11,
+            color: states.contains(WidgetState.selected)
+                ? colors.blue
+                : colors.ink3,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w600
+                : FontWeight.normal,
+          ),
+        ),
+      ),
     );
   }
 }

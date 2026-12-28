@@ -5,24 +5,22 @@ import '../assistant/models.dart';
 import '../assistant/repository.dart';
 import '../auth/repository.dart' show AuthRepository;
 import '../briefing/repository.dart';
-import '../dictionary/repository.dart';
-import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../profile/preferences.dart';
 import '../profile/profile_page.dart';
 import '../profile/repository.dart';
 import '../theme/tokens.dart';
-import '../tools/repository.dart';
 import '../tools/tools_home.dart';
 
 enum AppTab {
-  assistant('AI助手', Icons.chat_outlined),
-  tools('学习工具', Icons.grid_view),
-  me('个人中心', Icons.person_outline);
+  assistant('AI助手', Icons.chat_bubble_outline, Icons.chat_bubble),
+  tools('学习工具', Icons.grid_view_outlined, Icons.grid_view),
+  me('个人中心', Icons.person_outline, Icons.person);
 
-  const AppTab(this.label, this.icon);
+  const AppTab(this.label, this.icon, this.selectedIcon);
   final String label;
   final IconData icon;
+  final IconData selectedIcon;
 }
 
 class AppShell extends StatelessWidget {
@@ -34,9 +32,8 @@ class AppShell extends StatelessWidget {
     this.authRepository,
     this.profileRepository = const UnavailableProfileRepository(),
     this.explanationTopic,
-    this.toolsRepository = const UnavailableToolsRepository(),
-    this.dictionaryRepository = const UnavailableDictionaryRepository(),
-    this.kbRepository = const UnavailableKbRepository(),
+    this.initialItem,
+    required this.recentTitles,
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
@@ -48,9 +45,8 @@ class AppShell extends StatelessWidget {
   final ProfileRepository profileRepository;
   final ValueNotifier<ModelOption>? model;
   final String? explanationTopic;
-  final ToolsRepository toolsRepository;
-  final DictionaryRepository dictionaryRepository;
-  final KbRepository kbRepository;
+  final LibraryItem? initialItem;
+  final List<String> recentTitles;
   final AssistantRepository assistantRepository;
   final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
@@ -92,18 +88,19 @@ class AppShell extends StatelessWidget {
             onDestinationSelected: select,
             destinations: [
               for (final item in AppTab.values)
-                NavigationDestination(icon: Icon(item.icon), label: item.label),
+                NavigationDestination(icon: Icon(item.icon), selectedIcon: Icon(item.selectedIcon), label: item.label),
             ],
           );
     if (tab == AppTab.assistant) {
       return AssistantPage(
         model: model,
+        initialItem: initialItem,
         explanationTopic: explanationTopic,
         repository: assistantRepository,
         briefingRepository: briefingRepository,
         platform: platform,
-        navigationRail: rail,
-        bottomNavigationBar: bar,
+        navigationRail: initialItem is AssistantFavorite ? null : rail,
+        bottomNavigationBar: initialItem is AssistantFavorite ? null : bar,
       );
     }
 
@@ -114,12 +111,7 @@ class AppShell extends StatelessWidget {
             if (rail != null) rail,
             Expanded(
               child: tab == AppTab.tools
-                  ? ToolsHome(
-                      repository: toolsRepository,
-                      platform: platform,
-                      dictionaryRepository: dictionaryRepository,
-                      kbRepository: kbRepository,
-                    )
+                  ? ToolsHome(recentTitles: recentTitles)
                   : ProfilePage(
                       authRepository: authRepository,
                       repository: profileRepository,
@@ -131,6 +123,50 @@ class AppShell extends StatelessWidget {
         ),
       ),
       bottomNavigationBar: bar,
+    );
+  }
+}
+
+/// 原站 .tabbar 固定覆盖底栏：子页（工具工作区/设置/报告）内容全高滚动，
+/// 底栏盖在最下层（FAB/每日一句已按 tab-h 偏移，不再加 Scaffold bottom）。
+class TabOverlay extends StatelessWidget {
+  const TabOverlay({super.key, required this.tab, required this.child});
+  final AppTab tab;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= Tokens.desktop) return child;
+    final navigator = Navigator.of(context);
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: NavigationBar(
+            selectedIndex: tab.index,
+            onDestinationSelected: (i) {
+              final next = AppTab.values[i];
+              if (next != tab) {
+                navigator.pushNamedAndRemoveUntil(
+                  '/?tab=${next.name}',
+                  (r) => false,
+                );
+              }
+            },
+            destinations: [
+              for (final item in AppTab.values)
+                NavigationDestination(
+                  icon: Icon(item.icon),
+                  selectedIcon: Icon(item.selectedIcon),
+                  label: item.label,
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

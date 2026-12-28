@@ -2,6 +2,19 @@
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
 
+## C1 集成清单
+
+对照本地原站 `frontend/src/App.tsx`、`pages/Tools.tsx`、`pages/Assistant.tsx`。Web 使用根路径查询或 `/#/?tab=…`；`LinverseApp.initialRoute` 可供宿主或测试指定冷启动位置。`forceTheme=dark|light` 只设置初始主题，之后仍可在设置切换。
+
+|入口|目标与返回|
+|---|---|
+|`/login`、`/register`、`/recover`、`/account`|注册、找回退回登录，账号退回个人中心；登录成功清栈进入助手。|
+|`/assistant` 或 `?tab=assistant`|`conv=会话ID` 加载历史；`brief=1` 直达早报，返回助手，可与 `conv` 同用。横幅点击与 `/briefing` 共用详情页。|
+|`/tools` 或 `?tab=tools`|`tool=mistakes/notes/dict/kb/diagnosis`（五选一）与工具卡片共用路由，返回工具首页。兼容 `/diagnosis`、`?tab=diagnosis`。|
+|`/me` 或 `?tab=me`|`view=profile/settings/report`（三选一）；设置、报告返回个人中心；点击收藏在助手回看原问答，可返回。|
+
+子参数只在所属标签生效。原站另见 `shared/physicsDiagram.mjs`、`frontend/src/PhysicsDiagram.tsx`。`lib/assistant/physics_parser.dart` 对回答中的 v1 `wave`、`force`、`ray`、`circuit` 做字段和范围校验，支持 `physics-diagram`、JSON 围栏、数组和裸图示，单块 12000 字符、整答最多 8 幅。`PhysicsDiagram` 在本地绘制示意图，未知量不补数值；普通正文继续走公式组件，复制分享仍使用原回答。测试见 `test/c1_integration_test.dart`，仅以注入仓库验证 Flutter 内部闭环，不代表真实服务、浏览器历史或设备验收。
+
 ## B5 早报看板
 
 AI 助手聊天区共用一条横幅：优先显示最新早报的日期和首条标题，否则显示汕头看板日期和天气，两者都没有时隐藏。进入 `/briefing` 后仅显示有数据的分段，返回保留对话和草稿。早报可按板块筛选、展开全文，Web 可在新标签页打开 HTTP(S) 原文。汕头看板按可用字段展示实况、日出日落、指标、预报、行程、展会及出行建议。
@@ -18,14 +31,14 @@ AI 助手聊天区共用一条横幅：优先显示最新早报的日期和首�
 
 ## B3a 学习工具
 
-`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 可注入 `toolsRepository`。默认 `UnavailableToolsRepository` 的读取、保存和删除均抛出 `ToolsUnavailable`，不联网、不持久化，不以空列表或写入成功替代未接入。内存 fake 仅用于测试。
+`LinverseApp`、`AppRouter.initialRoutes` / `generate` 可注入 `toolsRepository`。默认 `UnavailableToolsRepository` 的读取、保存和删除均抛出 `ToolsUnavailable`，不联网、不持久化，不以空列表或写入成功替代未接入。内存 fake 仅用于测试。
 
 - `lib/tools/repository.dart`：读取返回各自完整列表（含归档），每条记录须有稳定 `id` 和 `updatedAt`。`save` 无 ID 时新建、有 ID 时更新，仓库负责生成 ID 和更新时间；写操作确认成功后页面重新读取。筛选和排序在本地进行。
 - 错题按科目筛选、按更新时间排序；单图附件沿用 `PlatformAdapter.pickFile`、`ImageAttachment.fromFile` 与 `ImageCropPage`，不上传。笔记标签以中英文逗号分隔，去重后筛选，置顶优先，再按更新时间倒序。
 
 ## B3b 词典
 
-从学习工具进入词典。`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 和 `ToolsHome` 可注入 `dictionaryRepository`。默认 `UnavailableDictionaryRepository` 只报告未接入，不联网、不保存、不模拟下载。测试 fake 不随应用发布。
+从学习工具进入词典。`LinverseApp`、`AppRouter.initialRoutes` / `generate` 可注入 `dictionaryRepository`。默认 `UnavailableDictionaryRepository` 只报告未接入，不联网、不保存、不模拟下载。测试 fake 不随应用发布。
 
 - `lookup` 返回 `null` 表示无词条。在线查询异常时尝试离线一次，明确未接入除外；手动离线不会转在线。
 - `vocabulary` 返回完整生词列表，`save` 按词条的 `word` 新增或更新，成功后才更新页面。新词立即到期，按到期时间复习；认识后间隔依次为 1、2、4、7、15、30 天，之后保持 30 天；不认识重置为 0 级，10 分钟后再复习。
@@ -33,7 +46,7 @@ AI 助手聊天区共用一条横幅：优先显示最新早报的日期和首�
 
 ## B3c 知识库
 
-学习工具 → 知识库。`LinverseApp`、`AppRouter.initialRoutes` / `generate`、`AppShell` 和 `ToolsHome` 可注入 `kbRepository`。默认 `UnavailableKbRepository` 报告未接入，不联网。仅 `books()` 成功返回空列表时显示「还没有入库的书」。
+学习工具 → 知识库。`LinverseApp`、`AppRouter.initialRoutes` / `generate` 可注入 `kbRepository`。默认 `UnavailableKbRepository` 报告未接入，不联网。仅 `books()` 成功返回空列表时显示「还没有入库的书」。
 
 - `lib/kb/catalog.dart` 收录六科 33 本本地参考书目，测试 fake 返回 `kbCatalog`，不作为线上入库结果。`KbBook` 以完整书名为键，含科目、册别、正文末页页码和有符号 PDF 偏移；正文页数不是 PDF 文件总页数。
 - 按科目分组，可叠加书名、科目或册别搜索。桌面右栏、窄屏单栏。最近阅读在打开时按书名去重，最多六本，仅保留在当前学习工具页内存中，不代表 PDF 已加载成功。
@@ -135,3 +148,7 @@ CI 预装冻结 SDK 和依赖缓存。脚本用 `flutter create --project-name l
 |弱网首屏|≤8 秒出可交互骨架且有加载态|限速 1 Mbps 模拟|
 
 超预算带数据回报、不切域名；阈值调整须经审查登记，不在测后倒定及格线。
+
+## 迁移规范（2026-12-28 用户拍板，强制）
+
+原站是唯一标准：长得一样 + 操作一样（点击/输入/切换/加载/动画/跳转全按原站对照）。派工必须附原站截图/CSS/数值/资源/操作对照表，禁止自行设计。每页过视觉门禁（并排/叠图/像素差异）与操作门禁，逐页清单 P0 不过不交付，边做边截不停工等点头，骨架先截图。全文见仓库根目录 `AGENTS.md`。

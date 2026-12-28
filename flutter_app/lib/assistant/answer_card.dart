@@ -7,6 +7,8 @@ import '../theme/tokens.dart';
 import 'controller.dart';
 import 'image_crop.dart';
 import 'models.dart';
+import 'physics_diagram.dart';
+import 'physics_parser.dart';
 
 class AnswerCard extends StatelessWidget {
   const AnswerCard({
@@ -84,11 +86,17 @@ class AnswerCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (answer.isNotEmpty)
-                  AnswerBody(
-                    answer,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
-                  ),
+                for (final part in splitPhysicsDiagrams(
+                  answer,
+                  streaming: turn.state == ReplyState.streaming,
+                ))
+                  if (part.diagram case final diagram?)
+                    PhysicsDiagram(diagram)
+                  else
+                    AnswerBody(
+                      part.text,
+                      style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
+                    ),
                 if (message != null) ...[
                   for (final citation in message.citations)
                     _Reference(

@@ -25,10 +25,14 @@ final class Mistake extends Entry {
     required this.reason,
     this.mastered = false,
     this.image,
+    this.answerImage,
   });
   final String subject, question, answer, reason;
   final bool mastered;
   final ImageAttachment? image;
+
+  /// 答案图（原站 Mistakes.tsx 的 answerImageUrl），可选。
+  final ImageAttachment? answerImage;
 
   Mistake toggleMastery() => Mistake(
     id: id,
@@ -38,6 +42,7 @@ final class Mistake extends Entry {
     reason: reason,
     mastered: !mastered,
     image: image,
+    answerImage: answerImage,
   );
 }
 
@@ -50,10 +55,18 @@ final class Note extends Entry {
     this.tags = const [],
     this.pinned = false,
     this.archived = false,
+    this.color,
+    this.images = const [],
   });
   final String title, body;
   final List<String> tags;
   final bool pinned, archived;
+
+  /// 背景色（原站 Notes.tsx 的 color，如 '#ffffff'），空表示用卡片底色。
+  final String? color;
+
+  /// 插图（原站 Notes.tsx 的 images）。
+  final List<ImageAttachment> images;
 
   Note flags({bool? pinned, bool? archived}) => Note(
     id: id,
@@ -62,6 +75,8 @@ final class Note extends Entry {
     tags: tags,
     pinned: pinned ?? this.pinned,
     archived: archived ?? this.archived,
+    color: color,
+    images: images,
   );
 }
 

@@ -187,7 +187,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('日出 06:10 · 日落 18:10'), findsOneWidget);
+    // 原站太阳状态行含日光时长
+    expect(find.text('日出 06:10 · 日落 18:10 · 日光时长 12小时'), findsOneWidget);
     expect(find.text('76%'), findsOneWidget);
     expect(find.text('穿薄外套'), findsOneWidget);
     final list = find.byType(Scrollable).first;
@@ -211,11 +212,14 @@ void main() {
     expect(find.textContaining('每日早报'), findsNothing);
     expect(find.textContaining('汕头看板'), findsNothing);
     await tester.pumpWidget(const MaterialApp(home: BriefingPage()));
-    await tester.pumpAndSettle();
-    expect(find.text('早报和看板服务尚未接入'), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 未接入走原站空态 + 失败 toast，不写「尚未接入」
+    expect(find.text('还没有早报，每天早上 8 点左右生成新一期'), findsOneWidget);
+    expect(find.textContaining('加载失败'), findsWidgets);
   });
 
-  testWidgets('空数据不显示横幅，直达失败可重试', (tester) async {
+  testWidgets('空数据不显示横幅，直达失败空态加 toast，重进恢复', (tester) async {
     final fake = FakeBriefing()..news = () => null;
     fake.board = () => null;
     await tester.pumpWidget(LinverseApp(briefingRepository: fake));
@@ -224,10 +228,19 @@ void main() {
     expect(find.textContaining('汕头看板'), findsNothing);
     fake.board = () => throw Exception();
     await tester.pumpWidget(MaterialApp(home: BriefingPage(repository: fake)));
-    await tester.pumpAndSettle();
-    expect(find.text('早报或看板加载失败'), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 原站失败 = toast + 空态，无重试按钮
+    expect(find.text('还没有早报，每天早上 8 点左右生成新一期'), findsOneWidget);
+    expect(find.text('看板加载失败，请稍后再试'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
     fake.news = () => issue;
-    await tester.tap(find.text('重试'));
+    fake.board = () => city;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BriefingPage(key: UniqueKey(), repository: fake),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('星空'), findsOneWidget);
   });

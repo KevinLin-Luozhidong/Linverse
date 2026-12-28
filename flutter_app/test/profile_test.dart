@@ -3,6 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/auth/repository.dart' as auth;
+import 'package:linverse_app/profile/profile_page.dart'
+    show
+        ProfileAccountState,
+        ProfileBadge,
+        ProfileStats,
+        ProfileStatsRepository;
 import 'package:linverse_app/profile/repository.dart';
 
 class ProfileAuth extends auth.UnavailableAuthRepository {
@@ -42,7 +48,8 @@ class ProfileAuth extends auth.UnavailableAuthRepository {
   }
 }
 
-class FakeProfileRepository implements ProfileRepository {
+class FakeProfileRepository
+    implements ProfileRepository, ProfileStatsRepository {
   FakeProfileRepository({
     this.failOnCall,
     this.favorites = const [],
@@ -50,14 +57,20 @@ class FakeProfileRepository implements ProfileRepository {
   });
 
   final ProfileAuth? session;
+
+  /// 第几次 loadStats 失败（原站统计加载失败态）。
   final int? failOnCall;
   final List<AssistantFavorite> favorites;
   int calls = 0;
+  int statsCalls = 0;
+  int checkins = 0;
+
+  static String _day(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
   Future<Profile> load() async {
     calls++;
-    if (calls == failOnCall) throw StateError('internal');
     return Profile(
       nickname: '小林',
       username: session?.account?.username ?? 'lin',
@@ -71,54 +84,93 @@ class FakeProfileRepository implements ProfileRepository {
       favorites: favorites,
     );
   }
+
+  @override
+  Future<ProfileStats> loadStats() async {
+    statsCalls++;
+    if (statsCalls == failOnCall) throw StateError('internal');
+    final now = DateTime.now();
+    return ProfileStats(
+      streakDays: checkins > 0 ? 4 : 3,
+      mistakeCount: 20,
+      masteredMistakeCount: 12,
+      noteCount: 6,
+      wordCount: 25,
+      checkinDays: 9 + checkins,
+      recentCheckins: [
+        _day(now.subtract(const Duration(days: 1))),
+        if (checkins > 0) _day(now),
+      ],
+    );
+  }
+
+  @override
+  Future<List<ProfileBadge>> loadBadges() async => const [
+    ProfileBadge('first-mistake', true),
+    ProfileBadge('streak-7', false),
+  ];
+
+  @override
+  Future<ProfileAccountState> loadAccountState() async =>
+      const ProfileAccountState(id: '1001', passwordSet: true);
+
+  @override
+  Future<void> checkin() async {
+    checkins++;
+  }
 }
 
 extension on WidgetTester {
+  Future<void> settle() async {
+    await pump();
+    await pump(const Duration(milliseconds: 100));
+    await pump(const Duration(milliseconds: 450));
+  }
+
   Future<void> openProfile(
     FakeProfileRepository repository, {
     double width = 320,
+    String? initialRoute,
   }) async {
-    await binding.setSurfaceSize(Size(width, 700));
+    await binding.setSurfaceSize(Size(width, 900));
     addTearDown(() => binding.setSurfaceSize(null));
     await pumpWidget(
       LinverseApp(
+        key: UniqueKey(),
+        initialRoute: initialRoute,
         profileRepository: repository,
         repository:
             repository.session ?? const auth.UnavailableAuthRepository(),
       ),
     );
-    await selectLabel('个人中心');
+    await settle();
+    if (initialRoute == null) await selectLabel('个人中心');
   }
 
   Future<void> selectLabel(String label) async {
     final target = find.text(label).last;
     await ensureVisible(target);
-    await pumpAndSettle();
+    await settle();
     await tap(target);
-    await pumpAndSettle();
+    await settle();
+  }
+
+  Future<void> tapBack() async {
+    final target = find.bySemanticsLabel('返回');
+    await ensureVisible(target);
+    await settle();
+    await tap(target);
+    await settle();
+  }
+
+  Future<void> openAccount() async {
+    await selectLabel('设置');
+    await selectLabel('个人资料');
+    await selectLabel('账号设置');
   }
 }
 
 void main() {
-  testWidgets('窄屏单栏显示资料、每周报告与收藏空态', (tester) async {
-    await tester.openProfile(FakeProfileRepository());
-    for (final text in [
-      '小林',
-      '@lin\nlin@example.com',
-      '本周题量 20 题',
-      '正确率 85%',
-      '薄弱点：函数、数列',
-      '每日题量趋势：4 → 6 → 10',
-      '暂无收藏会话',
-    ]) {
-      expect(find.text(text), findsOneWidget);
-    }
-    expect(
-      tester.getTopLeft(find.text('学习报告')).dy,
-      greaterThan(tester.getBottomLeft(find.text('账号设置')).dy),
-    );
-  });
-
   const favorites = [
     AssistantFavorite(
       'fav',
@@ -127,34 +179,82 @@ void main() {
       message: AssistantMessage(
         id: 'msg',
         question: '如何求导？',
-        answer: '',
+        answer: '用求导公式',
         modelName: 'test',
       ),
     ),
   ];
 
-  testWidgets('退出后返回及切换标签均不展示旧资料、报告和收藏', (tester) async {
+  testWidgets('窄屏主页统计打卡徽章，打卡后报告更新', (tester) async {
+    final repository = FakeProfileRepository();
+    await tester.openProfile(repository);
+    for (final text in [
+      '个人中心',
+      '小林',
+      '账号 ID 1001',
+      '连续打卡',
+      '累计刷题',
+      '最近 7 天',
+      '学习打卡',
+      '已掌握 12/20',
+      '成长记录',
+      '成就徽章',
+      '2/6',
+      '初露锋芒',
+      '七日连击',
+      '更多',
+      '设置',
+      '学习报告',
+    ]) {
+      expect(find.text(text), findsWidgets, reason: text);
+    }
+    expect(
+      tester.getTopLeft(find.text('设置').last).dy,
+      lessThan(tester.getTopLeft(find.text('学习报告').last).dy),
+    );
+    await tester.selectLabel('每日打卡');
+    expect(repository.checkins, 1);
+    expect(find.text('打卡成功'), findsOneWidget);
+    expect(find.text('✓ 今日已打卡'), findsOneWidget);
+    await tester.selectLabel('学习报告');
+    for (final text in [
+      '连续打卡天',
+      '刷题量',
+      '笔记数',
+      '生词数',
+      '累计打卡',
+      '10 天',
+      '徽章进度',
+      '1 / 2',
+      '学习建议',
+      '攒了 20 道错题，花 10 分钟过一遍，比刷 50 道新题管用',
+    ]) {
+      expect(find.text(text), findsWidgets, reason: text);
+    }
+    await tester.tapBack();
+    expect(find.text('学习打卡'), findsOneWidget);
+  });
+
+  testWidgets('退出后返回及切换标签均不展示旧资料和统计', (tester) async {
     final repository = FakeProfileRepository(
       session: ProfileAuth(),
       favorites: favorites,
     );
     await tester.openProfile(repository);
-    expect(find.text('函数复习'), findsOneWidget);
-    await tester.selectLabel('账号设置');
+    expect(find.text('小林'), findsWidgets);
+    await tester.openAccount();
     await tester.selectLabel('退出登录');
     await tester.selectLabel('确认退出');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.text('已退出'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.settle();
+    // 回到设置子页，再退回主页：未登录呈现名字「我」+ 骨架屏
+    await tester.tapBack();
+    await tester.tapBack();
     void expectSignedOut() {
-      expect(find.text('请登录后查看个人资料'), findsOneWidget);
-      for (final text in [
-        '小林',
-        '@lin\nlin@example.com',
-        '本周题量 20 题',
-        '函数复习',
-        '如何求导？',
-      ]) {
-        expect(find.text(text), findsNothing);
+      expect(find.text('我'), findsWidgets);
+      for (final text in ['小林', '连续打卡', '累计刷题', '函数复习', '如何求导？']) {
+        expect(find.text(text), findsNothing, reason: text);
       }
       expect(repository.calls, 1);
     }
@@ -175,81 +275,103 @@ void main() {
         final field = find.byType(TextFormField).at(index);
         await tester.ensureVisible(field);
         await tester.enterText(field, value);
-        await tester.pumpAndSettle();
+        await tester.settle();
       }
       await tester.selectLabel('保存修改');
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await tester.settle();
     }
 
+    await tester.selectLabel('设置');
+    await tester.selectLabel('个人资料');
     await edit('修改用户名', ['student2', 'studyMore']);
-    expect(find.text('@student2\nlin@example.com'), findsOneWidget);
     expect(repository.calls, 2);
+    expect(repository.session!.account!.username, 'student2');
     await edit('换绑邮箱', ['studyMore', '123456', 'new@example.org', '654321']);
-    expect(find.text('@student2\nnew@example.org'), findsOneWidget);
     expect(repository.calls, 3);
+    expect(repository.session!.account!.email, 'new@example.org');
   });
 
-  testWidgets('桌面两栏展示会话收藏', (tester) async {
-    await tester.openProfile(
-      FakeProfileRepository(favorites: favorites),
-      width: 1024,
-    );
-    expect(find.text('函数复习'), findsOneWidget);
-    expect(find.text('如何求导？'), findsOneWidget);
+  testWidgets('桌面统计打卡横排、徽章一排，收藏页可取消收藏', (tester) async {
+    final repository = FakeProfileRepository(favorites: favorites);
+    await tester.openProfile(repository, width: 1280);
     expect(
-      tester.getTopLeft(find.text('学习报告')).dx,
-      greaterThan(tester.getTopRight(find.text('小林')).dx),
+      tester.getTopLeft(find.text('已掌握 12/20')).dx,
+      greaterThan(tester.getTopLeft(find.text('连续打卡')).dx),
     );
+    expect(find.text('登峰造极'), findsOneWidget);
+    // 收藏入口在助手抽屉；直达 view=favorites 验证原站收藏页
+    await tester.openProfile(
+      repository,
+      width: 390,
+      initialRoute: '/?tab=me&view=favorites',
+    );
+    expect(find.text('我的收藏'), findsOneWidget);
+    expect(find.text('如何求导？'), findsOneWidget);
+    expect(find.text('用求导公式'), findsOneWidget);
+    await tester.selectLabel('取消收藏');
+    expect(find.text('已取消收藏'), findsOneWidget);
+    expect(find.text('还没有收藏，在 AI 回答卡片上点收藏试试'), findsOneWidget);
   });
 
-  testWidgets('深浅色、字号与通知切换不重新请求，跨标签保留', (tester) async {
+  testWidgets('外观与字体大小切换即时生效不重新请求，跨标签保留', (tester) async {
     final repository = FakeProfileRepository();
-    await tester.openProfile(repository);
-    BuildContext context() => tester.element(find.text('学习报告'));
-    await tester.selectLabel('深色模式');
+    await tester.openProfile(repository, width: 390);
+    BuildContext context() => tester.element(find.byType(Scaffold).first);
+    await tester.selectLabel('设置');
+    await tester.selectLabel('外观');
+    await tester.selectLabel('深色');
     expect(Theme.of(context()).brightness, Brightness.dark);
-    await tester.selectLabel('标准');
-    await tester.selectLabel('特大');
-    expect(MediaQuery.textScalerOf(context()).scale(10), closeTo(13, 0.01));
-    await tester.selectLabel('学习通知');
+    expect(find.text('已保存'), findsOneWidget);
+    await tester.tapBack();
+    await tester.selectLabel('字体大小');
+    await tester.selectLabel('大');
+    expect(MediaQuery.textScalerOf(context()).scale(10), closeTo(11.5, 0.01));
     expect(repository.calls, 1);
+    expect(repository.statsCalls, 1);
+    await tester.tapBack();
+    await tester.tapBack();
     await tester.selectLabel('学习工具');
     await tester.selectLabel('个人中心');
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile).last).value,
-      isTrue,
-    );
-    await tester.selectLabel('深色模式');
+    await tester.selectLabel('设置');
+    expect(find.text('深色'), findsWidgets);
+    expect(find.text('大'), findsWidgets);
+    await tester.selectLabel('外观');
+    await tester.selectLabel('浅色');
     expect(Theme.of(context()).brightness, Brightness.light);
   });
 
-  testWidgets('账号设置直接返回后刷新失败不保留旧数据，重试恢复', (tester) async {
+  testWidgets('账号设置返回后统计刷新失败走错误态，重试恢复', (tester) async {
     final repository = FakeProfileRepository(
       failOnCall: 2,
       favorites: favorites,
     );
-    await tester.openProfile(repository);
-    await tester.selectLabel('账号设置');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(repository.calls, 2);
-    expect(find.text('个人资料加载失败'), findsOneWidget);
-    expect(find.text('小林'), findsNothing);
-    expect(find.text('本周题量 20 题'), findsNothing);
-    expect(find.text('函数复习'), findsNothing);
+    await tester.openProfile(repository, width: 390);
+    expect(find.text('连续打卡'), findsOneWidget);
+    await tester.openAccount();
+    await tester.binding.handlePopRoute();
+    await tester.settle();
+    await tester.tapBack();
+    await tester.tapBack();
+    expect(repository.statsCalls, 2);
+    expect(find.textContaining('加载失败：'), findsOneWidget);
+    expect(find.text('如果是账号问题，先去恢复账号再重试'), findsOneWidget);
+    expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
-    expect(find.text('函数复习'), findsOneWidget);
+    expect(repository.statsCalls, 3);
+    expect(find.text('连续打卡'), findsOneWidget);
   });
 
-  testWidgets('加载失败不伪装空收藏，重试恢复', (tester) async {
+  testWidgets('统计加载失败不伪装空态，重试恢复', (tester) async {
     final repository = FakeProfileRepository(failOnCall: 1);
-    await tester.openProfile(repository);
-    expect(find.text('个人资料加载失败'), findsOneWidget);
-    expect(find.text('暂无收藏会话'), findsNothing);
+    await tester.openProfile(repository, width: 390);
+    expect(find.textContaining('加载失败：'), findsOneWidget);
+    expect(find.text('先打卡'), findsOneWidget);
+    expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
-    expect(repository.calls, 2);
-    expect(find.text('小林'), findsOneWidget);
+    expect(repository.statsCalls, 2);
+    expect(find.text('小林'), findsWidgets);
+    expect(find.text('连续打卡'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
   });
 }

@@ -55,7 +55,8 @@ class _RecoverState extends AuthState<RecoverPage> {
             goToLogin();
           }
         },
-        child: screen('密码已重置', '请使用新密码重新登录。', [
+        child: screen('密码已重置', '', [
+          emptyBlock('请使用新密码重新登录。'),
           primary('重新登录', goToLogin),
         ], back: goToLogin),
       );

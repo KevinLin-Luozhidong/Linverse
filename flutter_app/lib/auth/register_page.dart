@@ -98,13 +98,14 @@ class _RegisterState extends AuthState<RegisterPage> {
       child: screen(
         step == _Step.done ? '注册成功' : '注册账号',
         switch (step) {
-          _Step.credentials => '1 / 3 · 设置邮箱和密码，开启学习之旅。',
-          _Step.verify => '2 / 3 · 验证邮箱 $email',
-          _Step.profile => '3 / 3 · 为自己取一个用户名。',
+          _Step.credentials => '设置邮箱和密码，开启学习之旅。',
+          _Step.verify => '验证邮箱 $email',
+          _Step.profile => '为自己取一个用户名。',
           _Step.done => '欢迎加入 Linverse！',
         },
         switch (step) {
           _Step.credentials => [
+            steps(0, 3),
             emailField(),
             ...passwordPair(send, label: '密码'),
             primary(
@@ -114,14 +115,16 @@ class _RegisterState extends AuthState<RegisterPage> {
             ),
           ],
           _Step.verify => [
+            steps(1, 3),
             if (verification == null)
               codeField(submit: verify)
             else
-              const Text('邮箱已验证。'),
+              note('邮箱已验证。', icon: Icons.check_circle_outline),
             sendButton(purpose, send, label: '重新发送'),
             primary('下一步', verify),
           ],
           _Step.profile => [
+            steps(2, 3),
             field(
               'username',
               '用户名',
@@ -133,7 +136,7 @@ class _RegisterState extends AuthState<RegisterPage> {
             primary('完成注册', finish),
           ],
           _Step.done => [
-            const Text('欢迎信将由后端自动发送。'),
+            note('欢迎信将由后端自动发送。', icon: Icons.mail_outline),
             primary(
               '开始使用',
               () => Navigator.pushNamedAndRemoveUntil(

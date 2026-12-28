@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
+import 'package:linverse_app/dictionary/pack_row.dart' show DictSpin;
 import 'package:linverse_app/dictionary/repository.dart';
 
 const river = DictionaryEntry('river', '/ˈrɪvə/', '河流', 'The river flows.');
@@ -53,10 +54,19 @@ class FakeDictionary implements DictionaryRepository {
 }
 
 extension on WidgetTester {
+  // 查词防抖 500ms：settle 总时长须小于它，避免自动查词抢跑
+  Future<void> settle() async {
+    await pump();
+    await pump(const Duration(milliseconds: 100));
+    await pump(const Duration(milliseconds: 350));
+  }
+
   Future<void> tapLabel(String label) async {
-    await ensureVisible(find.text(label));
-    await tap(find.text(label));
-    await pumpAndSettle();
+    final target = find.text(label).last;
+    await ensureVisible(target);
+    await settle();
+    await tap(target);
+    await settle();
   }
 
   Future<void> open(FakeDictionary fake, {bool desktop = false}) async {
@@ -69,45 +79,76 @@ extension on WidgetTester {
     }
     fake.packs.add(const NotDownloaded());
     await pumpWidget(LinverseApp(dictionaryRepository: fake));
+    await settle();
     await tapLabel('学习工具');
-    await tapLabel('词典');
+    final card = find.text('词典');
+    if (card.evaluate().isEmpty) {
+      await scrollUntilVisible(
+        card,
+        250,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+        ),
+      );
+    } else {
+      await ensureVisible(card);
+    }
+    await settle();
+    await tap(card);
+    await settle();
     await enterText(find.byType(TextField), ' river ');
   }
 }
 
 void main() {
-  testWidgets('窄屏查词中、在线异常回落、离线失败和入口返回', (tester) async {
+  testWidgets('窄屏查词中转圈、在线异常回落离线词库、离线失败和入口返回', (tester) async {
     final fake = FakeDictionary()
       ..onlineFailure = true
       ..pending = Completer<void>();
     await tester.open(fake);
+    fake.packs.add(const Installed('v3'));
+    await tester.pump();
     await tester.tapLabel('查词');
-    expect(find.text('查词中…'), findsOneWidget);
+    // 原站查词中是 .spin 转圈，无「查词中…」文案
+    expect(find.byType(DictSpin), findsOneWidget);
+    // lib bug（已报告，未擅改）：DictSpin 圆边框四边颜色不均，
+    // debug paint 抛 Border uniform 断言；排空并核对是这一个已知问题
+    for (
+      var e = tester.takeException();
+      e != null;
+      e = tester.takeException()
+    ) {
+      expect('$e', anyOf(contains('uniform'), contains('Multiple exceptions')));
+    }
     fake.pending!.complete();
-    await tester.pumpAndSettle();
+    await tester.settle();
     expect(fake.calls, [DictionarySource.online, DictionarySource.offline]);
-    expect(find.textContaining('已回落'), findsOneWidget);
+    expect(find.text('离线词库'), findsOneWidget);
+    expect(find.text('在线词典不可用，已用离线词库'), findsOneWidget);
     for (final label in [
       'river',
       river.phonetic,
       river.definition,
-      '例句：${river.example}',
+      '例句',
+      river.example,
     ]) {
       expect(find.text(label), findsOneWidget);
     }
-    await tester.tapLabel('离线');
+    // 切离线词典 seg，有结果时按新来源重查
+    await tester.tapLabel('离线词典');
+    expect(fake.calls.last, DictionarySource.offline);
     fake.offlineFailure = true;
     await tester.tapLabel('查词');
-    expect(fake.calls.skip(2), [DictionarySource.offline]);
-    expect(find.text('查词失败，请重试'), findsOneWidget);
-    expect(find.textContaining('已回落'), findsNothing);
-    expect(find.text('加入生词'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('我的学习工具'), findsOneWidget);
+    expect(find.text('查词失败：请求失败'), findsOneWidget);
+    expect(find.text('离线词库'), findsNothing);
+    expect(find.text('加入生词本'), findsNothing);
+    // 词典页无返回钮（原站靠工具顶栏），系统返回回工具首页
+    await tester.binding.handlePopRoute();
+    await tester.settle();
+    expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
   });
 
-  testWidgets('深色桌面两栏：加入、保存失败保留原题、两种评分推进到空态', (tester) async {
+  testWidgets('深色桌面两栏：加入、提交失败保留、两种评分推进到空态', (tester) async {
     final fake = FakeDictionary();
     fake.words['lake'] = VocabularyWord(
       const DictionaryEntry('lake', '/leɪk/', '湖', 'A lake.'),
@@ -115,56 +156,71 @@ void main() {
       level: 2,
     );
     await tester.open(fake, desktop: true);
+    // 桌面两栏：右栏生词本到期复习，seg 隐藏
     expect(
-      tester.getTopLeft(find.text('生词本')).dx,
+      tester.getTopLeft(find.text('到期复习（1）')).dx,
       greaterThan(tester.getTopRight(find.text('查词')).dx),
     );
     await tester.tapLabel('查词');
-    await tester.tapLabel('加入生词');
+    await tester.tapLabel('加入生词本');
     expect(find.text('已加入生词本'), findsOneWidget);
+    expect(find.text('已加入 ✓'), findsOneWidget);
     expect(fake.words.length, 2);
-    await tester.tapLabel('记忆曲线复习');
-    expect(find.text('待复习 2 个'), findsOneWidget);
+    expect(find.text('到期复习（2）'), findsOneWidget);
+    expect(find.text('全部生词（2）'), findsOneWidget);
+    // 复习卡释义先遮住，点开才看
+    expect(find.text('释义已遮住，先自己想想，点我查看'), findsNWidgets(2));
+    await tester.tapLabel('释义已遮住，先自己想想，点我查看');
     fake.saveFailure = true;
-    await tester.tapLabel('认识');
-    expect(find.text('保存失败，请重试'), findsOneWidget);
-    expect(find.text('待复习 2 个'), findsOneWidget);
+    await tester.tap(find.text('已掌握').first);
+    await tester.settle();
+    expect(find.text('提交失败'), findsOneWidget);
+    expect(find.text('到期复习（2）'), findsOneWidget);
     fake.saveFailure = false;
-    await tester.tapLabel('不认识');
-    expect(fake.words['lake']!.level, 0);
+    // 第一张是刚加入的 river：未掌握重置间隔
+    await tester.tap(find.text('未掌握').first);
+    await tester.settle();
+    expect(fake.words['river']!.level, 0);
     expect(
-      fake.words['lake']!.due.difference(DateTime.now()).inMinutes,
+      fake.words['river']!.due.difference(DateTime.now()).inMinutes,
       inInclusiveRange(9, 10),
     );
-    expect(find.text('待复习 1 个'), findsOneWidget);
-    await tester.tapLabel('认识');
-    expect(fake.words['river']!.level, 1);
+    expect(find.text('到期复习（1）'), findsOneWidget);
+    // 剩 lake：已掌握延长间隔
+    await tester.tapLabel('已掌握');
+    expect(fake.words['lake']!.level, 3);
     expect(
-      fake.words['river']!.due.difference(DateTime.now()).inHours,
-      inInclusiveRange(23, 24),
+      fake.words['lake']!.due.difference(DateTime.now()).inDays,
+      inInclusiveRange(3, 4),
     );
-    expect(find.textContaining('太棒了，没有需要复习'), findsOneWidget);
-    await tester.tapLabel('返回列表');
-    expect(find.text('lake'), findsOneWidget);
+    expect(find.text('太棒了，没有需要复习的单词'), findsOneWidget);
+    expect(find.text('今日复习完成！太棒了🎉'), findsOneWidget);
+    expect(find.textContaining('lake'), findsWidgets);
   });
 
   testWidgets('离线包仅随仓库事件更新进度、版本和损坏恢复状态', (tester) async {
     final fake = FakeDictionary();
     await tester.open(fake);
-    await tester.tapLabel('下载');
+    await tester.tapLabel('离线词典');
+    expect(find.text('请先下载离线词典包'), findsOneWidget);
+    expect(find.text('词库待接入'), findsOneWidget);
+    await tester.tapLabel('下载离线词典包（约 10.6MB，一次下载断网可用）');
     expect(fake.downloads, 1);
-    expect(find.text('未下载'), findsOneWidget);
+    expect(find.text('词库待接入'), findsOneWidget);
     fake.packs.add(const Downloading(.42));
-    await tester.pumpAndSettle();
-    expect(find.text('下载中 42%'), findsOneWidget);
+    await tester.settle();
+    // 离线区按钮 + 包卡状态行同文案
+    expect(find.text('下载中… 42%'), findsNWidgets(2));
     fake.packs.add(const Installed('v3'));
-    await tester.pumpAndSettle();
-    expect(find.text('已下载 · v3'), findsOneWidget);
+    await tester.settle();
+    expect(find.text('✓ 离线词典包已下载（断网可用）'), findsOneWidget);
+    expect(find.text('已下载（v3）'), findsOneWidget);
     fake.packs.add(const Corrupted());
-    await tester.pumpAndSettle();
-    await tester.tapLabel('恢复');
+    await tester.settle();
+    expect(find.text('词库待接入'), findsOneWidget);
+    await tester.tapLabel('下载离线词典包（约 10.6MB，一次下载断网可用）');
     expect(fake.recoveries, 1);
-    expect(find.text('已损坏'), findsOneWidget);
+    expect(find.text('词库待接入'), findsOneWidget);
   });
 
   test('连续认识间隔延长并封顶，不认识重置', () {

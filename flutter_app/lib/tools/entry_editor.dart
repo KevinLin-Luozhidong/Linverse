@@ -1,11 +1,56 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../assistant/image_crop.dart';
+import '../assistant/symbol_keyboard.dart';
 import '../platform/image_attachment.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
+import 'tools_home.dart';
 
+/// 打开新建/编辑 Sheet（原站 .sheet：遮罩 rgba(10,18,32,.45)、
+/// sheetUp .32s translateY(60px)+opacity .6、max-height 88dvh）。
+Future<void> showEntryEditor(
+  BuildContext context, {
+  required Book book,
+  Entry? entry,
+  required ToolsRepository repository,
+  required PlatformAdapter platform,
+  required void Function(String toast) onChanged,
+}) => showGeneralDialog<void>(
+  context: context,
+  barrierDismissible: true,
+  barrierLabel: '遮罩',
+  barrierColor: const Color.fromRGBO(10, 18, 32, .45),
+  transitionDuration: const Duration(milliseconds: 250),
+  transitionBuilder: (context, animation, _, child) =>
+      FadeTransition(opacity: animation, child: child),
+  pageBuilder: (context, _, _) => EntryEditor(
+    book: book,
+    entry: entry,
+    repository: repository,
+    platform: platform,
+    onChanged: onChanged,
+  ),
+);
+
+const _subjects = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治'];
+const _noteColors = [
+  '#ffffff',
+  '#e8f1fd',
+  '#e6f9ed',
+  '#fff7e0',
+  '#fde8f0',
+  '#efe8fd',
+];
+
+Color parseHexColor(String hex) =>
+    Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+
+/// 新建/编辑表单（Mistakes.tsx / Notes.tsx 的 Sheet 内容逐项抄）。
 class EntryEditor extends StatefulWidget {
   const EntryEditor({
     super.key,
@@ -13,240 +58,869 @@ class EntryEditor extends StatefulWidget {
     required this.entry,
     required this.repository,
     required this.platform,
+    this.onChanged,
   });
   final Book book;
   final Entry? entry;
   final ToolsRepository repository;
   final PlatformAdapter platform;
 
+  /// 保存/删除成功后回调（原站 reload + Toast「已保存」/「已删除」）。
+  final void Function(String toast)? onChanged;
+
   @override
   State<EntryEditor> createState() => _EntryEditorState();
 }
 
 class _EntryEditorState extends State<EntryEditor> {
-  final form = GlobalKey<FormState>();
-  late final mistake = widget.entry is Mistake ? widget.entry as Mistake : null;
-  late final note = widget.entry is Note ? widget.entry as Note : null;
-  late bool mastered = mistake?.mastered ?? false;
-  late ImageAttachment? image = mistake?.image;
-  bool busy = false;
-  String? error;
-  String subject = '', question = '', answer = '', reason = '';
-  String title = '', body = '', tags = '';
+  Mistake? get mistake =>
+      widget.entry is Mistake ? widget.entry as Mistake : null;
+  Note? get note => widget.entry is Note ? widget.entry as Note : null;
+  bool get isMistakes => widget.book == Book.mistakes;
+  bool get isNew => widget.entry == null;
 
-  Future<void> pick() async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      error = null;
+  late String subject = mistake?.subject ?? '数学';
+  late bool mastered = mistake?.mastered ?? false;
+  late ImageAttachment? questionImage = mistake?.image;
+  late ImageAttachment? answerImage = mistake?.answerImage;
+  late List<ImageAttachment> noteImages = [...?note?.images];
+  late String color = note?.color ?? '#ffffff';
+  late bool pinned = note?.pinned ?? false;
+  late bool archived = note?.archived ?? false;
+
+  late final question = TextEditingController(text: mistake?.question ?? '');
+  late final answer = TextEditingController(text: mistake?.answer ?? '');
+  late final reason = TextEditingController(text: mistake?.reason ?? '');
+  late final title = TextEditingController(text: note?.title ?? '');
+  late final content = TextEditingController(text: note?.body ?? '');
+  late final tags = TextEditingController(text: note?.tags.join(' ') ?? '');
+
+  bool saving = false;
+  bool deleting = false;
+  String? uploading; // 'q' | 'a' | 'note'
+  bool ocrBusy = false;
+  bool mathOpen = false;
+  late TextEditingController mathTarget = isMistakes ? question : content;
+  String delId = '';
+  String? toast;
+  Timer? toastTimer;
+
+  @override
+  void dispose() {
+    toastTimer?.cancel();
+    for (final c in [question, answer, reason, title, content, tags]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void showToast(String message) {
+    toastTimer?.cancel();
+    setState(() => toast = message);
+    toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => toast = null);
     });
+  }
+
+  Future<void> pickImage(String target) async {
+    if (uploading != null) return;
     try {
       final file = await widget.platform.pickFile();
       if (!mounted || file == null) return;
       final original = ImageAttachment.fromFile(file);
-      final result = await Navigator.push<ImageAttachment>(
+      // 原站选图后先裁剪再上传
+      final cropped = await Navigator.push<ImageAttachment>(
         context,
         MaterialPageRoute(builder: (_) => ImageCropPage(image: original)),
       );
-      if (result != null) image = result;
+      if (!mounted || cropped == null) return;
+      setState(() {
+        uploading = target;
+        switch (target) {
+          case 'q':
+            questionImage = cropped;
+          case 'a':
+            answerImage = cropped;
+          default:
+            noteImages = [...noteImages, cropped];
+        }
+      });
+      if (isMistakes) showToast('图片已添加，填完信息点保存');
     } on ImageProblem catch (problem) {
-      error = problem.message;
-    } on UnsupportedError {
-      error = '当前平台尚未接入选图。';
+      if (mounted) showToast(problem.message);
     } catch (_) {
-      error = '没能读取图片，请重新选择。';
+      if (mounted) showToast('上传失败');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() => uploading = null);
     }
+  }
+
+  void doOcr() {
+    // 原站没配 AI Key 时的提示；Flutter 侧 OCR 服务未接线（P1），
+    // 用原站已有提示表达，不自创话术。
+    showToast('先去个人中心-设置里填写 AI Key');
   }
 
   Future<void> save() async {
-    if (busy) return;
-    final route = ModalRoute.of(context)!;
-    if (!route.isCurrent || !form.currentState!.validate()) return;
-    form.currentState!.save();
-    final entry = widget.book == Book.mistakes
-        ? Mistake(
-            id: mistake?.id,
-            subject: subject,
-            question: question,
-            answer: answer,
-            reason: reason,
-            mastered: mastered,
-            image: image,
-          )
-        : Note(
-            id: note?.id,
-            title: title,
-            body: body,
-            pinned: note?.pinned ?? false,
-            archived: note?.archived ?? false,
-            tags: tags
-                .split(RegExp(r'[,，]'))
-                .map((tag) => tag.trim())
-                .where((tag) => tag.isNotEmpty)
-                .toSet()
-                .toList(),
-          );
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    if (saving) return;
+    final Entry entry;
+    if (isMistakes) {
+      if (question.text.trim().isEmpty && questionImage == null) {
+        showToast('题目文字和图片至少填一项');
+        return;
+      }
+      entry = Mistake(
+        id: mistake?.id,
+        subject: subject,
+        question: question.text,
+        answer: answer.text,
+        reason: reason.text,
+        mastered: mastered,
+        image: questionImage,
+        answerImage: answerImage,
+      );
+    } else {
+      if (title.text.trim().isEmpty && content.text.trim().isEmpty) {
+        showToast('标题和内容至少填一项');
+        return;
+      }
+      entry = Note(
+        id: note?.id,
+        title: title.text,
+        body: content.text,
+        tags: tags.text
+            .split(RegExp(r'[\s,，]+'))
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList(),
+        pinned: pinned,
+        archived: archived,
+        color: color,
+        images: noteImages,
+      );
+    }
+    setState(() => saving = true);
     try {
       await widget.repository.save(entry);
-      if (!mounted || !route.isActive) return;
-      if (route.isCurrent) {
-        Navigator.pop(context, true);
-      } else {
-        Navigator.of(context).removeRoute(route, true);
+      widget.onChanged?.call('已保存');
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
       }
-    } catch (problem) {
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          error = problem is ToolsUnavailable ? '学习工具服务尚未接入' : '保存失败，请重试';
-          busy = false;
-        });
+        setState(() => saving = false);
+        showToast('保存失败');
       }
     }
   }
 
-  Widget field(
-    String label,
-    String? initial,
-    ValueChanged<String> assign, {
-    int lines = 1,
-    bool optional = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: TextFormField(
-      enabled: !busy,
-      initialValue: initial,
-      minLines: lines,
-      maxLines: lines == 1 ? 1 : null,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
+  Future<void> remove() async {
+    final id = note?.id;
+    if (id == null || deleting) return;
+    setState(() => deleting = true);
+    try {
+      await widget.repository.delete(Book.notes, id);
+      widget.onChanged?.call('已删除');
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          deleting = false;
+          delId = '';
+        });
+        showToast('删除失败');
+      }
+    }
+  }
+
+  // ---- 原站小部件 ----
+
+  Widget fieldLabel(String text) {
+    final colors = Tokens.palette(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: colors.ink2,
+        ),
       ),
-      validator: (value) =>
-          !optional && (value ?? '').trim().isEmpty ? '请填写$label' : null,
-      onSaved: (value) => assign(value!.trim()),
+    );
+  }
+
+  Widget field({String? label, required Widget child}) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [if (label != null) fieldLabel(label), child],
     ),
   );
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.entry == null ? '新建' : '编辑'}${widget.book.item}'),
-        actions: [
-          TextButton(onPressed: busy ? null : save, child: const Text('保存')),
+  InputDecoration inputDecoration({String? hint, bool search = false}) {
+    final colors = Tokens.palette(context);
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: color, width: 1.5),
+    );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+      filled: true,
+      fillColor: colors.input,
+      isDense: true,
+      contentPadding: EdgeInsets.fromLTRB(search ? 36 : 13, 11, 13, 11),
+      border: border(colors.line),
+      enabledBorder: border(colors.line),
+      focusedBorder: border(colors.blue),
+    );
+  }
+
+  TextStyle get inputStyle =>
+      TextStyle(fontSize: 16, color: Tokens.palette(context).ink, height: 1.4);
+
+  Widget textInput(
+    TextEditingController controller, {
+    String? hint,
+    int minLines = 1,
+    VoidCallback? onFocus,
+  }) => Focus(
+    onFocusChange: (focused) {
+      if (focused) onFocus?.call();
+    },
+    child: TextFormField(
+      controller: controller,
+      minLines: minLines,
+      maxLines: minLines == 1 ? 1 : null,
+      style: inputStyle,
+      decoration: inputDecoration(hint: hint),
+    ),
+  );
+
+  /// .upload-btn：84x84 虚线框、图标 22 + 11 字
+  Widget uploadButton({
+    required LineIconName icon,
+    required String label,
+    required String target,
+  }) {
+    final colors = Tokens.palette(context);
+    final busy = uploading == target;
+    return Pressable(
+      scale: .94,
+      onTap: busy ? null : () => pickImage(target),
+      child: CustomPaint(
+        painter: _DashedBorderPainter(colors.line),
+        child: SizedBox(
+          width: 84,
+          height: 84,
+          child: Center(
+            child: busy
+                ? const ToolsSpin(size: 20, strokeWidth: 2.5)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LineIcon(icon, size: 22, color: colors.ink3),
+                      const SizedBox(height: 4),
+                      Text(
+                        label,
+                        style: TextStyle(fontSize: 11, color: colors.ink3),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// .img-thumb：84x84 r10 + 右上角 22 圆 ×
+  Widget imageThumb(ImageAttachment image, VoidCallback onRemove) {
+    final colors = Tokens.palette(context);
+    return SizedBox(
+      width: 84,
+      height: 84,
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              image.preview ?? image.bytes,
+              width: 84,
+              height: 84,
+              fit: BoxFit.cover,
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.line),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 2,
+            right: 2,
+            child: Pressable(
+              scale: .9,
+              onTap: onRemove,
+              semanticLabel: '移除图片',
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: const BoxDecoration(
+                  color: Color.fromRGBO(0, 0, 0, .55),
+                  shape: BoxShape.circle,
+                ),
+                child: const Center(
+                  child: Text(
+                    '×',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      height: 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: Tokens.tabletMax),
-            child: Column(
+    );
+  }
+
+  /// .mini-btn
+  Widget miniButton(String label, VoidCallback? onTap, {Color? color}) {
+    final colors = Tokens.palette(context);
+    return Pressable(
+      scale: .94,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border.all(color: colors.edge),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: color ?? colors.blueDeep,
+            height: 1.2,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ∑ 数学符号盘开关（.math-toggle 全宽版 h40 r12）
+  Widget mathToggle({double marginBottom = 10}) {
+    final colors = Tokens.palette(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: marginBottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Pressable(
+            scale: .88,
+            onTap: () => setState(() => mathOpen = !mathOpen),
+            child: Container(
+              height: 40,
+              decoration: BoxDecoration(
+                color: mathOpen ? colors.blueSoft : colors.card,
+                border: Border.all(color: colors.line, width: 1.5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Center(
+                child: Text(
+                  '∑ 数学符号盘',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: colors.blue,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (mathOpen)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SymbolKeyboard(
+                input: mathTarget,
+                close: () => setState(() => mathOpen = false),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// .set-row：padding 14/16，标签 15/600 + mini-chip
+  Widget setRow(
+    String label,
+    String chipLabel,
+    bool active,
+    VoidCallback onTap,
+  ) {
+    final colors = Tokens.palette(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: colors.ink,
+            ),
+          ),
+          const SizedBox(width: 12),
+          MiniChip(label: chipLabel, active: active, onTap: onTap),
+        ],
+      ),
+    );
+  }
+
+  /// .btn
+  Widget primaryButton(String label, VoidCallback? onTap) {
+    final colors = Tokens.palette(context);
+    return Pressable(
+      scale: .96,
+      onTap: onTap,
+      child: Opacity(
+        opacity: onTap == null ? .5 : 1,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          decoration: BoxDecoration(
+            color: colors.blue,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget mistakeForm() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      field(
+        label: '科目',
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final s in _subjects)
+              MiniChip(
+                label: s,
+                active: subject == s,
+                onTap: () => setState(() => subject = s),
+              ),
+          ],
+        ),
+      ),
+      field(
+        label: '题目原图（保留原图展示）',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (questionImage != null)
+                    imageThumb(
+                      questionImage!,
+                      () => setState(() => questionImage = null),
+                    ),
+                  uploadButton(
+                    icon: LineIconName.camera,
+                    label: '拍照/上传',
+                    target: 'q',
+                  ),
+                ],
+              ),
+            ),
+            if (questionImage != null)
+              miniButton(ocrBusy ? '识别中…' : '识别文字填入下方', doOcr),
+          ],
+        ),
+      ),
+      mathToggle(),
+      field(
+        label: '题目（可选）',
+        child: textInput(
+          question,
+          hint: '手打或点上方识别文字自动填入',
+          minLines: 3,
+          onFocus: () => mathTarget = question,
+        ),
+      ),
+      field(
+        label: '答案图（可选）',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (answerImage != null)
+                imageThumb(
+                  answerImage!,
+                  () => setState(() => answerImage = null),
+                ),
+              uploadButton(icon: LineIconName.image, label: '配图', target: 'a'),
+            ],
+          ),
+        ),
+      ),
+      field(
+        label: '正确答案（可选）',
+        child: textInput(
+          answer,
+          minLines: 2,
+          onFocus: () => mathTarget = answer,
+        ),
+      ),
+      field(
+        label: '错因（可选）',
+        child: textInput(
+          reason,
+          hint: '比如概念混淆、审题失误，多行详细记录',
+          minLines: 2,
+          onFocus: () => mathTarget = reason,
+        ),
+      ),
+      setRow(
+        '已掌握',
+        mastered ? '✓ 已掌握' : '未掌握',
+        mastered,
+        () => setState(() => mastered = !mastered),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: primaryButton(saving ? '保存中…' : '保存', saving ? null : save),
+      ),
+    ],
+  );
+
+  Widget noteForm() {
+    final colors = Tokens.palette(context);
+    Widget rowButton(
+      String label,
+      VoidCallback onTap, {
+      required Color bg,
+      required Color fg,
+      Color? border,
+    }) => Expanded(
+      child: Pressable(
+        scale: .96,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          decoration: BoxDecoration(
+            color: bg,
+            border: border == null
+                ? null
+                : Border.all(color: border, width: 1.5),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: fg,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        field(child: textInput(title, hint: '标题')),
+        field(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              mathToggle(marginBottom: 8),
+              textInput(
+                content,
+                hint: '写下知识点…',
+                minLines: 5,
+                onFocus: () => mathTarget = content,
+              ),
+            ],
+          ),
+        ),
+        field(
+          label: '插图',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                if (busy) const LinearProgressIndicator(),
-                if (error != null)
-                  Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                for (var i = 0; i < noteImages.length; i++)
+                  imageThumb(
+                    noteImages[i],
+                    () => setState(
+                      () => noteImages = [...noteImages]..removeAt(i),
                     ),
                   ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Form(
-                      key: form,
-                      child: Column(
-                        children: [
-                          if (widget.book == Book.mistakes) ...[
-                            field(
-                              '科目',
-                              mistake?.subject,
-                              (value) => subject = value,
-                            ),
-                            field(
-                              '题目',
-                              mistake?.question,
-                              (value) => question = value,
-                              lines: 3,
-                            ),
-                            field(
-                              '答案',
-                              mistake?.answer,
-                              (value) => answer = value,
-                              lines: 2,
-                            ),
-                            field(
-                              '原因',
-                              mistake?.reason,
-                              (value) => reason = value,
-                              lines: 2,
-                            ),
-                            SwitchListTile(
-                              title: const Text('已掌握'),
-                              value: mastered,
-                              onChanged: busy
-                                  ? null
-                                  : (value) => setState(() => mastered = value),
-                            ),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: busy ? null : pick,
-                                  icon: const Icon(Icons.image_outlined),
-                                  label: Text(image == null ? '添加图片' : '更换图片'),
-                                ),
-                                if (image case final attachment?) ...[
-                                  Image.memory(
-                                    attachment.preview ?? attachment.bytes,
-                                    width: 64,
-                                    height: 64,
-                                  ),
-                                  IconButton(
-                                    tooltip: '移除图片',
-                                    onPressed: busy
-                                        ? null
-                                        : () => setState(() => image = null),
-                                    icon: const Icon(Icons.close),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ] else ...[
-                            field('标题', note?.title, (value) => title = value),
-                            field(
-                              '内容',
-                              note?.body,
-                              (value) => body = value,
-                              lines: 6,
-                            ),
-                            field(
-                              '标签（选填，逗号分隔）',
-                              note?.tags.join('，'),
-                              (value) => tags = value,
-                              optional: true,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                uploadButton(
+                  icon: LineIconName.image,
+                  label: '添加',
+                  target: 'note',
                 ),
               ],
             ),
           ),
         ),
+        field(
+          label: '标签（空格分隔）',
+          child: textInput(tags, hint: '比如 物理 力学'),
+        ),
+        field(
+          label: '背景颜色',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 10),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final c in _noteColors)
+                  Pressable(
+                    scale: .9,
+                    semanticLabel: '选择颜色',
+                    onTap: () => setState(() => color = c),
+                    child: AnimatedScale(
+                      scale: color == c ? 1.12 : 1,
+                      duration: const Duration(milliseconds: 150),
+                      curve: toolsEase,
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: parseHexColor(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: color == c
+                                ? colors.blue
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        setRow(
+          '置顶',
+          pinned ? '✓ 已置顶' : '未置顶',
+          pinned,
+          () => setState(() => pinned = !pinned),
+        ),
+        if (!isNew)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                rowButton(
+                  archived ? '移出归档' : '归档',
+                  () => setState(() => archived = !archived),
+                  bg: colors.blueSoft,
+                  fg: colors.blueDeep,
+                ),
+                const SizedBox(width: 10),
+                if (delId == note!.id)
+                  rowButton('确认删除', remove, bg: Tokens.red, fg: Colors.white)
+                else
+                  rowButton(
+                    '删除',
+                    () => setState(() => delId = note!.id!),
+                    bg: Colors.transparent,
+                    fg: Tokens.red,
+                    border: Tokens.red,
+                  ),
+              ],
+            ),
+          ),
+        primaryButton(saving ? '保存中…' : '保存', saving ? null : save),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Tokens.palette(context);
+    final size = MediaQuery.sizeOf(context);
+    final maxWidth = size.width >= 1024
+        ? 640.0
+        : size.width >= 768
+        ? 720.0
+        : 480.0;
+    final titleText = isMistakes
+        ? (isNew ? '新建错题' : '编辑错题')
+        : (isNew ? '新建笔记' : '编辑笔记');
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: maxWidth,
+                  maxHeight: size.height * .88,
+                ),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 320),
+                  curve: toolsEase,
+                  builder: (context, t, child) => Opacity(
+                    opacity: .6 + .4 * t,
+                    child: Transform.translate(
+                      offset: Offset(0, 60 * (1 - t)),
+                      child: child,
+                    ),
+                  ),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(22),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.isDark
+                              ? const Color.fromRGBO(0, 0, 0, .42)
+                              : const Color.fromRGBO(31, 64, 140, .16),
+                          offset: const Offset(0, 12),
+                          blurRadius: 40,
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(22),
+                      ),
+                      child: BackdropFilter(
+                        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: Container(
+                          color: colors.sheetBg,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  14,
+                                  16,
+                                  8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      titleText,
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.ink,
+                                      ),
+                                    ),
+                                    ToolsIconButton(
+                                      icon: LineIconName.x,
+                                      label: '关闭',
+                                      onTap: () => Navigator.pop(context),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Flexible(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    6,
+                                    16,
+                                    20,
+                                  ),
+                                  child: isMistakes
+                                      ? mistakeForm()
+                                      : noteForm(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ToolsToast(message: toast),
+        ],
       ),
-    ),
-  );
+    );
+  }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  _DashedBorderPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)),
+      );
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        canvas.drawPath(metric.extractPath(distance, distance + 5), paint);
+        distance += 9;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorderPainter old) => old.color != color;
 }

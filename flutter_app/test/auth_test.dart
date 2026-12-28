@@ -115,6 +115,13 @@ class FakeAuth extends UnavailableAuthRepository {
 }
 
 extension on WidgetTester {
+  // 个人中心未登录骨架屏 shimmer 无限动画，pumpAndSettle 会卡住
+  Future<void> settle() async {
+    await pump();
+    await pump(const Duration(milliseconds: 100));
+    await pump(const Duration(milliseconds: 450));
+  }
+
   Future<void> open(String route, AuthRepository repository) async {
     await binding.setSurfaceSize(const Size(390, 760));
     addTearDown(() => binding.setSurfaceSize(null));
@@ -128,22 +135,22 @@ extension on WidgetTester {
             AppRouter.generate(settings, repository: repository),
       ),
     );
-    await pumpAndSettle();
+    await settle();
   }
 
   Future<void> tapLabel(String text) async {
     final target = find.text(text).last;
     await ensureVisible(target);
-    await pumpAndSettle();
+    await settle();
     await tap(target);
-    await pumpAndSettle();
+    await settle();
   }
 
   Future<void> fill(int index, String value) async {
     final target = find.byType(TextFormField).at(index);
     await ensureVisible(target);
     await enterText(target, value);
-    await pumpAndSettle();
+    await settle();
   }
 
   void expectOnlyRoute(String name) {
@@ -177,14 +184,19 @@ extension on WidgetTester {
 void main() {
   testWidgets('默认未接入；个人中心账号入口', (tester) async {
     await tester.pumpWidget(const LinverseApp());
+    await tester.settle();
     await tester.tapLabel('个人中心');
+    await tester.tapLabel('设置');
+    await tester.tapLabel('个人资料');
     await tester.tapLabel('账号设置');
-    expect(find.text('账号服务尚未接入。'), findsOneWidget);
+    // 未接入走合理错误表达，不上屏「尚未接入」整屏
+    expect(find.text('暂时无法读取账号。'), findsOneWidget);
+    expect(find.text('重新读取'), findsOneWidget);
     await tester.tapLabel('去登录');
     await tester.fill(0, address);
     await tester.fill(1, secret);
     await tester.tapLabel('登录');
-    expect(find.text('账号服务尚未接入。'), findsOneWidget);
+    expect(find.text('暂时无法完成，请稍后再试。'), findsOneWidget);
   });
   testWidgets('登录标签保留邮箱，失败不枚举，用户名登录成功', (tester) async {
     final fake = FakeAuth();
@@ -205,7 +217,7 @@ void main() {
     expect(fake.login?.kind, IdentifierKind.username);
     expect(fake.login?.remember, isTrue);
     tester.expectOnlyRoute('/');
-    expect(find.text('今天想学点什么？'), findsOneWidget);
+    expect(find.text('随时问问题'), findsWidgets);
   });
   testWidgets('验证码登录只收邮箱，发码防重入与倒计时', (tester) async {
     final fake = FakeAuth()..pending = Completer<void>();
@@ -224,7 +236,7 @@ void main() {
       isNull,
     );
     fake.pending!.complete();
-    await tester.pumpAndSettle();
+    await tester.settle();
     expect(find.textContaining('秒后重发'), findsOneWidget);
     await tester.pump(const Duration(seconds: 60));
     expect(find.text('发送验证码'), findsOneWidget);
@@ -250,7 +262,7 @@ void main() {
     expect(fake.registrations, 1);
     expect(fake.resends, 1);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.settle();
     expect(
       tester
           .widget<TextFormField>(find.byType(TextFormField).at(1))
@@ -259,7 +271,7 @@ void main() {
       isEmpty,
     );
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.settle();
   });
   testWidgets('注册冲突只重选用户名，返回保留验证', (tester) async {
     final fake = FakeAuth();
@@ -268,7 +280,7 @@ void main() {
     await tester.tapLabel('完成注册');
     expect(find.textContaining('已被使用'), findsOneWidget);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.settle();
     await tester.tapLabel('下一步');
     await tester.fill(0, 'student');
     await tester.tapLabel('完成注册');
@@ -282,7 +294,7 @@ void main() {
     final fake = FakeAuth();
     await tester.openRegistrationProfile(fake);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.settle();
     expect(find.text('邮箱已验证。'), findsOneWidget);
     await tester.pump(const Duration(seconds: 60));
     await tester.tapLabel('重新发送');
@@ -329,26 +341,33 @@ void main() {
     await tester.open('/recover', FakeAuth());
     await tester.completeRecovery();
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.settle();
     tester.expectOnlyRoute('/login');
   });
   testWidgets('从个人中心找回密码后系统返回进入登录页并清栈', (tester) async {
     await tester.open('/?tab=me', FakeAuth());
+    await tester.tapLabel('设置');
+    await tester.tapLabel('个人资料');
     await tester.tapLabel('账号设置');
     await tester.tapLabel('去登录');
     await tester.tapLabel('忘记密码？');
     await tester.completeRecovery();
     await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await tester.settle();
     tester.expectOnlyRoute('/login');
   });
   testWidgets('注入未登录账号，桌面显示学习装饰', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(LinverseApp(repository: FakeAuth()));
+    await tester.settle();
     await tester.tapLabel('个人中心');
+    await tester.tapLabel('设置');
+    await tester.tapLabel('个人资料');
     await tester.tapLabel('账号设置');
     expect(find.byIcon(Icons.auto_stories_rounded), findsOneWidget);
+    expect(find.text('AI 学习助手 · 33 本课本在库'), findsOneWidget);
+    expect(find.text('请登录后管理账号。'), findsOneWidget);
     expect(find.text('去登录'), findsOneWidget);
   });
   testWidgets('修改用户名、双验证码换绑、改密重新登录', (tester) async {

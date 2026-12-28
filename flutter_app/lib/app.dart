@@ -18,6 +18,7 @@ import 'tools/repository.dart';
 class LinverseApp extends StatefulWidget {
   const LinverseApp({
     super.key,
+    this.initialRoute,
     this.repository = const UnavailableAuthRepository(),
     this.assistantRepository = const UnavailableAssistantRepository(),
     this.toolsRepository = const UnavailableToolsRepository(),
@@ -29,6 +30,7 @@ class LinverseApp extends StatefulWidget {
     this.platform = const PlatformAdapter(),
   });
   final AuthRepository repository;
+  final String? initialRoute;
   final AssistantRepository assistantRepository;
   final ToolsRepository toolsRepository;
   final DictionaryRepository dictionaryRepository;
@@ -45,6 +47,24 @@ class LinverseApp extends StatefulWidget {
 class _LinverseAppState extends State<LinverseApp> {
   final model = ValueNotifier(builtInModels.options.first);
   final preferences = ProfilePreferences();
+  late final String initialRoute;
+
+  @override
+  void initState() {
+    super.initState();
+    final uri = Uri.base;
+    initialRoute =
+        widget.initialRoute ??
+        (kIsWeb
+            ? uri.fragment.startsWith('/')
+                  ? uri.fragment
+                  : '${uri.path == '/index.html' ? '/' : uri.path}${uri.hasQuery ? '?${uri.query}' : ''}'
+            : WidgetsBinding.instance.platformDispatcher.defaultRouteName);
+    final theme = Uri.tryParse(initialRoute)?.queryParameters['forceTheme'];
+    if (theme == 'dark' || theme == 'light') {
+      preferences.setDark(theme == 'dark');
+    }
+  }
 
   @override
   void dispose() {
@@ -55,8 +75,6 @@ class _LinverseAppState extends State<LinverseApp> {
 
   @override
   Widget build(BuildContext context) {
-    final uri = kIsWeb ? Uri.base : Uri();
-    final path = AppRouter.authPaths.contains(uri.path) ? uri.path : null;
     return ListenableBuilder(
       listenable: preferences,
       builder: (context, child) => MaterialApp(
@@ -71,11 +89,7 @@ class _LinverseAppState extends State<LinverseApp> {
                 minScaleFactor: preferences.size.scale,
                 child: child!,
               ),
-        initialRoute:
-            path ??
-            (uri.query.isEmpty || uri.fragment.startsWith('/')
-                ? null
-                : '/?${uri.query}'),
+        initialRoute: initialRoute,
         onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
           name,
           briefingRepository: widget.briefingRepository,

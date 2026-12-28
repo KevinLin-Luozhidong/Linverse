@@ -60,11 +60,14 @@ void main() {
     addTearDown(fake.dispose);
   });
 
-  testWidgets('默认空态与建议只填入草稿，未接入不假成功', (tester) async {
+  testWidgets('默认空态与建议直接发送，未接入不假成功', (tester) async {
     await tester.start();
-    expect(find.text('今天想学点什么？'), findsOneWidget);
-    expect(find.text(AssistantFailure.unavailable.message), findsOneWidget);
-    expect(find.byType(ActionChip), findsNWidgets(3));
+    expect(find.text('随时问问题'), findsNWidgets(2));
+    expect(find.text('当前用 GPT 回答，不用填 Key'), findsOneWidget);
+    expect(find.text('打字问或拍照问，我会按考试的规矩一步步讲'), findsOneWidget);
+    expect(find.text('集合的定义是什么'), findsOneWidget);
+    expect(find.text('牛顿第一定律是什么'), findsOneWidget);
+    expect(find.text('《阿房宫赋》讲了什么'), findsOneWidget);
     IconButton button(String tooltip) => tester.widget<IconButton>(
       find.byWidgetPredicate(
         (widget) => widget is IconButton && widget.tooltip == tooltip,
@@ -74,12 +77,11 @@ void main() {
     await tester.icon('拍照或选图');
     expect(find.text('当前平台尚未接入拍照或选图。'), findsOneWidget);
     expect(button('符号键盘').onPressed, isNotNull);
-    await tester.label('怎样理解惯性？');
+    await tester.label('demand 的音标');
     final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.controller!.text, '怎样理解惯性？');
+    expect(field.controller!.text, isEmpty);
     expect(field.maxLines, greaterThan(1));
-    await tester.icon('发送');
-    expect(find.text('怎样理解惯性？'), findsOneWidget);
+    expect(find.text('demand 的音标是什么'), findsOneWidget);
     expect(find.text(AssistantFailure.unavailable.message), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('收藏'), findsNothing);
@@ -89,7 +91,7 @@ void main() {
     await tester.inPane('新建会话');
     expect(find.byType(LibraryPane), findsOneWidget);
     await tester.icon('关闭会话栏');
-    expect(find.text('怎样理解惯性？'), findsOneWidget);
+    expect(find.text('demand 的音标是什么'), findsOneWidget);
   });
 
   testWidgets('暗色模型菜单内置在前，切换模型和功能后按选择发送', (tester) async {
@@ -110,6 +112,7 @@ void main() {
     expect(positions, orderedEquals(positions.toList()..sort()));
     await tester.label('智谱');
     expect(find.text('GPT'), findsNothing);
+    expect(find.text('当前用内置智谱回答，不用填 Key'), findsOneWidget);
     await tester.label('智谱');
     await tester.label('深度思考');
     await tester.label('联网搜索');
@@ -121,6 +124,7 @@ void main() {
     );
     await tester.label('自选模型');
     expect(find.text('自选模型'), findsOneWidget);
+    expect(find.textContaining('不用填 Key'), findsNothing);
     await tester.ask('第一行\n第二行');
     expect(fake.requests.single.model.id, 'mine');
     expect(fake.requests.single.question, '第一行\n第二行');
@@ -249,8 +253,8 @@ void main() {
     await tester.label('关闭');
     await tester.label('数学原文');
     expect(tester.widget<PdfPage>(find.byType(PdfPage)).initialPage, 61);
-    expect(find.text('PDF 查看服务尚未接入。'), findsOneWidget);
-    await tester.icon('关闭');
+    expect(find.text('课本打不开：加载失败'), findsOneWidget);
+    await tester.tapTarget(find.bySemanticsLabel('关闭'));
     expect(find.text('数学原文'), findsOneWidget);
   });
 
@@ -350,7 +354,7 @@ void main() {
     expect(find.text('历史回答'), findsOneWidget);
     await tester.icon('打开会话栏');
     await tester.inPane('新建会话');
-    expect(find.text('今天想学点什么？'), findsOneWidget);
+    expect(find.text('随时问问题'), findsNWidgets(2));
     await tester.ask('新的问题');
     expect(fake.requests.single.conversationId, 'new');
     await tester.icon('打开会话栏');

@@ -52,23 +52,26 @@ void main() {
     expect(await PdfBytes(bytes).load(), same(bytes));
   });
 
-  testWidgets('加载、空数据、重试重新取源，默认下载明确未接入', (tester) async {
+  testWidgets('加载中原站文案，空数据失败态只有下载原书 PDF', (tester) async {
     final source = _Source();
     await tester.pumpWidget(viewer(PdfBook(source: source)));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // 原站 .pdf-status「正在打开课本…」，无转圈组件
+    expect(find.text('正在打开课本…'), findsOneWidget);
     source.first.complete(Uint8List(0));
-    await tester.pumpAndSettle();
-    expect(find.text('没能打开 PDF，请重试。'), findsOneWidget);
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    expect(source.attempts, 2);
-    expect(find.text('PDF 查看服务尚未接入。'), findsOneWidget);
-    await tester.tap(find.text('下载原书'));
-    await tester.pumpAndSettle();
-    expect(find.text('原书下载尚未接入。'), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('课本打不开：加载失败'), findsOneWidget);
+    // 查看器内无下载工具栏/重试，只有失败态「下载原书 PDF」
+    expect(find.text('下载原书 PDF'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    // 未接入下载：原站换成「下载也失败了」文案，不写尚未接入
+    await tester.tap(find.text('下载原书 PDF'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('课本打不开：下载也失败了，请稍后重试'), findsOneWidget);
   });
 
-  testWidgets('下载中禁用，超限和异常可重试，只有明确保存才提示成功', (tester) async {
+  testWidgets('下载中禁用，超限 toast，异常换文案，成功无提示', (tester) async {
     final request = Completer<DownloadResult>();
     int calls = 0;
     await tester.pumpWidget(
@@ -87,23 +90,34 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下载原书'));
     await tester.pump();
-    final button = find.ancestor(
-      of: find.text('下载中…'),
-      matching: find.byWidgetPredicate((widget) => widget is TextButton),
-    );
-    expect(tester.widget<TextButton>(button).onPressed, isNull);
+    await tester.pump(const Duration(milliseconds: 300));
+    // 默认源未接入 -> 失败态，下载按钮在此
+    expect(find.text('课本打不开：加载失败'), findsOneWidget);
+    await tester.tap(find.text('下载原书 PDF'));
+    await tester.pump();
+    expect(find.text('下载中…'), findsOneWidget);
+    // 下载中再点不重复发起
+    await tester.tap(find.text('下载中…'));
+    await tester.pump();
+    expect(calls, 1);
     request.complete(DownloadResult.limited);
-    await tester.pumpAndSettle();
-    expect(find.text('下载次数已用完，请稍后再试。'), findsOneWidget);
-    await tester.tap(find.text('下载原书'));
-    await tester.pumpAndSettle();
-    expect(find.text('没能下载原书，请稍后重试。'), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 超限文案抄后端账号口径
+    expect(
+      find.text('今天下载的课本已经够多了（每天上限约 300MB），明天再下吧，在线查阅不受影响'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('下载原书 PDF'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('课本打不开：下载也失败了，请稍后重试'), findsOneWidget);
+    await tester.tap(find.text('下载原书 PDF'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // 原站下载成功无提示
     expect(find.text('原书已下载。'), findsNothing);
-    await tester.tap(find.text('下载原书'));
-    await tester.pumpAndSettle();
-    expect(find.text('原书已下载。'), findsOneWidget);
+    expect(calls, 3);
   });
 }

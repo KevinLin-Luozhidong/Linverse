@@ -11,12 +11,17 @@ import '../briefing/briefing_page.dart';
 import '../briefing/repository.dart';
 import '../diagnosis/diagnosis_page.dart';
 import '../diagnosis/repository.dart';
+import '../dictionary/dictionary_page.dart';
 import '../dictionary/repository.dart';
+import '../kb/kb_page.dart';
 import '../kb/repository.dart';
 import '../platform/platform_adapter.dart';
 import '../profile/preferences.dart';
+import '../profile/profile_page.dart';
 import '../profile/repository.dart';
 import '../shell/app_shell.dart';
+import '../tools/book_page.dart';
+import '../tools/tools_home.dart';
 import '../tools/repository.dart';
 
 AppTab parseTab(String? value) => switch (value) {
@@ -27,23 +32,37 @@ AppTab parseTab(String? value) => switch (value) {
 
 abstract final class AppRouter {
   static const authPaths = {'/login', '/register', '/recover', '/account'};
-  static String? _target(String? name) {
+  static const tools = {'mistakes', 'notes', 'dict', 'kb', 'diagnosis'};
+
+  static Uri _uri(String? name) {
     final uri = Uri.tryParse(name ?? '/');
-    if (uri == null || uri.hasScheme || uri.hasAuthority) {
-      return null;
+    if (uri == null || uri.hasScheme || uri.hasAuthority) return Uri();
+    if (uri.fragment.startsWith('/') && !uri.fragment.startsWith('//')) {
+      return Uri.tryParse(uri.fragment) ?? Uri();
     }
-    return switch (uri.path) {
-      '' || '/' => switch (uri.queryParameters['tab']) {
-        'tools' || 'me' || 'diagnosis' => uri.queryParameters['tab'],
-        _ => null,
-      },
+    return uri;
+  }
+
+  static String _target(Uri uri) {
+    final query = uri.queryParameters;
+    final tab = switch (uri.path) {
+      '' || '/' => query['tab'] ?? 'assistant',
       final path when authPaths.contains(path) => path,
       '/assistant' ||
       '/briefing' ||
       '/tools' ||
       '/me' ||
       '/diagnosis' => uri.path.substring(1),
-      _ => null,
+      _ => '',
+    };
+    return switch (tab) {
+      'tools' when tools.contains(query['tool']) => query['tool']!,
+      'me' when const {'report', 'settings', 'favorites'}.contains(query['view']) =>
+        query['view']!,
+      'assistant' when query['brief'] == '1' => 'briefing',
+      'assistant' || 'tools' || 'me' || 'diagnosis' => tab,
+      _ when uri.path == '/briefing' || authPaths.contains(uri.path) => tab,
+      _ => '',
     };
   }
 
@@ -64,27 +83,45 @@ abstract final class AppRouter {
     AssistantRepository assistantRepository =
         const UnavailableAssistantRepository(),
     PlatformAdapter platform = const PlatformAdapter(),
-  }) => [
-    for (final route in [
-      if (_target(name) == 'diagnosis') '/?tab=tools',
-      if (_target(name) == 'briefing') '/assistant',
-      name,
-    ])
-      generate(
-        RouteSettings(name: route),
-        briefingRepository: briefingRepository,
-        profileRepository: profileRepository,
-        preferences: preferences,
-        model: model,
-        diagnosisRepository: diagnosisRepository,
-        dictionaryRepository: dictionaryRepository,
-        kbRepository: kbRepository,
-        toolsRepository: toolsRepository,
-        repository: repository,
-        assistantRepository: assistantRepository,
-        platform: platform,
-      ),
-  ];
+  }) {
+    final uri = _uri(name);
+    final target = _target(uri);
+    final recent = <String>[];
+    final prefs = preferences ?? ProfilePreferences();
+    return [
+      for (final route in [
+        if (tools.contains(target)) '/?tab=tools',
+        if (target == 'briefing')
+          Uri(
+            path: '/assistant',
+            queryParameters: {
+              if (uri.queryParameters['conv'] case final id?) 'conv': id,
+            },
+          ).toString(),
+        if (target == 'settings' || target == 'report' || target == '/account')
+          '/me',
+        if (target == '/register' || target == '/recover') '/login',
+        name,
+      ])
+        generate(
+          RouteSettings(
+            name: route,
+            arguments: tools.contains(target) ? recent : null,
+          ),
+          briefingRepository: briefingRepository,
+          profileRepository: profileRepository,
+          preferences: prefs,
+          model: model,
+          diagnosisRepository: diagnosisRepository,
+          dictionaryRepository: dictionaryRepository,
+          kbRepository: kbRepository,
+          toolsRepository: toolsRepository,
+          repository: repository,
+          assistantRepository: assistantRepository,
+          platform: platform,
+        ),
+    ];
+  }
 
   static Route<void> generate(
     RouteSettings settings, {
@@ -104,7 +141,15 @@ abstract final class AppRouter {
         const UnavailableAssistantRepository(),
     PlatformAdapter platform = const PlatformAdapter(),
   }) {
-    final target = _target(settings.name);
+    final uri = _uri(settings.name);
+    final target = _target(uri);
+    final arguments = settings.arguments;
+    final recent = arguments is List<String> ? arguments : <String>[];
+    final auth = identical(repository, const UnavailableAuthRepository())
+        ? null
+        : repository;
+    final prefs = preferences ?? ProfilePreferences();
+    final conversation = uri.queryParameters['conv']?.trim();
     Widget diagnosis(BuildContext context, String name) => DiagnosisPage(
       repository: diagnosisRepository,
       modelName: name,
@@ -121,6 +166,46 @@ abstract final class AppRouter {
         '/register' => RegisterPage(repository: repository),
         '/recover' => RecoverPage(repository: repository),
         '/account' => AccountPage(repository: repository),
+        'dict' || 'kb' => TabOverlay(
+          tab: AppTab.tools,
+          child: Column(
+            children: [
+              SafeArea(
+                bottom: false,
+                child: ToolsWorkspaceBar(active: target),
+              ),
+              Expanded(
+                child: target == 'dict'
+                    ? DictionaryPage(repository: dictionaryRepository)
+                    : KbPage(repository: kbRepository, recentTitles: recent),
+              ),
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.sizeOf(context).width < 1024 ? 64 : 0,
+                ),
+                child: const ToolsQuoteBar(),
+              ),
+            ],
+          ),
+        ),
+        'mistakes' || 'notes' => TabOverlay(
+          tab: AppTab.tools,
+          child: BookPage(
+            book: Book.values.byName(target),
+            repository: toolsRepository,
+            platform: platform,
+          ),
+        ),
+        'settings' || 'report' || 'favorites' => TabOverlay(
+          tab: AppTab.me,
+          child: ProfilePage(
+            view: target,
+            desktop: false,
+            preferences: prefs,
+            authRepository: auth,
+            repository: profileRepository,
+          ),
+        ),
         'briefing' => BriefingPage(
           repository: briefingRepository,
           platform: platform,
@@ -129,26 +214,30 @@ abstract final class AppRouter {
             _ => null,
           },
         ),
-        'diagnosis' =>
-          model == null
+        'diagnosis' => TabOverlay(
+          tab: AppTab.tools,
+          child: model == null
               ? diagnosis(context, builtInModels.options.first.name)
               : ValueListenableBuilder(
                   valueListenable: model,
                   builder: (context, option, child) =>
                       diagnosis(context, option.name),
                 ),
+        ),
         _ => AppShell(
           briefingRepository: briefingRepository,
           tab: parseTab(target),
-          authRepository:
-              identical(repository, const UnavailableAuthRepository())
-              ? null
-              : repository,
+          authRepository: auth,
           profileRepository: profileRepository,
-          preferences: preferences,
-          dictionaryRepository: dictionaryRepository,
-          kbRepository: kbRepository,
-          toolsRepository: toolsRepository,
+          preferences: prefs,
+          recentTitles: recent,
+          initialItem: target != 'assistant'
+              ? null
+              : arguments is AssistantFavorite
+              ? arguments
+              : conversation != null && conversation.isNotEmpty
+              ? ConversationSummary(conversation, '')
+              : null,
           model: model,
           explanationTopic: switch (settings.arguments) {
             (topic: final String topic) => topic,

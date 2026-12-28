@@ -1,9 +1,90 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../auth/repository.dart' show AuthRepository;
+import '../theme/press_scale.dart';
 import '../theme/tokens.dart';
 import 'preferences.dart';
 import 'repository.dart';
+
+/// 个人中心 / 学习报告 / 设置 / 我的收藏：逐项对照原站
+/// frontend/src/pages/{Profile,Report,Settings,Favorites}.tsx + styles.css。
+/// 原站数值（尺寸/颜色/圆角/间距/字号/按下缩放）直接抄在下面各处注释里。
+///
+/// 数据口径：现有 [ProfileRepository] 只有昵称/收藏，没有原站统计、徽章、
+/// 打卡、账号 ID/头像/密码状态。那些数据走下面的可选接口
+/// [ProfileStatsRepository]（repository 实现它即可接入，接口本身不动）；
+/// 未接入时按原站已有的加载失败态呈现，不自创话术、不造假数据。
+
+class ProfileStats {
+  const ProfileStats({
+    required this.streakDays,
+    required this.mistakeCount,
+    this.masteredMistakeCount = 0,
+    this.noteCount = 0,
+    this.wordCount = 0,
+    this.checkinDays = 0,
+    this.recentCheckins = const [],
+  });
+
+  final int streakDays;
+  final int mistakeCount;
+  final int masteredMistakeCount;
+  final int noteCount;
+  final int wordCount;
+  final int checkinDays;
+
+  /// 最近打卡日期，`yyyy-MM-dd`，与原站 recentCheckins 同口径。
+  final List<String> recentCheckins;
+}
+
+class ProfileBadge {
+  const ProfileBadge(this.id, this.unlocked);
+  final String id;
+  final bool unlocked;
+}
+
+class ProfileAccountState {
+  const ProfileAccountState({this.id, this.avatarUrl, this.passwordSet});
+  final String? id;
+  final String? avatarUrl;
+
+  /// null = 还没查到（原站此时不显示设密码提示横幅）。
+  final bool? passwordSet;
+}
+
+/// 可选接入面：统计 / 徽章 / 账号状态 / 打卡。未实现时走原站错误态。
+abstract interface class ProfileStatsRepository {
+  Future<ProfileStats> loadStats();
+  Future<List<ProfileBadge>> loadBadges();
+  Future<ProfileAccountState> loadAccountState();
+  Future<void> checkin();
+}
+
+/// 学习建议：与原站 Report.tsx getSuggestions 逐条一致（最多 3 条）。
+List<String> profileSuggestions(ProfileStats s) {
+  final result = <String>[];
+  if (s.streakDays == 0) {
+    result.add('今天还没打卡，点一次每日打卡，开始攒连续天数');
+  }
+  if (s.mistakeCount >= 10) {
+    result.add('攒了 ${s.mistakeCount} 道错题，花 10 分钟过一遍，比刷 50 道新题管用');
+  }
+  if (s.wordCount >= 20) {
+    result.add('生词 ${s.wordCount} 个，词典页按记忆曲线复习一轮');
+  }
+  if (s.noteCount >= 5) {
+    result.add('笔记 ${s.noteCount} 篇，周末花半小时整理成知识卡');
+  }
+  if (s.streakDays >= 7) {
+    result.add('已经连续打卡 ${s.streakDays} 天，继续保持，7 天解锁七日连击徽章');
+  }
+  if (result.isEmpty) return ['数据还不够多，先去用一用，报告会越来越准'];
+  return result.take(3).toList();
+}
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -12,9 +93,13 @@ class ProfilePage extends StatefulWidget {
     required this.desktop,
     this.preferences,
     this.authRepository,
+    this.view,
   });
 
   final ProfileRepository repository;
+
+  /// 'settings' / 'report' / 'favorites' 直达二级页，其余为个人中心主页。
+  final String? view;
   final AuthRepository? authRepository;
   final bool desktop;
   final ProfilePreferences? preferences;
@@ -23,220 +108,3376 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
-  Future<Profile?>? request;
+enum _MeView { profile, settings, report, favorites }
 
-  Future<Profile?> _load() async {
-    final auth = widget.authRepository;
-    final repository = widget.repository;
-    if (auth != null && await auth.currentAccount() == null) return null;
-    return repository.load();
+enum _SetView {
+  menu,
+  profile,
+  accounts,
+  ai,
+  appearance,
+  font,
+  storage,
+  about,
+  password,
+}
+
+const _setTitles = {
+  _SetView.menu: '设置',
+  _SetView.profile: '个人资料',
+  _SetView.accounts: '多账号',
+  _SetView.ai: 'AI 接口',
+  _SetView.appearance: '外观',
+  _SetView.font: '字体大小',
+  _SetView.storage: '存储空间',
+  _SetView.about: '关于',
+  _SetView.password: '密码',
+};
+
+class _BadgeDef {
+  const _BadgeDef(
+    this.icon,
+    this.color,
+    this.ids,
+    this.name,
+    this.desc,
+    this.unlock,
+    this.progress,
+  );
+  final IconData icon;
+  final Color color;
+  final List<String> ids;
+  final String name;
+  final String desc;
+  final bool Function(ProfileStats) unlock;
+  final String? Function(ProfileStats) progress;
+}
+
+// 徽章定义与原站 BADGE_DEFS 一致：后端 id 优先，数值阈值兜底。
+final _badgeDefs = <_BadgeDef>[
+  _BadgeDef(
+    Icons.auto_awesome_outlined,
+    const Color(0xff3b82f6),
+    const ['first-mistake'],
+    '初露锋芒',
+    '完成第 1 道题',
+    (s) => s.mistakeCount >= 1,
+    (_) => null,
+  ),
+  _BadgeDef(
+    Icons.local_fire_department_outlined,
+    const Color(0xfff59e0b),
+    const ['streak-7'],
+    '七日连击',
+    '连续打卡 7 天',
+    (s) => s.streakDays >= 7,
+    (s) => '${s.streakDays.clamp(0, 7)}/7',
+  ),
+  _BadgeDef(
+    Icons.track_changes,
+    const Color(0xff22c55e),
+    const ['mistake-50'],
+    '百题斩',
+    '累计刷题 100 道',
+    (s) => s.mistakeCount >= 100,
+    (s) => '${s.mistakeCount.clamp(0, 100)}/100',
+  ),
+  _BadgeDef(
+    Icons.menu_book_outlined,
+    const Color(0xff3b82f6),
+    const [],
+    '错题猎手',
+    '收集错题 20 道',
+    (s) => s.mistakeCount >= 20,
+    (s) => '${s.mistakeCount.clamp(0, 20)}/20',
+  ),
+  _BadgeDef(
+    Icons.dark_mode_outlined,
+    const Color(0xff94a3b8),
+    const [],
+    '夜之学者',
+    '夜间学习 10 次',
+    (_) => false,
+    (_) => null,
+  ),
+  _BadgeDef(
+    Icons.emoji_events_outlined,
+    const Color(0xff94a3b8),
+    const [],
+    '登峰造极',
+    '累计刷题 1000 道',
+    (s) => s.mistakeCount >= 1000,
+    (s) => '${s.mistakeCount.clamp(0, 1000)}/1000',
+  ),
+];
+
+class _ProfilePageState extends State<ProfilePage>
+    with SingleTickerProviderStateMixin {
+  _MeView _meView = _MeView.profile;
+  _SetView _sub = _SetView.menu;
+  _SetView? _leaving;
+  late final AnimationController _subAnim;
+  double _subDragX = 0;
+  Offset? _subDragStart;
+  double _reportDragX = 0;
+  Offset? _reportDragStart;
+
+  bool _started = false;
+  bool _signedOut = false;
+  Profile? _profile;
+  ProfileStats? _stats;
+  List<ProfileBadge> _badges = const [];
+  ProfileAccountState? _accountState;
+  String? _statsError;
+  bool _checkinDone = false;
+  bool _checkinBusy = false;
+
+  String _toastMsg = '';
+  int _toastKey = 0;
+  Timer? _toastTimer;
+  Timer? _appearTimer;
+
+  // 设置：个人资料 / 多账号
+  final _displayName = TextEditingController(text: '学习者');
+  bool _nameEdited = false;
+  bool _savingName = false;
+  final _newName = TextEditingController();
+  final _findId = TextEditingController();
+  final _findPw = TextEditingController();
+  final _editingName = TextEditingController();
+  String? _editingId;
+  String? _delId;
+  bool _addingProfile = false;
+  bool _renameBusy = false;
+  bool _findBusy = false;
+
+  // 设置：AI 接口（Key/模型名按供应商分开存本机内存，持久化待接入）
+  String _provider = 'custom';
+  final _aiKeys = <String, String>{};
+  final _aiModels = <String, String>{};
+  final _aiModel = TextEditingController();
+  final _customName = TextEditingController(text: '智谱');
+  final _endpoint = TextEditingController();
+  final _aiKey = TextEditingController();
+  List<String>? _modelList;
+  bool _loadingModels = false;
+  bool _savingAi = false;
+
+  // 设置：外观 / 字体（原站默认 跟随系统 / 标准）
+  String _theme = 'system';
+  String _fontSize = 'medium';
+
+  // 设置：存储
+  bool _confirmClear = false;
+  bool _confirmWipe = false;
+  bool _wiping = false;
+  final _wipePw = TextEditingController();
+
+  // 设置：密码（原站初始值；状态接口未接入时与原站请求失败后的呈现一致）
+  bool _pwSet = false;
+  bool _acctPwSet = false;
+  bool _dangerSet = false;
+  bool _signupAllow = true;
+  final _newAcctPw = TextEditingController();
+  final _curAcctPw = TextEditingController();
+  final _oldDanger = TextEditingController();
+  final _newDanger = TextEditingController();
+  final _ownerVerifyPw = TextEditingController();
+  final _signupPw = TextEditingController();
+  final _newSitePw = TextEditingController();
+  final _sitePwDanger = TextEditingController();
+  bool _savingAcctPw = false;
+  bool _clearingAcctPw = false;
+  bool _savingDangerPw = false;
+  bool _verifyingOwner = false;
+  bool _togglingSignup = false;
+  bool _savingSitePw = false;
+  String _dangerPwErr = '';
+  String _ownerVerifyErr = '';
+  String _signupErr = '';
+  String _sitePwErr = '';
+
+  // 收藏
+  String _openFavId = '';
+  final _removedFavIds = <String>{};
+
+  ProfileStatsRepository? get _statsSource =>
+      widget.repository is ProfileStatsRepository
+      ? widget.repository as ProfileStatsRepository
+      : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _meView = switch (widget.view) {
+      'settings' => _MeView.settings,
+      'report' => _MeView.report,
+      'favorites' => _MeView.favorites,
+      _ => _MeView.profile,
+    };
+    _subAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    final prefs = widget.preferences;
+    if (prefs != null) {
+      _theme = switch (prefs.mode) {
+        ThemeMode.system => 'system',
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+      };
+      _fontSize = prefs.size == FontSize.standard ? 'medium' : 'large';
+    }
+    _displayName.addListener(() => _nameEdited = true);
   }
 
-  Future<void> _openAccount() async {
-    await Navigator.pushNamed<void>(context, '/account');
-    if (mounted) _refresh();
-  }
-
-  void _refresh() {
-    setState(() => request = null);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
   }
 
   @override
   void didUpdateWidget(ProfilePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.view != widget.view) {
+      _meView = switch (widget.view) {
+        'settings' => _MeView.settings,
+        'report' => _MeView.report,
+        'favorites' => _MeView.favorites,
+        _ => _MeView.profile,
+      };
+    }
     if (oldWidget.repository != widget.repository ||
         oldWidget.authRepository != widget.authRepository) {
-      request = null;
+      _load(reload: true);
     }
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(16),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: Tokens.contentWidth(MediaQuery.sizeOf(context).width),
-        ),
-        child: FutureBuilder(
-          future: request ??= _load(),
-          builder: (context, snapshot) {
-            final done = snapshot.connectionState == ConnectionState.done;
-            final profile = done ? snapshot.data : null;
-            final summary = [
-              Card(
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.person_outline),
-                  ),
-                  title: Text(profile?.nickname ?? '个人资料'),
-                  subtitle: profile != null
-                      ? Text('@${profile.username}\n${profile.email}')
-                      : !done
-                      ? const LinearProgressIndicator()
-                      : !snapshot.hasError
-                      ? const Text('请登录后查看个人资料')
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              snapshot.error is ProfileUnavailable
-                                  ? '个人中心服务尚未接入'
-                                  : '个人资料加载失败',
-                            ),
-                            TextButton.icon(
-                              onPressed: _refresh,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('重试'),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.shield_outlined),
-                  title: const Text('账号设置'),
-                  subtitle: const Text('账号安全'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _openAccount,
-                ),
-              ),
-            ];
-            final learning = [
-              _Section('学习报告', [
-                if (profile == null)
-                  Text(done ? '报告暂不可用' : '正在加载报告…')
-                else
-                  _Report(profile.report),
-              ]),
-              _Section('会话收藏', [
-                if (profile == null)
-                  Text(done ? '收藏暂不可用' : '正在加载收藏…')
-                else if (profile.favorites.isEmpty)
-                  const Text('暂无收藏会话')
-                else
-                  for (final item in profile.favorites)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.bookmark_outline),
-                      title: Text(item.title),
-                      subtitle: Text(
-                        item.message.question,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-              ]),
-            ];
-            final settings = _Settings(widget.preferences);
-            if (!widget.desktop) {
-              return Column(children: [...summary, ...learning, settings]);
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: Column(children: [...summary, settings])),
-                const SizedBox(width: 16),
-                Expanded(child: Column(children: learning)),
-              ],
-            );
-          },
-        ),
-      ),
-    ),
-  );
-}
+  void dispose() {
+    _subAnim.dispose();
+    _toastTimer?.cancel();
+    _appearTimer?.cancel();
+    for (final c in [
+      _displayName,
+      _newName,
+      _findId,
+      _findPw,
+      _editingName,
+      _aiModel,
+      _customName,
+      _endpoint,
+      _aiKey,
+      _wipePw,
+      _newAcctPw,
+      _curAcctPw,
+      _oldDanger,
+      _newDanger,
+      _ownerVerifyPw,
+      _signupPw,
+      _newSitePw,
+      _sitePwDanger,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
-class _Section extends StatelessWidget {
-  const _Section(this.title, this.children);
-  final String title;
-  final List<Widget> children;
+  void _toast(String msg) {
+    _toastTimer?.cancel();
+    setState(() {
+      _toastMsg = msg;
+      _toastKey++;
+    });
+    // 原站 Toast 2 秒自动消失
+    _toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _toastMsg = '');
+    });
+  }
 
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    ),
-  );
-}
+  String _errText(Object e, String fallback) {
+    if (e is ProfileUnavailable) return fallback;
+    final text = e.toString().replaceFirst('Exception: ', '');
+    return text.isEmpty ? fallback : text;
+  }
 
-class _Report extends StatelessWidget {
-  const _Report(this.report);
-  final LearningReport report;
+  static String _todayKey() {
+    final d = DateTime.now();
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _load({bool reload = false}) async {
+    final auth = widget.authRepository;
+    if (auth != null && await auth.currentAccount() == null) {
+      if (!mounted) return;
+      // 原站 profileId 为空的呈现：名字「我」、无账号 ID 行、统计骨架屏、更多区照常
+      setState(() {
+        _signedOut = true;
+        _profile = null;
+        _stats = null;
+        _badges = const [];
+        _accountState = null;
+        _statsError = null;
+        _checkinDone = false;
+        _removedFavIds.clear();
+        _openFavId = '';
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _signedOut = false;
+      if (reload) {
+        _stats = null;
+        _statsError = null;
+      }
+    });
+    final source = _statsSource;
+    // 资料与统计独立请求（原站 getStats/listProfiles 各自成败互不影响）
+    unawaited(
+      widget.repository
+          .load()
+          .then((profile) {
+            if (!mounted) return;
+            setState(() {
+              _profile = profile;
+              if (!_nameEdited) {
+                _displayName.text = profile.nickname;
+                _nameEdited = false;
+              }
+            });
+          })
+          .catchError((Object _) {
+            // 名字保持原站兜底（主页「我」/ 设置「学习者」），不弹自创话术
+          }),
+    );
+    if (source == null) {
+      // 统计未接入：原站加载失败态（原因常驻 + 重试 + 先打卡）
+      setState(() {
+        _statsError = '加载失败';
+      });
+      return;
+    }
+    unawaited(
+      source
+          .loadBadges()
+          .then((badges) {
+            if (mounted) setState(() => _badges = badges);
+          })
+          .catchError((Object _) {}),
+    );
+    unawaited(
+      source
+          .loadAccountState()
+          .then((state) {
+            if (!mounted) return;
+            setState(() {
+              _accountState = state;
+              if (state.passwordSet != null) _acctPwSet = state.passwordSet!;
+            });
+          })
+          .catchError((Object _) {}),
+    );
+    try {
+      final stats = await source.loadStats();
+      if (!mounted) return;
+      setState(() {
+        _stats = stats;
+        _statsError = null;
+        if (stats.recentCheckins.contains(_todayKey())) _checkinDone = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final msg = _errText(e, '加载失败');
+      _toast(msg);
+      setState(() {
+        _statsError = msg;
+      });
+    }
+  }
+
+  Future<void> _doCheckin() async {
+    if (_checkinBusy || _checkinDone) return;
+    final source = _statsSource;
+    if (source == null || _signedOut) {
+      _toast('打卡失败');
+      return;
+    }
+    setState(() => _checkinBusy = true);
+    try {
+      await source.checkin();
+      if (!mounted) return;
+      setState(() => _checkinDone = true);
+      _toast('打卡成功');
+      // 打完立刻重拉统计，连续天数和 7 天圆点当场点亮（原站同款）
+      unawaited(
+        source
+            .loadStats()
+            .then((stats) {
+              if (mounted) {
+                setState(() {
+                  _stats = stats;
+                  _statsError = null;
+                });
+              }
+            })
+            .catchError((Object _) {}),
+      );
+    } catch (e) {
+      if (mounted) _toast(_errText(e, '打卡失败'));
+    } finally {
+      if (mounted) setState(() => _checkinBusy = false);
+    }
+  }
+
+  Future<void> _openAccount() async {
+    await Navigator.pushNamed<void>(context, '/account');
+    if (mounted) _load(reload: true);
+  }
+
+  // ---- 个人中心二级导航（原站 App.tsx meView） ----
+  void _openSettings([_SetView sub = _SetView.menu]) {
+    setState(() {
+      _meView = _MeView.settings;
+      _sub = sub;
+      _leaving = null;
+      _subDragX = 0;
+    });
+    // 点「设置」永远回到初级菜单；点名字/密码横幅直达子页（推入动画）
+    if (sub != _SetView.menu) _subAnim.forward(from: 0);
+  }
+
+  void _goSub(_SetView sub) {
+    setState(() {
+      _leaving = null;
+      _sub = sub;
+      _subDragX = 0;
+    });
+    _subAnim.forward(from: 0); // pushIn 0.32s var(--ease)
+  }
+
+  void _goBackSub() {
+    if (_sub == _SetView.menu) {
+      setState(() => _meView = _MeView.profile);
+      return;
+    }
+    final leaving = _sub;
+    setState(() {
+      _leaving = leaving;
+      _sub = _SetView.menu;
+      _subDragX = 0;
+    });
+    // popOutFrom 0.35s：从当前位置向右滑出，露出底下菜单
+    _subAnim.duration = const Duration(milliseconds: 350);
+    _subAnim.reverse().whenComplete(() {
+      _subAnim.duration = const Duration(milliseconds: 320);
+      if (mounted) setState(() => _leaving = null);
+    });
+  }
+
+  bool _badgeUnlocked(_BadgeDef b, ProfileStats s) =>
+      b.ids.any((id) => _badges.any((x) => x.id == id && x.unlocked)) ||
+      b.unlock(s);
 
   @override
   Widget build(BuildContext context) {
-    final accuracy = report.accuracyPercent;
-    final topics = report.weakTopics;
-    final trend = report.dailyQuestions;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final pal = _Pal.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final page = switch (_meView) {
+      _MeView.profile => _profileHome(pal, width),
+      _MeView.settings => _settings(pal, width),
+      _MeView.report => _report(pal, width),
+      _MeView.favorites => _favorites(pal, width),
+    };
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Wrap(
-          spacing: 24,
+        // 原站 body::before 光晕层（数值见 Tokens.glowLayers / glows）
+        ColoredBox(color: pal.colors.bg),
+        for (final (index, layer)
+            in Tokens.glowLayers.indexed.toList().reversed)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: layer.center,
+                radius: layer.radius,
+                colors: [
+                  pal.colors.glows[index],
+                  pal.colors.glows[index].withValues(alpha: 0),
+                ],
+                stops: [0, layer.stop],
+              ),
+            ),
+          ),
+        page,
+        if (_toastMsg.isNotEmpty)
+          Positioned(
+            // .toast bottom: tab-h + 28；桌面 28
+            bottom: width >= Tokens.desktop ? 28 : Tokens.tabHeight + 28,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: _ToastBubble(msg: _toastMsg, key: ValueKey(_toastKey)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ================= 个人中心主页（Profile.tsx） =================
+  Widget _profileHome(_Pal pal, double width) {
+    final desktop = width >= Tokens.desktop;
+    final name = _profile?.nickname ?? '我';
+    final accountId = _accountState?.id;
+    return SingleChildScrollView(
+      // .me-sec padding 18/16/90；桌面 max-width 880、padding 28/24/56
+      padding: desktop
+          ? const EdgeInsets.fromLTRB(24, 28, 24, 56)
+          : const EdgeInsets.fromLTRB(16, 18, 16, 90),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: desktop ? 880 : double.infinity,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _meTop(pal, name, desktop),
+              if (accountId != null && accountId.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _idRow(pal, accountId),
+              ] else
+                const SizedBox(height: 14),
+              if (_accountState?.passwordSet == false) ...[
+                // 没设账号密码才提示（原站横幅，marginTop 10 在 idrow 之后）
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pal.blueSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text.rich(
+                    TextSpan(
+                      text: '给账号设个密码，换设备时用账号 ID 加密码就能登录',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.6,
+                        color: pal.colors.ink2,
+                      ),
+                      children: [
+                        WidgetSpan(
+                          child: GestureDetector(
+                            onTap: () => _openSettings(_SetView.password),
+                            child: Text(
+                              ' 去设置账号密码',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.6,
+                                color: pal.colors.blue,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              if (_stats != null)
+                _statsContent(pal, _stats!, desktop)
+              else if (_statsError != null && !_signedOut)
+                _loadError(pal, _statsError!)
+              else
+                _statsSkeleton(pal),
+              // 更多：设置 / 学习报告（我的收藏在 AI 助手抽屉，原站主页没有）
+              _secTitle(pal, '更多'),
+              _GlassCard(
+                pal: pal,
+                radius: 20,
+                child: Column(
+                  children: [
+                    _Row(
+                      pal: pal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 15,
+                      ),
+                      sqSize: 36,
+                      sqRadius: 11,
+                      sqColors: _sqGray,
+                      icon: Icons.settings_outlined,
+                      iconSize: 20,
+                      label: '设置',
+                      onTap: () => _openSettings(),
+                    ),
+                    Divider(height: 1, thickness: 1, color: pal.colors.line),
+                    _Row(
+                      pal: pal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 15,
+                      ),
+                      sqSize: 36,
+                      sqRadius: 11,
+                      sqColors: _sqBlue,
+                      icon: Icons.bar_chart,
+                      iconSize: 20,
+                      label: '学习报告',
+                      onTap: () => setState(() => _meView = _MeView.report),
+                    ),
+                  ],
+                ),
+              ),
+              // InstallCard 是 PWA 专属，已批准不搬（P-41）
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _meTop(_Pal pal, String name, bool desktop) {
+    final avatarUrl = _accountState?.avatarUrl;
+    // .me-top 渐变横幅 120deg #2563eb→#7c3aed 62%→#c026d3 125%，padding 20/18（桌面 26/28）
+    return Container(
+      padding: desktop
+          ? const EdgeInsets.symmetric(horizontal: 28, vertical: 26)
+          : const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(desktop ? 24 : 22),
+        gradient: const LinearGradient(
+          begin: Alignment(-0.87, -0.5),
+          end: Alignment(0.87, 0.5),
+          colors: [Color(0xff2563eb), Color(0xff7c3aed), Color(0xffc026d3)],
+          stops: [0, 0.62, 1],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color.fromRGBO(99, 102, 241, .34),
+            offset: Offset(0, 14),
+            blurRadius: 30,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          // .me-top::after 右上光晕圆
+          Positioned(
+            right: -46,
+            top: -70,
+            child: Container(
+              width: 190,
+              height: 190,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    Color.fromRGBO(255, 255, 255, .34),
+                    Color.fromRGBO(255, 255, 255, 0),
+                  ],
+                  stops: [0, 0.68],
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Semantics(
+                button: true,
+                label: '更换头像',
+                child: GestureDetector(
+                  // 选图/裁剪/上传未接入：原站上传失败兜底文案
+                  onTap: () => _toast('上传失败'),
+                  child: Container(
+                    width: 76,
+                    height: 76,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: pal.avatarBg,
+                      border: Border.all(
+                        color: const Color.fromRGBO(255, 255, 255, .9),
+                        width: 3,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color.fromRGBO(15, 27, 45, .3),
+                          offset: Offset(0, 8),
+                          blurRadius: 18,
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    alignment: Alignment.center,
+                    child: avatarUrl != null && avatarUrl.isNotEmpty
+                        ? Image.network(
+                            avatarUrl,
+                            width: 76,
+                            height: 76,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _avatarChar(pal, name),
+                          )
+                        : _avatarChar(pal, name),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '个人中心',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Color.fromRGBO(255, 255, 255, .85),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Semantics(
+                      button: true,
+                      label: '改名字',
+                      child: GestureDetector(
+                        onTap: () => _openSettings(_SetView.profile),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: Color.fromRGBO(255, 255, 255, .8),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _avatarChar(_Pal pal, String name) => Text(
+    name.isEmpty ? '我' : name.characters.first,
+    style: TextStyle(
+      fontSize: 32,
+      fontWeight: FontWeight.w800,
+      color: pal.avatarInk,
+    ),
+  );
+
+  Widget _idRow(_Pal pal, String accountId) {
+    // .me-idrow padding 2/4；复制 chip 按下 scale .94
+    return Semantics(
+      button: true,
+      label: '复制账号 ID',
+      child: GestureDetector(
+        onTap: () async {
+          try {
+            await Clipboard.setData(ClipboardData(text: accountId));
+            _toast('账号 ID 已复制，换设备时凭它找回');
+          } catch (_) {
+            _toast('复制失败，长按手动复制');
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '账号 ID $accountId',
+                style: TextStyle(fontSize: 13, color: pal.colors.ink3),
+              ),
+              PressScale(
+                scale: 0.94,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.content_copy_outlined,
+                      size: 13,
+                      color: pal.colors.blue,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '复制',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: pal.colors.blue,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // 加载失败块：Profile.tsx / Report.tsx 同款
+  Widget _loadError(_Pal pal, String error) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+      child: Column(
+        children: [
+          Text(
+            '加载失败：$error',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: Tokens.red),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '如果是账号问题，先去恢复账号再重试',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: pal.colors.ink2),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _Btn(pal: pal, label: '重试', onTap: () => _load(reload: true)),
+              const SizedBox(width: 10),
+              _Btn(
+                pal: pal,
+                label: _checkinDone
+                    ? '✓ 今日已打卡'
+                    : _checkinBusy
+                    ? '打卡中…'
+                    : '先打卡',
+                ghost: true,
+                enabled: !_checkinDone && !_checkinBusy,
+                onTap: _doCheckin,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 骨架屏：占位尺寸与最终布局一致（统计 84 / 打卡 118 / 徽章 108×132）
+  Widget _statsSkeleton(_Pal pal) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _Sk(height: 84),
+        const SizedBox(height: 14),
+        const _Sk(height: 118),
+        const SizedBox(height: 18),
+        _secKicker(pal, '成长记录'),
+        _secTitle(pal, '成就徽章'),
+        SizedBox(
+          height: 140,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+            itemCount: 3,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (_, _) =>
+                const SizedBox(width: 108, child: _Sk(height: 132, radius: 18)),
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
+  Widget _statsContent(_Pal pal, ProfileStats stats, bool desktop) {
+    final statCard = _GlassCard(
+      pal: pal,
+      radius: 22,
+      child: IntrinsicHeight(
+        child: Row(
           children: [
-            Text('本周题量 ${report.weeklyQuestions} 题'),
-            Text('正确率 ${accuracy == null ? '—' : '$accuracy%'}'),
+            Expanded(
+              child: _meStat(
+                pal,
+                Icons.local_fire_department_outlined,
+                _flameGrad,
+                stats.streakDays,
+                '连续打卡',
+              ),
+            ),
+            Container(
+              width: 1,
+              margin: const EdgeInsets.symmetric(vertical: 16),
+              color: pal.colors.line,
+            ),
+            Expanded(
+              child: _meStat(
+                pal,
+                Icons.track_changes,
+                _targetGrad,
+                stats.mistakeCount,
+                '累计刷题',
+              ),
+            ),
           ],
         ),
-        const Divider(height: 24),
-        Text('薄弱点：${topics.isEmpty ? '暂无数据' : topics.join('、')}'),
+      ),
+    );
+    final weekCard = _GlassCard(
+      pal: pal,
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '最近 7 天',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: pal.colors.blue,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '学习打卡',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: pal.colors.ink,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '已掌握 ${stats.masteredMistakeCount}/${stats.mistakeCount}',
+                style: TextStyle(fontSize: 14, color: pal.colors.ink2),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final day in _weekDays()) _meDay(pal, day, stats),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _Btn(
+            pal: pal,
+            label: _checkinDone
+                ? '✓ 今日已打卡'
+                : _checkinBusy
+                ? '打卡中…'
+                : '每日打卡',
+            full: true,
+            enabled: !_checkinDone && !_checkinBusy,
+            onTap: _doCheckin,
+          ),
+        ],
+      ),
+    );
+    final unlocked = _badgeDefs.where((b) => _badgeUnlocked(b, stats)).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (desktop)
+          // .me-cards 桌面横排 flex 1 / 1.25，gap 14，margin-bottom 14
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 100, child: statCard),
+                  const SizedBox(width: 14),
+                  Expanded(flex: 125, child: weekCard),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          statCard,
+          const SizedBox(height: 14),
+          weekCard,
+          const SizedBox(height: 18),
+        ],
+        _secKicker(pal, '成长记录'),
+        _secTitle(pal, '成就徽章', trailing: '$unlocked/6'),
+        if (desktop)
+          // 桌面徽章一排六个 grid
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, b) in _badgeDefs.indexed) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: _badge(pal, b, stats, desktop: true)),
+                ],
+              ],
+            ),
+          )
+        else
+          SizedBox(
+            height: 168,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              // .me-badge-row margin 0 -16 18，padding 4/16/8：横滑贴边
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+              clipBehavior: Clip.none,
+              itemCount: _badgeDefs.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) => SizedBox(
+                width: 108,
+                child: _badge(pal, _badgeDefs[i], stats),
+              ),
+            ),
+          ),
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
+  List<DateTime> _weekDays() {
+    final now = DateTime.now();
+    return [
+      for (var i = 6; i >= 0; i--) DateTime(now.year, now.month, now.day - i),
+    ];
+  }
+
+  Widget _meDay(_Pal pal, DateTime day, ProfileStats stats) {
+    const dow = ['日', '一', '二', '三', '四', '五', '六'];
+    final key =
+        '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    final lit = stats.recentCheckins.contains(key);
+    return Column(
+      children: [
+        // .me-dot 15 圆；点亮 scale 1.4 + 5px 光环
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: const Cubic(0.32, 0.72, 0, 1),
+          width: 15,
+          height: 15,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: lit ? pal.meNum : pal.meDot,
+            boxShadow: lit
+                ? [
+                    BoxShadow(
+                      color: pal.meNum.withValues(alpha: .18),
+                      spreadRadius: 5,
+                    ),
+                  ]
+                : null,
+          ),
+          transform: Matrix4.diagonal3Values(lit ? 1.4 : 1, lit ? 1.4 : 1, 1),
+          transformAlignment: Alignment.center,
+        ),
         const SizedBox(height: 8),
-        Text('每日题量趋势：${trend.isEmpty ? '暂无数据' : trend.join(' → ')}'),
+        Text(
+          dow[day.weekday % 7],
+          style: TextStyle(fontSize: 15, color: pal.colors.ink2),
+        ),
+      ],
+    );
+  }
+
+  Widget _meStat(
+    _Pal pal,
+    IconData icon,
+    List<Color> grad,
+    int num,
+    String label,
+  ) {
+    // .me-stat padding 18/8/16/22；图标 34 圆角 11；数字 42/700 me-num；标签 15 ink2 mt6
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 18, 8, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              gradient: LinearGradient(
+                begin: const Alignment(-0.9, -1),
+                end: const Alignment(0.9, 1),
+                colors: grad,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: grad.last.withValues(alpha: .35),
+                  offset: const Offset(0, 6),
+                  blurRadius: 14,
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 17, color: Colors.white),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$num',
+            style: TextStyle(
+              fontSize: 42,
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              color: pal.meNum,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: TextStyle(fontSize: 15, color: pal.colors.ink2)),
+        ],
+      ),
+    );
+  }
+
+  Widget _badge(
+    _Pal pal,
+    _BadgeDef b,
+    ProfileStats stats, {
+    bool desktop = false,
+  }) {
+    final unlocked = _badgeUnlocked(b, stats);
+    final prog = unlocked ? null : b.progress(stats);
+    // .me-badge 108 宽、圆角 18、padding 12/10/10（桌面 12/8/10），按下 scale .96，锁定 opacity .55
+    return PressScale(
+      scale: 0.96,
+      child: Opacity(
+        opacity: unlocked ? 1 : 0.55,
+        child: _GlassCard(
+          pal: pal,
+          radius: 18,
+          blur: false,
+          padding: EdgeInsets.fromLTRB(
+            desktop ? 8 : 10,
+            12,
+            desktop ? 8 : 10,
+            10,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: desktop ? 36 : 40,
+                height: desktop ? 36 : 40,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  color: unlocked
+                      ? b.color.withValues(alpha: .15)
+                      : pal.blueSoft,
+                ),
+                child: Icon(
+                  b.icon,
+                  size: 20,
+                  color: unlocked ? b.color : pal.colors.ink3,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                b.name,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: pal.colors.ink,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                b.desc,
+                style: TextStyle(fontSize: 11, color: pal.colors.ink2),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 16,
+                child: Text(
+                  unlocked ? '已获得' : prog ?? '',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: unlocked ? pal.colors.blue : pal.colors.ink2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _secKicker(_Pal pal, String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+        color: pal.colors.blue,
+      ),
+    ),
+  );
+
+  Widget _secTitle(_Pal pal, String text, {String? trailing}) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: pal.colors.ink,
+          ),
+        ),
+        if (trailing != null)
+          Text(
+            trailing,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: pal.colors.ink3,
+            ),
+          ),
+      ],
+    ),
+  );
+
+  // ================= 学习报告（Report.tsx） =================
+  Widget _report(_Pal pal, double width) {
+    // 右滑返回跟手：左边缘出发、>60 返回（useSwipeBack）
+    return Listener(
+      onPointerDown: (d) {
+        if (d.position.dx < 120) _reportDragStart = d.position;
+      },
+      onPointerMove: (d) {
+        final start = _reportDragStart;
+        if (start == null) return;
+        final dx = d.position.dx - start.dx;
+        final dy = d.position.dy - start.dy;
+        if (dy.abs() > dx.abs() * 1.2) {
+          _reportDragStart = null;
+          setState(() => _reportDragX = 0);
+          return;
+        }
+        if (dx > 0) setState(() => _reportDragX = dx.clamp(0, 320));
+      },
+      onPointerUp: (_) {
+        final back = _reportDragX > 60;
+        _reportDragStart = null;
+        setState(() => _reportDragX = 0);
+        if (back) setState(() => _meView = _MeView.profile);
+      },
+      onPointerCancel: (_) {
+        _reportDragStart = null;
+        setState(() => _reportDragX = 0);
+      },
+      child: AnimatedContainer(
+        duration: _reportDragStart == null
+            ? const Duration(milliseconds: 280)
+            : Duration.zero,
+        curve: const Cubic(0.32, 0.72, 0, 1),
+        transform: Matrix4.translationValues(_reportDragX, 0, 0),
+        child: Column(
+          children: [
+            _TopBar(
+              pal: pal,
+              title: '学习报告',
+              onBack: () => setState(() => _meView = _MeView.profile),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+                child: _stats != null
+                    ? _reportContent(pal, _stats!)
+                    : _statsError != null && !_signedOut
+                    ? _loadError(pal, _statsError!)
+                    : const Padding(
+                        padding: EdgeInsets.only(top: 24),
+                        child: _Spin(),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reportContent(_Pal pal, ProfileStats stats) {
+    final unlocked = _badges.where((b) => b.unlocked).length;
+    Widget statCard(int num, String label, Color? color) => Expanded(
+      child: _GlassCard(
+        pal: pal,
+        radius: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+        child: Column(
+          children: [
+            Text(
+              '$num',
+              style: TextStyle(
+                fontSize: 34,
+                fontWeight: FontWeight.w800,
+                color: color ?? pal.colors.blue,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(label, style: TextStyle(fontSize: 13, color: pal.colors.ink2)),
+          ],
+        ),
+      ),
+    );
+    Widget row(String label, String? value) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: _GlassCard(
+        pal: pal,
+        radius: 12,
+        blur: false,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Text(label, style: TextStyle(fontSize: 15, color: pal.colors.ink)),
+            if (value != null) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: pal.colors.blue,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            statCard(stats.streakDays, '连续打卡天', Tokens.orange),
+            const SizedBox(width: 10),
+            statCard(stats.mistakeCount, '刷题量', null),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            statCard(stats.noteCount, '笔记数', Tokens.green),
+            const SizedBox(width: 10),
+            statCard(stats.wordCount, '生词数', null),
+          ],
+        ),
+        const SizedBox(height: 22),
+        row('累计打卡', '${stats.checkinDays} 天'),
+        row('徽章进度', '$unlocked / ${_badges.length}'),
+        row(
+          '最近打卡',
+          stats.recentCheckins.isNotEmpty
+              ? stats.recentCheckins.join('、')
+              : '暂无打卡记录',
+        ),
+        const SizedBox(height: 2),
+        _Btn(
+          pal: pal,
+          label: _checkinDone
+              ? '✓ 今日已打卡'
+              : _checkinBusy
+              ? '打卡中…'
+              : '每日打卡',
+          full: true,
+          enabled: !_checkinDone && !_checkinBusy,
+          onTap: _doCheckin,
+        ),
+        const SizedBox(height: 12),
+        row('学习建议', null),
+        _SafeNote(
+          pal: pal,
+          marginTop: 0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, sug) in profileSuggestions(stats).indexed)
+                Padding(
+                  padding: EdgeInsets.only(top: i > 0 ? 8 : 0),
+                  child: Text(sug),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ================= 我的收藏（Favorites.tsx） =================
+  Widget _favorites(_Pal pal, double width) {
+    final favs = (_profile?.favorites ?? const [])
+        .where((f) => !_removedFavIds.contains(f.id))
+        .toList();
+    return Column(
+      children: [
+        _TopBar(
+          pal: pal,
+          title: '我的收藏',
+          onBack: () => setState(() => _meView = _MeView.profile),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+            child: favs.isEmpty
+                ? _Empty(pal: pal, text: '还没有收藏，在 AI 回答卡片上点收藏试试')
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final f in favs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _GlassCard(
+                            pal: pal,
+                            radius: 16,
+                            blur: false,
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                GestureDetector(
+                                  onTap: () => setState(
+                                    () => _openFavId = _openFavId == f.id
+                                        ? ''
+                                        : f.id,
+                                  ),
+                                  child: Text(
+                                    f.message.question.isNotEmpty
+                                        ? f.message.question
+                                        : f.title,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.6,
+                                      color: pal.colors.ink,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  f.message.answer,
+                                  maxLines: _openFavId == f.id ? null : 4,
+                                  overflow: _openFavId == f.id
+                                      ? null
+                                      : TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.65,
+                                    color: pal.colors.ink2,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    // 收藏模型无时间字段，原站 fmt 无效日期同样显示空
+                                    Text(
+                                      '',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: pal.colors.ink3,
+                                      ),
+                                    ),
+                                    _MiniBtn(
+                                      pal: pal,
+                                      label: '取消收藏',
+                                      color: Tokens.red,
+                                      onTap: () {
+                                        setState(
+                                          () => _removedFavIds.add(f.id),
+                                        );
+                                        _toast('已取消收藏');
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ================= 设置（Settings.tsx） =================
+  Widget _settings(_Pal pal, double width) {
+    final desktop = width >= Tokens.desktop;
+    final providerLabel = _provider == 'custom'
+        ? _customName.text
+        : const {
+            'deepseek': 'DeepSeek',
+            'gemini': 'Gemini',
+            'openai': 'OpenAI',
+          }[_provider]!;
+    final themeLabel = _theme == 'system'
+        ? '跟随系统'
+        : _theme == 'light'
+        ? '浅色'
+        : '深色';
+    final fontLabel = _fontSize == 'small'
+        ? '小'
+        : _fontSize == 'large'
+        ? '大'
+        : '标准';
+    final profileCount = _profile == null ? 0 : 1;
+    Widget group(List<Widget> rows) => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _GlassCard(
+        pal: pal,
+        radius: 20,
+        child: Column(
+          children: [
+            for (final (i, r) in rows.indexed) ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, color: pal.colors.line),
+              r,
+            ],
+          ],
+        ),
+      ),
+    );
+    Widget row(
+      _SetView v,
+      IconData icon,
+      List<Color> sq,
+      String label, [
+      String? val,
+    ]) => _Row(
+      pal: pal,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      sqSize: 40,
+      sqRadius: 13,
+      sqColors: sq,
+      icon: icon,
+      iconSize: 21,
+      label: label,
+      value: val,
+      onTap: () => _goSub(v),
+    );
+    final g1 = group([
+      row(
+        _SetView.profile,
+        Icons.person_outline,
+        _sqBlue,
+        '个人资料',
+        _displayName.text,
+      ),
+      row(
+        _SetView.ai,
+        Icons.vpn_key_outlined,
+        _sqGreen,
+        'AI 接口',
+        providerLabel,
+      ),
+      row(
+        _SetView.accounts,
+        Icons.people_outline,
+        _sqOrange,
+        '多账号',
+        '共 $profileCount 个',
+      ),
+    ]);
+    final g2 = group([
+      row(
+        _SetView.appearance,
+        Icons.dark_mode_outlined,
+        _sqBlue,
+        '外观',
+        themeLabel,
+      ),
+      row(_SetView.font, Icons.text_fields, _sqGreen, '字体大小', fontLabel),
+      row(
+        _SetView.password,
+        Icons.lock_outline,
+        _sqGray,
+        '密码',
+        _pwSet ? '已设置' : '未设置',
+      ),
+      row(
+        _SetView.storage,
+        Icons.storage_outlined,
+        _sqOrange,
+        '存储空间',
+        '缓存 0.0 MB',
+      ),
+    ]);
+    final g3 = group([row(_SetView.about, Icons.info_outline, _sqGray, '关于')]);
+    final menu = SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+      // 桌面一级菜单三组卡两列（grid 2 列、gap 16）
+      child: desktop
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Column(children: [g1, g3])),
+                const SizedBox(width: 16),
+                Expanded(child: g2),
+              ],
+            )
+          : Column(children: [g1, g2, g3]),
+    );
+    final overlayView = _sub != _SetView.menu ? _sub : _leaving;
+    return Column(
+      children: [
+        _TopBar(pal: pal, title: _setTitles[_sub]!, onBack: _goBackSub),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              menu,
+              if (overlayView != null)
+                AnimatedBuilder(
+                  animation: _subAnim,
+                  builder: (context, child) {
+                    final offset = (1 - _subAnim.value) * width + _subDragX;
+                    return Transform.translate(
+                      offset: Offset(offset, 0),
+                      child: child,
+                    );
+                  },
+                  child: Listener(
+                    // 子页右滑退出：左边缘出发、跟手、>60 返回
+                    onPointerDown: (d) {
+                      if (_sub != _SetView.menu && d.position.dx < 120) {
+                        _subDragStart = d.position;
+                      }
+                    },
+                    onPointerMove: (d) {
+                      final start = _subDragStart;
+                      if (start == null) return;
+                      final dx = d.position.dx - start.dx;
+                      final dy = d.position.dy - start.dy;
+                      if (dy.abs() > dx.abs() * 1.2) {
+                        _subDragStart = null;
+                        setState(() => _subDragX = 0);
+                        return;
+                      }
+                      if (dx > 0) setState(() => _subDragX = dx.clamp(0, 320));
+                    },
+                    onPointerUp: (_) {
+                      final back = _subDragX > 60;
+                      _subDragStart = null;
+                      if (back) {
+                        _goBackSub();
+                      } else {
+                        setState(() => _subDragX = 0);
+                      }
+                    },
+                    onPointerCancel: (_) {
+                      _subDragStart = null;
+                      setState(() => _subDragX = 0);
+                    },
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color.fromRGBO(0, 0, 0, .18),
+                            offset: Offset(-16, 0),
+                            blurRadius: 32,
+                          ),
+                        ],
+                      ),
+                      child: ClipRect(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                          child: ColoredBox(
+                            color: pal.page,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                90,
+                              ),
+                              child: _subContent(pal, overlayView),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _subContent(_Pal pal, _SetView view) => switch (view) {
+    _SetView.profile => _subProfile(pal),
+    _SetView.accounts => _subAccounts(pal),
+    _SetView.ai => _subAi(pal),
+    _SetView.appearance => _subAppearance(pal),
+    _SetView.font => _subFont(pal),
+    _SetView.storage => _subStorage(pal),
+    _SetView.about => _subAbout(pal),
+    _SetView.password => _subPassword(pal),
+    _SetView.menu => const SizedBox.shrink(),
+  };
+
+  Widget _subProfile(_Pal pal) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Field(pal: pal, label: '显示名', controller: _displayName),
+        _Btn(
+          pal: pal,
+          label: _savingName ? '保存中…' : '保存',
+          full: true,
+          enabled: !_savingName,
+          onTap: () async {
+            if (_savingName) return;
+            setState(() => _savingName = true);
+            await Future<void>.microtask(() {});
+            if (!mounted) return;
+            setState(() => _savingName = false);
+            // 改名接口未接入：原站保存失败兜底文案
+            _toast('保存失败');
+          },
+        ),
+        const SizedBox(height: 16),
+        // 账号设置入口保留（跳 /account）：原站设置无此行，放在个人资料子页，
+        // 不动设置三组卡与个人中心主页的原站版式。
+        _GlassCard(
+          pal: pal,
+          radius: 20,
+          child: _Row(
+            pal: pal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            sqSize: 40,
+            sqRadius: 13,
+            sqColors: _sqGray,
+            icon: Icons.lock_outline,
+            iconSize: 21,
+            label: '账号设置',
+            onTap: _openAccount,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _subAccounts(_Pal pal) {
+    final profile = _profile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (profile != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: pal.colors.card,
+              border: Border.all(color: pal.colors.blue, width: 1.5),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [Tokens.glassShadow(pal.colors)],
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _editingId == profile.username
+                      ? _Input(
+                          pal: pal,
+                          controller: _editingName,
+                          autofocus: true,
+                          onSubmitted: (_) => _doRename(),
+                        )
+                      : Text(
+                          '${profile.nickname}（当前）',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: pal.colors.ink,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 10),
+                if (_editingId == profile.username)
+                  _MiniBtn(
+                    pal: pal,
+                    label: _renameBusy ? '保存中…' : '确定',
+                    enabled: !_renameBusy,
+                    onTap: _doRename,
+                  )
+                else
+                  _MiniBtn(
+                    pal: pal,
+                    label: '改名',
+                    onTap: () => setState(() {
+                      _editingId = profile.username;
+                      _editingName.text = profile.nickname;
+                    }),
+                  ),
+                const SizedBox(width: 10),
+                if (_delId == profile.username)
+                  _MiniBtn(
+                    pal: pal,
+                    label: '确认移除',
+                    color: Tokens.red,
+                    onTap: _doDelete,
+                  )
+                else
+                  _MiniBtn(
+                    pal: pal,
+                    label: '从本设备移除',
+                    color: pal.colors.ink3,
+                    onTap: () => setState(() => _delId = profile.username),
+                  ),
+              ],
+            ),
+          ),
+        _SafeNote(
+          pal: pal,
+          marginTop: 6,
+          text: '从本设备移除只清掉这台设备上的记录，账号和数据还留在服务器上，随时能用账号 ID 加密码加回来。',
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: _Input(pal: pal, controller: _newName, hint: '新账号名字'),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 58,
+              child: _Btn(
+                pal: pal,
+                label: _addingProfile ? '添加中…' : '添加',
+                full: true,
+                enabled: !_addingProfile,
+                onTap: () async {
+                  if (_newName.text.trim().isEmpty) {
+                    _toast('先输入名字');
+                    return;
+                  }
+                  if (_addingProfile) return;
+                  setState(() => _addingProfile = true);
+                  await Future<void>.microtask(() {});
+                  if (!mounted) return;
+                  setState(() => _addingProfile = false);
+                  _toast('创建失败');
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _FieldLabel(pal: pal, text: '在新设备恢复账号'),
+        _Field(pal: pal, controller: _findId, hint: '账号 ID'),
+        _Field(pal: pal, controller: _findPw, hint: '账号密码', obscure: true),
+        _Btn(
+          pal: pal,
+          label: _findBusy ? '验证中…' : '验证并恢复',
+          full: true,
+          enabled: !_findBusy,
+          onTap: () async {
+            if (_findId.text.trim().isEmpty || _findPw.text.trim().isEmpty) {
+              _toast('请输入账号 ID 和账号密码');
+              return;
+            }
+            if (_findBusy) return;
+            setState(() => _findBusy = true);
+            await Future<void>.microtask(() {});
+            if (!mounted) return;
+            setState(() => _findBusy = false);
+            _toast('找回失败');
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _doRename() async {
+    if (_editingName.text.trim().isEmpty) {
+      setState(() => _editingId = null);
+      return;
+    }
+    if (_renameBusy) return;
+    setState(() => _renameBusy = true);
+    await Future<void>.microtask(() {});
+    if (!mounted) return;
+    setState(() => _renameBusy = false);
+    _toast('改名失败');
+  }
+
+  void _doDelete() {
+    // 本设备只有一个账号时原站拦截
+    _toast('至少保留一个账号');
+    setState(() => _delId = null);
+  }
+
+  Widget _subAi(_Pal pal) {
+    const providers = [
+      ('deepseek', 'DeepSeek'),
+      ('gemini', 'Gemini'),
+      ('openai', 'OpenAI'),
+      ('custom', ''),
+    ];
+    const placeholders = {
+      'deepseek': '比如 deepseek-flash',
+      'gemini': '比如 gemini-2.0-flash',
+      'openai': '比如 gpt-4o-mini',
+      'custom': '比如 glm-4v-flash',
+    };
+    final savedLabels = [
+      for (final (v, label) in providers)
+        if ((_aiKeys[v] ?? '').isNotEmpty)
+          v == 'custom' ? _customName.text : label,
+    ];
+    final hasKey =
+        (_aiKeys[_provider] ?? '').isNotEmpty || _aiKey.text.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _FieldLabel(pal: pal, text: '供应商'),
+        _Seg(
+          pal: pal,
+          options: [
+            for (final (v, label) in providers)
+              (v, v == 'custom' ? _customName.text : label),
+          ],
+          value: _provider,
+          onChanged: (v) {
+            if (v == _provider) return;
+            // 先把当前框里的 Key/模型名存回旧供应商，再换新供应商的（原站同款）
+            setState(() {
+              _aiKeys[_provider] = _aiKey.text.trim();
+              _aiModels[_provider] = _aiModel.text.trim();
+              _provider = v;
+              _aiKey.text = _aiKeys[v] ?? '';
+              _aiModel.text = _aiModels[v] ?? '';
+              _modelList = null;
+            });
+          },
+        ),
+        const SizedBox(height: 14),
+        _FieldLabel(pal: pal, text: '模型名（可改）'),
+        _Input(pal: pal, controller: _aiModel, hint: placeholders[_provider]),
+        _SafeNote(pal: pal, text: '每个供应商的模型名分开保存，聊天页切换模型时显示的就是这里填的名字'),
+        if (hasKey) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _Btn(
+              pal: pal,
+              label: _loadingModels
+                  ? '拉取中…'
+                  : _modelList != null
+                  ? '收起列表'
+                  : '选择模型',
+              enabled: !_loadingModels,
+              onTap: () async {
+                if (_modelList != null) {
+                  setState(() => _modelList = null);
+                  return;
+                }
+                if (_provider == 'custom') {
+                  if (_endpoint.text.trim().isEmpty) {
+                    _toast('先填接口地址');
+                    return;
+                  }
+                  // 接口地址要先存后端，保存未接入时原站提示
+                  _toast('地址没存上，先检查网络再试');
+                  return;
+                }
+                setState(() => _loadingModels = true);
+                await Future<void>.microtask(() {});
+                if (!mounted) return;
+                setState(() => _loadingModels = false);
+                _toast('拉取失败');
+              },
+            ),
+          ),
+          if (_modelList != null) ...[
+            const SizedBox(height: 8),
+            _SafeNote(
+              pal: pal,
+              marginTop: 0,
+              text: '从供应商实时拉取的，能选的都在这（新模型上线自动出现）；列表里没有就直接在上面手填',
+            ),
+            for (final m in _modelList!)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _Btn(
+                  pal: pal,
+                  label: _aiModel.text == m ? '$m ✓' : m,
+                  full: true,
+                  alignLeft: true,
+                  bold: _aiModel.text == m,
+                  onTap: () => setState(() {
+                    _aiModel.text = m;
+                    _aiModels[_provider] = m;
+                    _modelList = null;
+                  }),
+                ),
+              ),
+          ],
+        ],
+        const SizedBox(height: 14),
+        if (_provider == 'custom') ...[
+          _FieldLabel(pal: pal, text: '名称'),
+          _Input(
+            pal: pal,
+            controller: _customName,
+            hint: '比如 智谱',
+            onChanged: (_) => setState(() {}),
+          ),
+          _SafeNote(pal: pal, text: '这栏的名字：换成别的供应商时改成对应的名字，聊天页切换模型时显示的就是它'),
+          const SizedBox(height: 14),
+          _FieldLabel(pal: pal, text: '接口地址'),
+          _Input(
+            pal: pal,
+            controller: _endpoint,
+            hint: 'https://…/v1/chat/completions',
+          ),
+          const SizedBox(height: 14),
+        ],
+        _FieldLabel(pal: pal, text: 'Key'),
+        _Input(
+          pal: pal,
+          controller: _aiKey,
+          hint: '粘贴你的 API Key',
+          obscure: true,
+          onChanged: (_) => setState(() {}),
+        ),
+        _SafeNote(
+          pal: pal,
+          text: 'Key 只保存在这台设备的浏览器里，不会上传到服务器，换设备需要重新填写；每个供应商的 Key 分开保存，切换供应商时 Key 跟着换',
+        ),
+        _SafeNote(
+          pal: pal,
+          text: '已保存的 Key：${savedLabels.isEmpty ? '无' : savedLabels.join('、')}',
+        ),
+        const SizedBox(height: 14),
+        _Btn(
+          pal: pal,
+          label: _savingAi ? '保存中…' : '保存',
+          full: true,
+          enabled: !_savingAi,
+          onTap: () async {
+            if (_savingAi) return;
+            setState(() {
+              _savingAi = true;
+              _aiKeys[_provider] = _aiKey.text.trim();
+              _aiModels[_provider] = _aiModel.text.trim();
+            });
+            await Future<void>.microtask(() {});
+            if (!mounted) return;
+            setState(() => _savingAi = false);
+            // 后端设置保存未接入：原站保存失败兜底文案（本机内存已留存）
+            _toast('保存失败');
+          },
+        ),
+      ],
+    );
+  }
+
+  void _changeAppearance(String fontSize, String theme) {
+    setState(() {
+      _fontSize = fontSize;
+      _theme = theme;
+    });
+    final prefs = widget.preferences;
+    if (prefs != null) {
+      // 外观即时生效；preferences 无「跟随系统/小」档位，取最接近档（见清单 P1）
+      prefs.setDark(
+        theme == 'dark' ||
+            (theme == 'system' &&
+                MediaQuery.platformBrightnessOf(context) == Brightness.dark),
+      );
+      prefs.setSize(switch (fontSize) {
+        'large' => FontSize.large,
+        _ => FontSize.standard,
+      });
+    }
+    // 防抖 300ms 后提示已保存（原站同款）
+    _appearTimer?.cancel();
+    _appearTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _toast('已保存');
+    });
+  }
+
+  Widget _subAppearance(_Pal pal) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _FieldLabel(pal: pal, text: '深浅色'),
+      _Seg(
+        pal: pal,
+        options: const [('system', '跟随系统'), ('light', '浅色'), ('dark', '深色')],
+        value: _theme,
+        onChanged: (v) => _changeAppearance(_fontSize, v),
+      ),
+    ],
+  );
+
+  Widget _subFont(_Pal pal) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _FieldLabel(pal: pal, text: '字体大小'),
+      _Seg(
+        pal: pal,
+        options: const [('small', '小'), ('medium', '标准'), ('large', '大')],
+        value: _fontSize,
+        onChanged: (v) => _changeAppearance(v, _theme),
+      ),
+    ],
+  );
+
+  Widget _subStorage(_Pal pal) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GlassCard(
+          pal: pal,
+          radius: 12,
+          blur: false,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '本地缓存',
+                style: TextStyle(fontSize: 15, color: pal.colors.ink),
+              ),
+              Text(
+                '0.0 MB',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: pal.colors.blue,
+                ),
+              ),
+            ],
+          ),
+        ),
+        _SafeNote(pal: pal, text: '清理只清除界面偏好等临时缓存，账号、错题、笔记、生词和 Key 不受影响'),
+        const SizedBox(height: 12),
+        _Btn(
+          pal: pal,
+          label: _confirmClear ? '再点一次确认清理' : '清理缓存',
+          full: true,
+          ghost: !_confirmClear,
+          danger: _confirmClear,
+          onTap: () {
+            if (!_confirmClear) {
+              setState(() => _confirmClear = true);
+              return;
+            }
+            setState(() {
+              _confirmClear = false;
+              _modelList = null;
+            });
+            _toast('已清理');
+          },
+        ),
+        const SizedBox(height: 16),
+        _SafeNote(pal: pal, marginTop: 0, text: '危险区', textColor: Tokens.red),
+        _SafeNote(
+          pal: pal,
+          text: '清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始，访问密码保留。必须输入所有者密码，只有网站主人能操作。',
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          pal: pal,
+          label: '所有者密码',
+          controller: _wipePw,
+          hint: '输入所有者密码',
+          obscure: true,
+        ),
+        _Btn(
+          pal: pal,
+          label: _wiping
+              ? '清空中…'
+              : _confirmWipe
+              ? '再点一次确认清空'
+              : '清空所有数据',
+          full: true,
+          ghost: !_confirmWipe,
+          danger: _confirmWipe,
+          enabled: !_wiping,
+          onTap: () async {
+            if (!_confirmWipe) {
+              setState(() => _confirmWipe = true);
+              return;
+            }
+            if (_wipePw.text.trim().isEmpty) {
+              _toast('请输入所有者密码');
+              return;
+            }
+            if (_wiping) return;
+            setState(() {
+              _wiping = true;
+              _confirmWipe = false;
+            });
+            await Future<void>.microtask(() {});
+            if (!mounted) return;
+            setState(() => _wiping = false);
+            _toast('清空失败');
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _subAbout(_Pal pal) {
+    return _GlassCard(
+      pal: pal,
+      radius: 20,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                const _Sq(
+                  colors: _sqBlue,
+                  size: 40,
+                  radius: 13,
+                  icon: Icons.auto_awesome_outlined,
+                  iconSize: 21,
+                ),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Linverse',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: pal.colors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '专为中国高中生打造的 AI 学习助手',
+                      style: TextStyle(fontSize: 12, color: pal.colors.ink2),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: pal.colors.line),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Text(
+                  '版本',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: pal.colors.ink,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'v0.5.0',
+                  style: TextStyle(fontSize: 14, color: pal.colors.ink2),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _subPassword(_Pal pal) {
+    Widget group(List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _GlassCard(
+        pal: pal,
+        radius: 20,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+    Widget note(
+      String text, {
+      double marginTop = 0,
+      double marginBottom = 12,
+    }) => Padding(
+      padding: EdgeInsets.only(top: marginTop, bottom: marginBottom),
+      child: _SafeNote(pal: pal, marginTop: 0, text: text),
+    );
+    Widget gateErr(String err) => err.isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              err,
+              style: const TextStyle(fontSize: 13, color: Tokens.red),
+            ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        group([
+          _FieldLabel(pal: pal, text: '访问密码'),
+          note(
+            _pwSet
+                ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。改访问密码去下面「所有者密码」那一节，只有网站主人能改。'
+                : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。去下面「所有者密码」那一节设置。',
+          ),
+          _FieldLabel(pal: pal, text: '我的账号密码'),
+          note(
+            _acctPwSet
+                ? '这个账号已设密码，换设备时用账号 ID 加这个密码就能登录。'
+                : '给这个账号设个密码，换设备时用账号 ID 加这个密码就能登录。',
+          ),
+          if (_acctPwSet)
+            _Field(
+              pal: pal,
+              label: '当前密码',
+              controller: _curAcctPw,
+              hint: '输入当前密码',
+              obscure: true,
+            ),
+          _Field(
+            pal: pal,
+            label: '${_acctPwSet ? '新密码' : '账号密码'}（至少 8 位）',
+            controller: _newAcctPw,
+            hint: _acctPwSet ? '输入新密码' : '定一个密码',
+            obscure: true,
+          ),
+          _Btn(
+            pal: pal,
+            label: _savingAcctPw
+                ? '保存中…'
+                : _acctPwSet
+                ? '修改账号密码'
+                : '设置账号密码',
+            full: true,
+            enabled: !_savingAcctPw,
+            onTap: () async {
+              if (_newAcctPw.text.trim().length < 8) {
+                _toast('密码至少 8 位');
+                return;
+              }
+              if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
+                _toast('请输入当前密码');
+                return;
+              }
+              if (_savingAcctPw) return;
+              setState(() => _savingAcctPw = true);
+              await Future<void>.microtask(() {});
+              if (!mounted) return;
+              setState(() => _savingAcctPw = false);
+              _toast('设置失败');
+            },
+          ),
+          if (_acctPwSet) ...[
+            const SizedBox(height: 8),
+            _Btn(
+              pal: pal,
+              label: _clearingAcctPw ? '清除中…' : '清除账号密码',
+              full: true,
+              ghost: true,
+              enabled: !_clearingAcctPw,
+              onTap: () async {
+                if (_curAcctPw.text.trim().isEmpty) {
+                  _toast('请输入当前密码');
+                  return;
+                }
+                if (_clearingAcctPw) return;
+                setState(() => _clearingAcctPw = true);
+                await Future<void>.microtask(() {});
+                if (!mounted) return;
+                setState(() => _clearingAcctPw = false);
+                _toast('清除失败');
+              },
+            ),
+          ],
+        ]),
+        group([
+          _FieldLabel(pal: pal, text: '所有者密码'),
+          note(
+            _dangerSet
+                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它，别人不知道这个密码就动不了数据。'
+                : _pwSet
+                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它。'
+                : '请先设置访问密码，再设置所有者密码',
+          ),
+          if (_dangerSet)
+            _Field(
+              pal: pal,
+              label: '旧的所有者密码',
+              controller: _oldDanger,
+              hint: '输入旧密码',
+              obscure: true,
+              onChanged: (_) => setState(() => _dangerPwErr = ''),
+            ),
+          _Field(
+            pal: pal,
+            label: '${_dangerSet ? '新的所有者密码' : '所有者密码'}（至少 8 位）',
+            controller: _newDanger,
+            hint: _dangerSet ? '输入新密码' : '定一个只有网站主人知道的密码',
+            obscure: true,
+          ),
+          _Btn(
+            pal: pal,
+            label: _savingDangerPw
+                ? '保存中…'
+                : _dangerSet
+                ? '修改所有者密码'
+                : '设置所有者密码',
+            full: true,
+            enabled: !_savingDangerPw,
+            onTap: () async {
+              if (!_pwSet) {
+                _toast('请先设置访问密码，再设置所有者密码');
+                return;
+              }
+              if (_newDanger.text.trim().length < 8) {
+                _toast('密码至少 8 位');
+                return;
+              }
+              if (_savingDangerPw) return;
+              setState(() {
+                _savingDangerPw = true;
+                _dangerPwErr = '';
+              });
+              await Future<void>.microtask(() {});
+              if (!mounted) return;
+              setState(() {
+                _savingDangerPw = false;
+                _dangerPwErr = '操作失败';
+              });
+              _toast('设置失败');
+            },
+          ),
+          gateErr(_dangerPwErr),
+          note('验证所有者身份后，知识库入库、删除等管理操作会获得 30 分钟授权。', marginTop: 24),
+          _Field(
+            pal: pal,
+            label: '验证所有者密码',
+            controller: _ownerVerifyPw,
+            hint: '输入所有者密码',
+            obscure: true,
+            onChanged: (_) => setState(() => _ownerVerifyErr = ''),
+          ),
+          _Btn(
+            pal: pal,
+            label: _verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）',
+            full: true,
+            enabled: !_verifyingOwner,
+            onTap: () async {
+              if (_ownerVerifyPw.text.trim().isEmpty) {
+                _toast('请输入所有者密码');
+                return;
+              }
+              if (_verifyingOwner) return;
+              setState(() {
+                _verifyingOwner = true;
+                _ownerVerifyErr = '';
+              });
+              await Future<void>.microtask(() {});
+              if (!mounted) return;
+              setState(() {
+                _verifyingOwner = false;
+                _ownerVerifyErr = '操作失败';
+              });
+              _toast('所有者验证失败');
+            },
+          ),
+          gateErr(_ownerVerifyErr),
+          const SizedBox(height: 16),
+          _FieldLabel(pal: pal, text: '注册开关'),
+          note(
+            _signupAllow
+                ? '只有网站主人能改。新账号注册：开着，新设备打开网址会自动建账号。'
+                : '只有网站主人能改。新账号注册：关着，新设备打不开了，只有已建好的账号能用。',
+          ),
+          _Field(
+            pal: pal,
+            label: '所有者密码（改这个开关要验证）',
+            controller: _signupPw,
+            hint: '输入所有者密码',
+            obscure: true,
+            onChanged: (_) => setState(() => _signupErr = ''),
+          ),
+          _Btn(
+            pal: pal,
+            label: _togglingSignup
+                ? '设置中…'
+                : _signupAllow
+                ? '关闭新账号注册'
+                : '允许新账号注册',
+            full: true,
+            enabled: !_togglingSignup,
+            onTap: () async {
+              if (_signupPw.text.trim().isEmpty) {
+                _toast('请输入所有者密码');
+                return;
+              }
+              if (_togglingSignup) return;
+              setState(() {
+                _togglingSignup = true;
+                _signupErr = '';
+              });
+              await Future<void>.microtask(() {});
+              if (!mounted) return;
+              setState(() {
+                _togglingSignup = false;
+                _signupErr = '操作失败';
+              });
+              _toast('设置失败');
+            },
+          ),
+          gateErr(_signupErr),
+          const SizedBox(height: 16),
+          _FieldLabel(pal: pal, text: '修改访问密码'),
+          note('只有网站主人能改。访问密码是进站的大门钥匙，朋友都知道，改完记得告诉他们新密码。'),
+          _Field(
+            pal: pal,
+            label: '新访问密码（至少 8 位）',
+            controller: _newSitePw,
+            hint: '输入新访问密码',
+            obscure: true,
+          ),
+          if (_pwSet)
+            _Field(
+              pal: pal,
+              label: '所有者密码（改访问密码要验证）',
+              controller: _sitePwDanger,
+              hint: '输入所有者密码',
+              obscure: true,
+              onChanged: (_) => setState(() => _sitePwErr = ''),
+            ),
+          _Btn(
+            pal: pal,
+            label: _savingSitePw
+                ? '保存中…'
+                : _pwSet
+                ? '修改访问密码'
+                : '设置访问密码',
+            full: true,
+            enabled: !_savingSitePw,
+            onTap: () async {
+              if (_newSitePw.text.trim().length < 8) {
+                _toast('密码至少 8 位');
+                return;
+              }
+              if (_pwSet && _sitePwDanger.text.trim().isEmpty) {
+                _toast('请输入所有者密码');
+                return;
+              }
+              if (_savingSitePw) return;
+              setState(() {
+                _savingSitePw = true;
+                _sitePwErr = '';
+              });
+              await Future<void>.microtask(() {});
+              if (!mounted) return;
+              setState(() {
+                _savingSitePw = false;
+                _sitePwErr = '操作失败';
+              });
+              _toast('设置失败');
+            },
+          ),
+          gateErr(_sitePwErr),
+        ]),
       ],
     );
   }
 }
 
-class _Settings extends StatelessWidget {
-  const _Settings(this.preferences);
-  final ProfilePreferences? preferences;
+// ================= 原站共享小件 =================
+
+// .sq 渐变（135deg）
+const _sqBlue = [Color(0xff3b82f6), Color(0xff60a5fa)];
+const _sqGreen = [Color(0xff22c55e), Color(0xff4ade80)];
+const _sqOrange = [Color(0xfff59e0b), Color(0xfffbbf24)];
+const _sqGray = [Color(0xff94a3b8), Color(0xffcbd5e1)];
+const _flameGrad = [Color(0xfffbbf24), Color(0xffea580c)];
+const _targetGrad = [Color(0xff38bdf8), Color(0xff2563eb)];
+
+/// styles.css 变量（Tokens 未收录的部分），深浅两套逐值抄。
+class _Pal {
+  const _Pal(this.colors, this.dark);
+  final GlassPalette colors;
+  final bool dark;
+
+  factory _Pal.of(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return _Pal(dark ? Tokens.dark : Tokens.light, dark);
+  }
+
+  Color get blueSoft => dark
+      ? const Color.fromRGBO(91, 155, 255, .14)
+      : const Color.fromRGBO(59, 130, 246, .12);
+  Color get blueSoft2 => dark
+      ? const Color.fromRGBO(91, 155, 255, .26)
+      : const Color.fromRGBO(59, 130, 246, .20);
+  Color get meNum => dark ? const Color(0xffa9cdee) : const Color(0xff2563eb);
+  Color get avatarBg =>
+      dark ? const Color(0xff8fb9e8) : const Color(0xffbcd7f5);
+  Color get avatarInk =>
+      dark ? const Color(0xff16263f) : const Color(0xff1e3a5f);
+  Color get meDot => dark ? const Color(0xff2b3c5c) : const Color(0xffd7e3f5);
+  Color get page => dark
+      ? const Color.fromRGBO(9, 15, 29, .94)
+      : const Color.fromRGBO(238, 244, 255, .92);
+  Color get segOn => dark
+      ? const Color.fromRGBO(255, 255, 255, .16)
+      : const Color.fromRGBO(255, 255, 255, .95);
+}
+
+/// G2 玻璃卡：--g2-bg + blur14 + --g2-bd 边 + --g2-sh 阴影；
+/// blur=false 为原站伪玻璃（长列表卡，只透明+阴影不 blur）。
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({
+    required this.pal,
+    required this.radius,
+    required this.child,
+    this.padding,
+    this.blur = true,
+  });
+  final _Pal pal;
+  final double radius;
+  final Widget child;
+  final EdgeInsets? padding;
+  final bool blur;
 
   @override
   Widget build(BuildContext context) {
-    final prefs = preferences;
-    if (prefs == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: prefs,
-      builder: (context, child) => _Section('设置', [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('深色模式'),
-          value: Theme.of(context).brightness == Brightness.dark,
-          onChanged: prefs.setDark,
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('字号'),
-          trailing: DropdownButton<FontSize>(
-            value: prefs.size,
-            items: [
-              for (final size in FontSize.values)
-                DropdownMenuItem(value: size, child: Text(size.label)),
-            ],
-            onChanged: (size) {
-              if (size != null) prefs.setSize(size);
-            },
-          ),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('学习通知'),
-          subtitle: const Text('仅本次运行有效，不发送推送'),
-          value: prefs.notifications,
-          onChanged: prefs.setNotifications,
-        ),
-      ]),
+    final inner = DecoratedBox(
+      decoration: BoxDecoration(
+        color: pal.colors.card,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: pal.colors.edge),
+      ),
+      child: padding == null ? child : Padding(padding: padding!, child: child),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [Tokens.glassShadow(pal.colors)],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: blur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: inner,
+              )
+            : inner,
+      ),
     );
   }
+}
+
+class _Sq extends StatelessWidget {
+  const _Sq({
+    required this.colors,
+    required this.size,
+    required this.radius,
+    required this.icon,
+    required this.iconSize,
+  });
+  final List<Color> colors;
+  final double size;
+  final double radius;
+  final IconData icon;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+    ),
+    child: Icon(icon, size: iconSize, color: Colors.white),
+  );
+}
+
+/// .set-row / .more-row：按下 scale .99 + blue-soft 底
+class _Row extends StatefulWidget {
+  const _Row({
+    required this.pal,
+    required this.padding,
+    required this.sqSize,
+    required this.sqRadius,
+    required this.sqColors,
+    required this.icon,
+    required this.iconSize,
+    required this.label,
+    this.value,
+    required this.onTap,
+  });
+  final _Pal pal;
+  final EdgeInsets padding;
+  final double sqSize;
+  final double sqRadius;
+  final List<Color> sqColors;
+  final IconData icon;
+  final double iconSize;
+  final String label;
+  final String? value;
+  final VoidCallback onTap;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = widget.pal;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapUp: (_) => setState(() => _down = false),
+        onTapCancel: () => setState(() => _down = false),
+        child: PressScale(
+          scale: 0.99,
+          child: Container(
+            color: _down ? pal.blueSoft : Colors.transparent,
+            padding: widget.padding,
+            child: Row(
+              children: [
+                _Sq(
+                  colors: widget.sqColors,
+                  size: widget.sqSize,
+                  radius: widget.sqRadius,
+                  icon: widget.icon,
+                  iconSize: widget.iconSize,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: pal.colors.ink,
+                  ),
+                ),
+                Expanded(
+                  child: widget.value == null
+                      ? const SizedBox.shrink()
+                      : Text(
+                          widget.value!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: pal.colors.ink2,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right, size: 16, color: pal.colors.ink3),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .topbar：G1 玻璃、padding 10/12、标题 17/700 居中、返回钮 40 圆按下 scale .88
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.pal, required this.title, required this.onBack});
+  final _Pal pal;
+  final String title;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        boxShadow: [Tokens.glassShadow(pal.colors, bar: true)],
+      ),
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: pal.colors.bar,
+              border: Border(bottom: BorderSide(color: pal.colors.edge)),
+            ),
+            child: Row(
+              children: [
+                Semantics(
+                  button: true,
+                  label: '返回',
+                  child: GestureDetector(
+                    onTap: onBack,
+                    child: PressScale(
+                      scale: 0.88,
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Icon(
+                          Icons.chevron_left,
+                          size: 22,
+                          color: pal.colors.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: pal.colors.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .btn：圆角 12、padding 11/18、16/600、按下 scale .96、禁用 opacity .5
+class _Btn extends StatelessWidget {
+  const _Btn({
+    required this.pal,
+    required this.label,
+    required this.onTap,
+    this.full = false,
+    this.ghost = false,
+    this.danger = false,
+    this.enabled = true,
+    this.alignLeft = false,
+    this.bold = true,
+  });
+  final _Pal pal;
+  final String label;
+  final VoidCallback onTap;
+  final bool full;
+  final bool ghost;
+  final bool danger;
+  final bool enabled;
+  final bool alignLeft;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = danger
+        ? Tokens.red
+        : ghost
+        ? pal.blueSoft
+        : pal.colors.blue;
+    final fg = ghost && !danger ? pal.colors.blueDeep : Colors.white;
+    return Semantics(
+      button: true,
+      label: label,
+      enabled: enabled,
+      child: GestureDetector(
+        onTap: enabled ? onTap : null,
+        child: PressScale(
+          scale: 0.96,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.5,
+            child: Container(
+              width: full ? double.infinity : null,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                label,
+                textAlign: alignLeft ? TextAlign.left : TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+                  color: fg,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .mini-btn：圆角 14、padding 6/12、12/600、按下 scale .94
+class _MiniBtn extends StatelessWidget {
+  const _MiniBtn({
+    required this.pal,
+    required this.label,
+    required this.onTap,
+    this.color,
+    this.enabled = true,
+  });
+  final _Pal pal;
+  final String label;
+  final VoidCallback onTap;
+  final Color? color;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    enabled: enabled,
+    child: GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: PressScale(
+        scale: 0.94,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.5,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: pal.colors.card,
+              border: Border.all(color: pal.colors.edge),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: color ?? pal.colors.blueDeep,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel({required this.pal, required this.text});
+  final _Pal pal;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: pal.colors.ink2,
+      ),
+    ),
+  );
+}
+
+/// .input：1.5 边、圆角 12、玻璃凹槽底、padding 11/13、16 字、聚焦蓝边
+class _Input extends StatelessWidget {
+  const _Input({
+    required this.pal,
+    required this.controller,
+    this.hint,
+    this.obscure = false,
+    this.autofocus = false,
+    this.onChanged,
+    this.onSubmitted,
+  });
+  final _Pal pal;
+  final TextEditingController controller;
+  final String? hint;
+  final bool obscure;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: pal.colors.line, width: 1.5),
+    );
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      autofocus: autofocus,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: TextStyle(fontSize: 16, color: pal.colors.ink),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 16, color: pal.colors.ink3),
+        filled: true,
+        fillColor: pal.colors.input,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 13,
+          vertical: 11,
+        ),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: pal.colors.blue, width: 1.5),
+        ),
+      ),
+    );
+  }
+}
+
+/// .field：margin-bottom 14，标签 13/600 ink2
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.pal,
+    required this.controller,
+    this.label,
+    this.hint,
+    this.obscure = false,
+    this.onChanged,
+  });
+  final _Pal pal;
+  final TextEditingController controller;
+  final String? label;
+  final String? hint;
+  final bool obscure;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (label != null) _FieldLabel(pal: pal, text: label!),
+        _Input(
+          pal: pal,
+          controller: controller,
+          hint: hint,
+          obscure: obscure,
+          onChanged: onChanged,
+        ),
+      ],
+    ),
+  );
+}
+
+/// .seg：blue-soft 底圆角 14 padding 3；选中块 g-seg-on + blue-deep
+class _Seg extends StatelessWidget {
+  const _Seg({
+    required this.pal,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+  final _Pal pal;
+  final List<(String, String)> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: pal.blueSoft,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      children: [
+        for (final (i, (v, label)) in options.indexed) ...[
+          if (i > 0) const SizedBox(width: 2),
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: label,
+              selected: v == value,
+              child: GestureDetector(
+                onTap: () => onChanged(v),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: v == value ? pal.segOn : Colors.transparent,
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: v == value
+                        ? const [
+                            BoxShadow(
+                              color: Color.fromRGBO(0, 0, 0, .08),
+                              offset: Offset(0, 1),
+                              blurRadius: 4,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: v == value ? pal.colors.blueDeep : pal.colors.ink2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// .safe-note：12 字 ink2 行高 1.7、blue-soft 底圆角 12、padding 10/12、margin-top 10
+class _SafeNote extends StatelessWidget {
+  const _SafeNote({
+    required this.pal,
+    this.text,
+    this.child,
+    this.marginTop = 10,
+    this.textColor,
+  });
+  final _Pal pal;
+  final String? text;
+  final Widget? child;
+  final double marginTop;
+  final Color? textColor;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: EdgeInsets.only(top: marginTop),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: pal.blueSoft,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: DefaultTextStyle(
+      style: TextStyle(
+        fontSize: 12,
+        height: 1.7,
+        color: textColor ?? pal.colors.ink2,
+      ),
+      child: child ?? Text(text ?? ''),
+    ),
+  );
+}
+
+/// .empty：padding 56/24、64 圆 blue-soft + sparkle 30、文案 14 ink3
+class _Empty extends StatelessWidget {
+  const _Empty({required this.pal, required this.text});
+  final _Pal pal;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
+    child: Column(
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: pal.blueSoft,
+          ),
+          child: Icon(
+            Icons.auto_awesome_outlined,
+            size: 30,
+            color: pal.colors.blue,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: pal.colors.ink3),
+        ),
+        const SizedBox(height: 14),
+      ],
+    ),
+  );
+}
+
+/// .spin：26 圆、3 边 blue-soft2、顶部 blue、0.8s 转
+class _Spin extends StatelessWidget {
+  const _Spin();
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = _Pal.of(context);
+    return Semantics(
+      label: '加载中',
+      child: Center(
+        child: SizedBox(
+          width: 26,
+          height: 26,
+          child: CircularProgressIndicator(
+            strokeWidth: 3,
+            color: pal.colors.blue,
+            backgroundColor: pal.blueSoft2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .sk 骨架块：line 底圆角 14 + 1.2s shimmer
+class _Sk extends StatefulWidget {
+  const _Sk({required this.height, this.radius = 14});
+  final double height;
+  final double radius;
+
+  @override
+  State<_Sk> createState() => _SkState();
+}
+
+class _SkState extends State<_Sk> with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = _Pal.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.radius),
+      child: Container(
+        height: widget.height,
+        color: pal.colors.line,
+        child: AnimatedBuilder(
+          animation: _anim,
+          builder: (context, _) => Transform.translate(
+            offset: Offset((_anim.value * 2 - 1) * 200, 0),
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.transparent,
+                    Color.fromRGBO(255, 255, 255, .35),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .toast：深色药丸 rgba(15,27,45,.92)、padding 10/18、圆角 20、14 字、入场上移淡入
+class _ToastBubble extends StatelessWidget {
+  const _ToastBubble({super.key, required this.msg});
+  final String msg;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 250),
+    curve: const Cubic(0.32, 0.72, 0, 1),
+    builder: (context, t, child) => Opacity(
+      opacity: t,
+      child: Transform.translate(offset: Offset(0, 10 * (1 - t)), child: child),
+    ),
+    child: Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.9,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color.fromRGBO(15, 27, 45, .92),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        msg,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 14, color: Colors.white),
+      ),
+    ),
+  );
 }

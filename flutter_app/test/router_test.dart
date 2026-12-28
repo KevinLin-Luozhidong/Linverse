@@ -29,18 +29,23 @@ void main() {
           onGenerateRoute: AppRouter.generate,
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 300));
+      // 原站文案：助手「随时问问题」、工具首页副题、查漏补缺未接入空态、
+      // 个人中心横幅（与底栏同名，多份）
       final title = switch (entry.value) {
-        'AI助手' => '今天想学点什么？',
-        '学习工具' => '我的学习工具',
-        '查漏补缺' => '查漏补缺服务尚未接入',
-        _ => '个人中心服务尚未接入',
+        'AI助手' => '随时问问题',
+        '学习工具' => '左右滑动选一个工具，点开直接进',
+        '查漏补缺' => '题库还没入库，稍后再来',
+        _ => '个人中心',
       };
-      expect(find.text(title), findsOneWidget);
+      expect(find.text(title), findsWidgets);
       if (entry.value == '查漏补缺') {
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        expect(find.text('我的学习工具'), findsOneWidget);
+        await tester.tap(find.text('返回'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
       }
     });
   }

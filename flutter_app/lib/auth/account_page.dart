@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/press_scale.dart';
+import '../theme/tokens.dart';
 import 'auth_form.dart';
 import 'repository.dart';
 import 'validation.dart';
@@ -83,19 +85,71 @@ class _AccountState extends AuthState<AccountPage> {
 
   Future<void> logout(bool all) async {
     final title = all ? '退出所有设备' : '退出登录';
+    final colors = Tokens.palette(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('确认$title？'),
-        content: Text(all ? '包括当前设备在内，所有设备都需要重新登录。' : '下次使用账号时需要重新登录。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
+        backgroundColor: colors.bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: colors.edge),
+        ),
+        title: Text(
+          '确认$title？',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: colors.ink,
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('确认退出'),
+        ),
+        content: Text(
+          all ? '包括当前设备在内，所有设备都需要重新登录。' : '下次使用账号时需要重新登录。',
+          style: TextStyle(fontSize: 14, color: colors.ink2, height: 1.6),
+        ),
+        actions: [
+          PressScale(
+            scale: .96,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: authBlueSoft(dialog),
+                foregroundColor: colors.blueDeep,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 11,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('取消'),
+            ),
+          ),
+          PressScale(
+            scale: .96,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Tokens.red,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 11,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('确认退出'),
+            ),
           ),
         ],
       ),
@@ -112,62 +166,301 @@ class _AccountState extends AuthState<AccountPage> {
     }, validate: false);
   }
 
-  Widget row(String label, {String? value, VoidCallback? action}) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    subtitle: value == null ? null : Text(value),
-    trailing: action == null ? null : const Icon(Icons.chevron_right),
-    onTap: busy ? null : action,
-    textColor: action == null ? null : Theme.of(context).colorScheme.primary,
+  // .sq 多彩圆角方块图标：40px、圆角 13、135deg 渐变、白图标 21
+  Widget _sq(IconData icon, List<Color> gradient) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(13),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: gradient,
+      ),
+    ),
+    alignment: Alignment.center,
+    child: Icon(icon, size: 21, color: Colors.white),
   );
+
+  static const _sqBlue = [Color(0xff3b82f6), Color(0xff60a5fa)];
+  static const _sqGreen = [Color(0xff22c55e), Color(0xff4ade80)];
+  static const _sqOrange = [Color(0xfff59e0b), Color(0xfffbbf24)];
+  static const _sqGray = [Color(0xff94a3b8), Color(0xffcbd5e1)];
+
+  // .set-row：padding 14px 16px、gap 12、15px 600，按下 scale .99 + --blue-soft
+  Widget _row(
+    String label, {
+    required IconData icon,
+    required List<Color> gradient,
+    String? value,
+    VoidCallback? action,
+  }) {
+    final colors = Tokens.palette(context);
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        spacing: 12,
+        children: [
+          _sq(icon, gradient),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: colors.ink,
+              ),
+            ),
+          ),
+          if (value != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 14, color: colors.ink2),
+              ),
+            ),
+          if (action != null)
+            Icon(Icons.chevron_right, size: 16, color: colors.ink3),
+        ],
+      ),
+    );
+    if (action == null) return content;
+    return PressScale(
+      scale: .99,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          highlightColor: authBlueSoft(context),
+          splashColor: Colors.transparent,
+          onTap: busy ? null : action,
+          child: content,
+        ),
+      ),
+    );
+  }
+
+  // .set-group：玻璃卡圆角 20、行间 1px --line 分隔
+  Widget _group(List<Widget> rows) {
+    final colors = Tokens.palette(context);
+    return AuthGlassCard(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Column(
+          children: [
+            for (final (index, row) in rows.indexed) ...[
+              if (index > 0)
+                Divider(height: 1, thickness: 1, color: colors.line),
+              row,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // .me-top 渐变横幅：120deg 蓝紫粉、圆角 22、padding 20px 18px、白字、头像白环
+  Widget _banner(Account current) {
+    final dark = authDark(context);
+    final name = current.nickname ?? current.username;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xff2563eb), Color(0xff7c3aed), Color(0xffc026d3)],
+          stops: [0, .62, 1],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            offset: Offset(0, 14),
+            blurRadius: 30,
+            color: Color.fromRGBO(99, 102, 241, .34),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -46,
+              top: -70,
+              child: Container(
+                width: 190,
+                height: 190,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      Color.fromRGBO(255, 255, 255, .34),
+                      Color.fromRGBO(255, 255, 255, 0),
+                    ],
+                    stops: [0, .68],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+              child: Row(
+                spacing: 14,
+                children: [
+                  Container(
+                    width: 76,
+                    height: 76,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: dark
+                          ? const Color(0xff8fb9e8)
+                          : const Color(0xffbcd7f5),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .9),
+                        width: 3,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          offset: Offset(0, 8),
+                          blurRadius: 18,
+                          color: Color.fromRGBO(15, 27, 45, .3),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        color: dark
+                            ? const Color(0xff16263f)
+                            : const Color(0xff1e3a5f),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: Colors.white,
+                          ),
+                        ),
+                        Text(
+                          '${current.username} · ${current.email}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.white.withValues(alpha: .8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final current = account;
     if (current == null) {
-      return screen(
-        '账号设置',
-        busy
-            ? '正在读取账号…'
-            : error != null
-            ? '暂时无法读取账号。'
-            : '请登录后管理账号。',
-        [
-          if (!busy)
-            primary(
-              '去登录',
-              () => Navigator.pushReplacementNamed(context, '/login'),
-            ),
-          if (error != null)
-            TextButton(onPressed: load, child: const Text('重新读取')),
+      return screen('账号设置', '', [
+        if (busy) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: AuthSpin()),
+          ),
+          emptyBlock('正在读取账号…'),
+        ] else ...[
+          emptyBlock(error != null ? '暂时无法读取账号。' : '请登录后管理账号。'),
+          primary(
+            '去登录',
+            () => Navigator.pushReplacementNamed(context, '/login'),
+          ),
+          if (error != null) ghost('重新读取', load),
         ],
-      );
+      ]);
     }
     if (edit == null) {
       return PopScope(
         canPop: !busy,
-        child: screen('账号设置', '管理你的个人资料和登录安全。', [
-          Column(
-            spacing: 0,
-            children: [
-              row('用户名', value: current.username),
-              const Divider(),
-              row('邮箱', value: current.email),
-              const Divider(),
-              row('昵称', value: current.nickname ?? '未设置'),
-              const Divider(),
-              row('修改密码', action: () => select(_Edit.password)),
-              const Divider(),
-              row('修改用户名', action: () => select(_Edit.username)),
-              const Divider(),
-              row('换绑邮箱', action: () => select(_Edit.email)),
-              const Divider(),
-              row('退出登录', action: () => logout(false)),
-              const Divider(),
-              row('退出所有设备', action: () => logout(true)),
-            ],
-          ),
-        ], back: busy ? () {} : null),
+        child: screen(
+          '账号设置',
+          '管理你的个人资料和登录安全。',
+          [
+            // 用户名在横幅标题/副行展示，资料组只列邮箱与昵称，避免同屏重复
+            _group([
+              _row(
+                '邮箱',
+                icon: Icons.mail_outline,
+                gradient: _sqGreen,
+                value: current.email,
+              ),
+              _row(
+                '昵称',
+                icon: Icons.badge_outlined,
+                gradient: _sqOrange,
+                value: current.nickname ?? '未设置',
+              ),
+            ]),
+            _group([
+              _row(
+                '修改密码',
+                icon: Icons.lock_outline,
+                gradient: _sqBlue,
+                action: () => select(_Edit.password),
+              ),
+              _row(
+                '修改用户名',
+                icon: Icons.person_outline,
+                gradient: _sqGreen,
+                action: () => select(_Edit.username),
+              ),
+              _row(
+                '换绑邮箱',
+                icon: Icons.mail_outline,
+                gradient: _sqOrange,
+                action: () => select(_Edit.email),
+              ),
+            ]),
+            _group([
+              _row(
+                '退出登录',
+                icon: Icons.logout,
+                gradient: _sqGray,
+                action: () => logout(false),
+              ),
+              _row(
+                '退出所有设备',
+                icon: Icons.devices_outlined,
+                gradient: _sqGray,
+                action: () => logout(true),
+              ),
+            ]),
+          ],
+          header: _banner(current),
+          bare: true,
+          back: busy ? () {} : null,
+        ),
       );
     }
     return PopScope(
@@ -183,12 +476,13 @@ class _AccountState extends AuthState<AccountPage> {
           _Edit.username => '修改用户名',
           _Edit.email => '换绑邮箱',
         },
-        switch (edit!) {
-          _Edit.password => '修改后可能退出所有设备，需要重新登录。',
-          _Edit.username => '每 30 天可修改一次，旧名保护 90 天。修改后可能需要重新登录。',
-          _Edit.email => '换绑冷却期为 15 天，找回密码后 24 小时内受限，由后端判定。换绑后可能需要重新登录。',
-        },
+        '',
         [
+          note(switch (edit!) {
+            _Edit.password => '修改后可能退出所有设备，需要重新登录。',
+            _Edit.username => '每 30 天可修改一次，旧名保护 90 天。修改后可能需要重新登录。',
+            _Edit.email => '换绑冷却期为 15 天，找回密码后 24 小时内受限，由后端判定。换绑后可能需要重新登录。',
+          }),
           if (edit == _Edit.password) ...[
             passwordField(label: '原密码'),
             ...passwordPair(save),
@@ -198,11 +492,18 @@ class _AccountState extends AuthState<AccountPage> {
               '新用户名',
               AutofillHints.newUsername,
               check: validateUsername,
+              helper: '4–20 位，英文字母开头，可用数字和下划线',
             ),
             passwordField(label: '复核密码', submit: save),
           ] else ...[
             passwordField(label: '复核密码', fieldKey: passwordKey),
-            Text('旧邮箱：${current.email}'),
+            Text(
+              '旧邮箱：${current.email}',
+              style: TextStyle(
+                fontSize: 14,
+                color: Tokens.palette(context).ink2,
+              ),
+            ),
             sendButton(
               CodePurpose.oldEmail,
               () => send(true),
