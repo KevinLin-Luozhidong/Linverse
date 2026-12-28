@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../formula/formula.dart';
+import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
@@ -94,6 +95,7 @@ class AnswerCard extends StatelessWidget {
                       title: '参考课本',
                       icon: Icons.menu_book_rounded,
                       verified: true,
+                      onTap: () => _openCitation(context, citation),
                       children: [
                         Text(
                           '${citation.book} · 第 ${citation.page} 页',
@@ -173,48 +175,89 @@ class AnswerCard extends StatelessWidget {
   }
 }
 
+void _openCitation(BuildContext context, VerifiedCitation citation) {
+  final pdf = citation.pdf;
+  if (pdf != null) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PdfPage(
+          title: citation.book,
+          book: pdf,
+          initialPage: pdf.pdfPage(citation.page),
+        ),
+      ),
+    );
+    return;
+  }
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('引用详情'),
+      scrollable: true,
+      content: SelectableText(
+        '${citation.book} · 第 ${citation.page} 页\n\n${citation.excerpt}\n\n暂无可查看的 PDF。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('关闭'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _Reference extends StatelessWidget {
   const _Reference({
     required this.title,
     required this.icon,
     required this.children,
     this.verified = false,
+    this.onTap,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> children;
   final bool verified;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
-          Row(
-            spacing: 6,
-            children: [
-              Icon(icon, size: 18, color: colors.primary),
-              Text(
-                title,
-                style: TextStyle(
-                  color: colors.primary,
-                  fontWeight: FontWeight.w600,
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.primary.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Row(
+              spacing: 6,
+              children: [
+                Icon(icon, size: 18, color: colors.primary),
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              if (verified) ...[const Spacer(), const Text('已核验')],
-            ],
-          ),
-          ...children,
-        ],
+                if (verified) ...[
+                  const Spacer(),
+                  const Text('已核验'),
+                  const Icon(Icons.chevron_right),
+                ],
+              ],
+            ),
+            ...children,
+          ],
+        ),
       ),
     );
   }

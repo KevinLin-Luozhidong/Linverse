@@ -5,6 +5,8 @@ import 'package:linverse_app/assistant/answer_card.dart';
 import 'package:linverse_app/assistant/library_pane.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/assistant/repository.dart';
+import 'package:linverse_app/pdf/pdf_page.dart';
+import 'package:linverse_app/pdf/pdf_source.dart';
 import 'package:linverse_app/platform/platform_adapter.dart';
 
 import 'fake_assistant.dart';
@@ -220,6 +222,38 @@ void main() {
     expect(find.text('清空'), findsNothing);
   });
 
+  testWidgets('点击已核验引用：无 PDF 显示详情，有 PDF 按书页偏移打开并可关闭', (tester) async {
+    await tester.start(repository: fake);
+    await tester.ask('查原文');
+    fake.streams.single.add(
+      const AssistantDone(
+        conversationId: 'one',
+        messageId: 'answer',
+        text: '回答',
+        citations: [
+          VerifiedCitation(book: '物理', page: 3, excerpt: '物理原文'),
+          VerifiedCitation(
+            book: '数学',
+            page: 52,
+            excerpt: '数学原文',
+            pdf: PdfBook(offset: 9),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.label('物理原文');
+    expect(find.text('引用详情'), findsOneWidget);
+    expect(find.textContaining('物理 · 第 3 页\n\n物理原文'), findsOneWidget);
+    expect(find.byType(PdfPage), findsNothing);
+    await tester.label('关闭');
+    await tester.label('数学原文');
+    expect(tester.widget<PdfPage>(find.byType(PdfPage)).initialPage, 61);
+    expect(find.text('PDF 查看服务尚未接入。'), findsOneWidget);
+    await tester.icon('关闭');
+    expect(find.text('数学原文'), findsOneWidget);
+  });
+
   testWidgets('原样保留正文，已核验课本、折叠候选、联网来源分区', (tester) async {
     await tester.start(repository: fake, dark: true);
     await tester.ask('公式');
@@ -231,7 +265,7 @@ void main() {
         conversationId: 'one',
         messageId: 'answer',
         text: raw,
-        citations: [(book: '数学必修一', page: 52, excerpt: '课本原文')],
+        citations: [VerifiedCitation(book: '数学必修一', page: 52, excerpt: '课本原文')],
         candidates: [(title: '相近章节', excerpt: '仅供核验')],
         sources: [(title: '资料站', url: 'https://example.invalid/lesson')],
       ),

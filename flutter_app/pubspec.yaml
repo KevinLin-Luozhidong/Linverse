@@ -10,7 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  web: 1.1.1
+  pdfrx: 3.9.1
+  web: 1.1.2
 
 dev_dependencies:
   flutter_test:

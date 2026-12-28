@@ -1,4 +1,4 @@
-# Linverse · 阶段 1 Flutter：B1 账号页与 B2a/B2b/B2c AI助手
+# Linverse · 阶段 1 Flutter：B1 账号页与 B2a–B2d AI助手
 
 三栏入口：`?tab=assistant`（默认）、`?tab=tools`、`?tab=me`；旧入口 `?tab=diagnosis` 直达查漏补缺，返回学习工具。未知值回 AI助手。系统深浅主题；宽度 <1024 使用底栏，≥1024 使用左栏。设计值见 K1 `baseline-token-env-freeze.md` 第二章。
 
@@ -26,6 +26,13 @@
 - 拖动四角或框内移动，支持自由、1:1、4:3。`AssistantRequest.attachment` 保存文件名、类型、完整原图 bytes 与可选 `crop`（解码图左上为原点，左右除以宽、上下除以高，范围 0–1；用原图为 null）。缩略图展示原图。**选区不会删除框外内容，也不会压缩原文件**，请勿依赖选区隐藏隐私。`ImageProcessor.cropAndCompress` 仅预留接口。
 - 带图请求沿用 `AssistantRepository.ask`，首段回答之前显示上传中，不模拟进度或上传成功。默认仓库明确失败，不联网。成功后该轮释放原请求，图片只留最长边 112 像素的独立预览。停止或失败后原请求和预览保留在该轮，最后一轮可重试，不覆盖新草稿。真实传输、服务端复验、浏览器及真机验收待接入。
 
+## B2d PDF 查看器
+
+- 已核验引用改用 `VerifiedCitation(book: ..., page: ..., excerpt: ..., pdf: ...)`。省略 `pdf` 时点击显示引用详情；有 `PdfBook` 时打开阅读页，关闭返回原回答。书页与 PDF 页均从 1 开始，目标 PDF 页 = 书页 + 有符号 `offset`（默认 0）。超范围定位到最近页并提示。底部显示 PDF 当前页 / 总页数，点击输入合法 PDF 页号直接跳转，不再加偏移。支持连续纵向滚动、右侧快滑和缩放。
+- `lib/pdf/pdf_source.dart`：由仓库提供 `PdfSource`，`PdfBytes` 接受内存字节。默认 `PendingPdfSource` 和 `PendingPdfSource.sameOrigin('/api/...')` 均明确报未接入，后者只保留根相对路径，不发请求。重试重新取源并重建阅读器。不直连 Supabase、CDN，不持久化原书。鉴权、授权、同源代理及资源大小限制待接入。
+- `PdfBook.download` 独立于预览；下载中禁止重复点击，后端限额映射为 `limited`，异常按失败处理。未注入不下载，只有适配器确认保存后才可返回 `saved`。未实现真实保存或配额服务。
+- Web 使用 pdfrx 默认 Flutter 资源路径，无远端模块覆盖。离线 release 构建后检查 `build/web/assets/packages/pdfrx/assets/` 下的 `pdfium.wasm`（5,231,809 字节）、`pdfium_client.js` 和 `pdfium_worker.js` 与 3.9.1 缓存一致；WASM 按打开文档加载。静态核查不等于浏览器请求抓包或性能验收。**C-1 真机未关闭**：仍需实测同源请求、首屏预算、大书滚动/跳转/缩放、内存与返回行为。
+
 ## B1 账号页
 
 个人中心 → 账号设置。以下是 Flutter 命名路由；Web 默认可用 `/#/login` 等哈希入口。直接访问 `/login` 等路径需要宿主将请求回退到应用入口，本批未配置服务器。
@@ -47,18 +54,18 @@
 |---|---|---|
 |Flutter stable|3.50.4|仅 SDK flutter 和开发用 flutter_test|
 |Dart|3.14.4|随 Flutter，不单独升级|
-|pdfrx|3.9.1|PDF 组件批次再引，届时校验 WASM 同源和体积|
-|web|1.1.1|Web 公式 DOM、选图、剪贴板与分享，精确锁定|
+|pdfrx|3.9.1|B2d 阅读器，Web 资源随包分发|
+|web|1.1.2|pdfrx 3.9.1 要求 `^1.1.2`，原 1.1.1 不兼容，精确锁定最低兼容版|
 |ratex_flutter|0.1.16|仅后续原生公式组件批次，**不支持 Web**|
 
-除 `web` 外不新增第三方直接依赖，保留冻结 SDK 自带 Material（沿用阶段 0 的弃用提示设置）。变更版本须重验相关项。
+第三方直接依赖为 `web` 和 `pdfrx`，保留冻结 SDK 自带 Material（沿用阶段 0 的弃用提示设置）。变更版本须重验相关项。
 
 ## CI（在 flutter_app 目录）
 
 ```sh
 bash tool/scaffold.sh
 flutter pub get --offline
-dart format lib/auth lib/assistant lib/formula test/auth_test.dart test/auth_validation_test.dart test/assistant*.dart test/fake_assistant.dart test/formula_test.dart
+dart format lib/auth lib/assistant lib/formula lib/pdf test/auth_test.dart test/auth_validation_test.dart test/assistant*.dart test/fake_assistant.dart test/formula_test.dart test/pdf_test.dart
 flutter analyze
 flutter test test/auth_validation_test.dart test/auth_test.dart
 flutter test test/assistant_controller_test.dart test/assistant_test.dart test/image_attachment_test.dart
@@ -66,7 +73,9 @@ flutter test
 flutter build web --release --no-web-resources-cdn
 ```
 
-CI 预装冻结 SDK 和依赖缓存。脚本用 `flutter create --project-name linverse_app` 在临时目录生成 Android、iOS、macOS、Windows、Web，仅补缺失目录和元数据，不覆盖手写代码。保留已有 Web 入口和公式资源。本批不部署。CanvasKit、KaTeX、后续 pdfium.wasm 与字体均须同源打包、自托管，禁止 CDN；构建后另核网络请求，禁缓存敏感数据。
+CI 预装冻结 SDK 和依赖缓存。脚本用 `flutter create --project-name linverse_app` 在临时目录生成 Android、iOS、macOS、Windows、Web，仅补缺失目录和元数据，不覆盖手写代码。保留已有 Web 入口和公式资源。本批不部署。CanvasKit、KaTeX、pdfium.wasm 与字体均须同源打包、自托管，禁止 CDN；构建后另核网络请求，禁缓存敏感数据。
+
+离线测试还需预置匹配宿主的 PDFium 原生库，否则 `pdfium_dart` 的构建钩子会尝试下载；`pub get --offline` 不控制该钩子。Linux x64 本批复用阶段 0 的 `.dart_tool/hooks_runner/shared/pdfium_dart/build/chromium_8125/linux-x64/libpdfium.so`。运行前可用 `mkdir -p .dart_tool/tmp; export TMPDIR="$PWD/.dart_tool/tmp"`。
 
 已准备好 SDK 缓存和包配置时，离线检查可用 `flutter --no-version-check analyze --no-pub` 和 `flutter --no-version-check test --no-pub`。测试不需要业务网络；Flutter 测试驱动自身需要本机回环端口。
 

@@ -1,3 +1,4 @@
+import '../pdf/pdf_source.dart';
 import '../platform/image_attachment.dart';
 
 sealed class LibraryItem {
@@ -25,7 +26,20 @@ class AssistantFavorite extends LibraryItem {
   final AssistantMessage message;
 }
 
-typedef VerifiedCitation = ({String book, int page, String excerpt});
+class VerifiedCitation {
+  const VerifiedCitation({
+    required this.book,
+    required this.page,
+    required this.excerpt,
+    this.pdf,
+  });
+
+  final String book;
+  final int page;
+  final String excerpt;
+  final PdfBook? pdf;
+}
+
 typedef UnverifiedCandidate = ({String title, String excerpt});
 typedef WebSource = ({String title, String url});
 typedef ModelOption = ({String id, String name});
