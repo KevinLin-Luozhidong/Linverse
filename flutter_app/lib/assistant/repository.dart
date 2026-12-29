@@ -719,7 +719,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         if (modelName != null && modelName.isNotEmpty) 'modelName': modelName,
         'webSearch': request.webSearch,
         if (search != null && search.isNotEmpty) 'searchKey': search,
-        'useKb': useKb,
+        'useKb': request.useKb,
         if (stream) 'stream': true,
       };
     }

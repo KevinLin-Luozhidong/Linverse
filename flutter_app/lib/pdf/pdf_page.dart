@@ -5,6 +5,7 @@ import 'package:pdfrx/pdfrx.dart' as rx;
 
 import '../dictionary/pack_row.dart' show DictMiniBtn, DictToast;
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'pdf_source.dart';
 
@@ -111,38 +112,39 @@ class _PdfPageState extends State<PdfPage> {
             Column(
               children: [
                 // .pdf-nav：flex gap8、padding 10px 12px、border-bottom line
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: colors.line)),
-                  ),
-                  child: Row(
-                    children: [
-                      _IconBtn(
-                        colors: colors,
-                        onTap: () => Navigator.pop(context),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: colors.ink,
+                GlassBar(
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ) +
+                        const EdgeInsets.only(bottom: 1),
+                    child: Row(
+                      children: [
+                        _IconBtn(
+                          colors: colors,
+                          onTap: () => Navigator.pop(context),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: colors.ink,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      // .brief-nav-sp 40px 占位，标题真居中
-                      const SizedBox(width: 40),
-                    ],
+                        const SizedBox(width: 8),
+                        // .brief-nav-sp 40px 占位，标题真居中
+                        const SizedBox(width: 40),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(

@@ -47,6 +47,7 @@ class AssistantController extends ChangeNotifier {
 
   bool deepThinking = false;
   bool webSearch = false;
+  bool useKb = true; // 查课本，原站默认开
   String? conversationId;
   String? favoriteId;
   int libraryRevision = 0;
@@ -73,6 +74,7 @@ class AssistantController extends ChangeNotifier {
         model: model,
         deepThinking: deepThinking,
         webSearch: webSearch,
+        useKb: useKb,
         directAnswerTo: directAnswerTo,
         attachment: attachment,
       ),

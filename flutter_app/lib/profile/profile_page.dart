@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../auth/repository.dart' show AuthRepository;
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
+import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'preferences.dart';
 import 'repository.dart';
@@ -624,23 +625,7 @@ class _ProfilePageState extends State<ProfilePage>
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 原站 body::before 光晕层（数值见 Tokens.glowLayers / glows）
-        ColoredBox(color: pal.colors.bg),
-        for (final (index, layer)
-            in Tokens.glowLayers.indexed.toList().reversed)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: layer.center,
-                radius: layer.radius,
-                colors: [
-                  pal.colors.glows[index],
-                  pal.colors.glows[index].withValues(alpha: 0),
-                ],
-                stops: [0, layer.stop],
-              ),
-            ),
-          ),
+        const GlassBackground(),
         page,
         if (_toastMsg.isNotEmpty)
           Positioned(
@@ -729,7 +714,6 @@ class _ProfilePageState extends State<ProfilePage>
               // 更多：设置 / 学习报告（我的收藏在 AI 助手抽屉，原站主页没有）
               _secTitle(pal, '更多'),
               _GlassCard(
-                pal: pal,
                 radius: 20,
                 child: Column(
                   children: [
@@ -1043,7 +1027,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   Widget _statsContent(_Pal pal, ProfileStats stats, bool desktop) {
     final statCard = _GlassCard(
-      pal: pal,
+      edgeLight: true,
       radius: 22,
       child: IntrinsicHeight(
         child: Row(
@@ -1076,7 +1060,6 @@ class _ProfilePageState extends State<ProfilePage>
       ),
     );
     final weekCard = _GlassCard(
-      pal: pal,
       radius: 22,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       child: Column(
@@ -1309,7 +1292,6 @@ class _ProfilePageState extends State<ProfilePage>
       child: Opacity(
         opacity: unlocked ? 1 : 0.55,
         child: _GlassCard(
-          pal: pal,
           radius: 18,
           blur: false,
           padding: EdgeInsets.fromLTRB(
@@ -1474,7 +1456,6 @@ class _ProfilePageState extends State<ProfilePage>
     final unlocked = _badges.where((b) => b.unlocked).length;
     Widget statCard(int num, String label, Color? color) => Expanded(
       child: _GlassCard(
-        pal: pal,
         radius: 20,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
         child: Column(
@@ -1496,7 +1477,6 @@ class _ProfilePageState extends State<ProfilePage>
     Widget row(String label, String? value) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: _GlassCard(
-        pal: pal,
         radius: 12,
         blur: false,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1604,7 +1584,6 @@ class _ProfilePageState extends State<ProfilePage>
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: _GlassCard(
-                            pal: pal,
                             radius: 16,
                             blur: false,
                             padding: const EdgeInsets.all(14),
@@ -1704,7 +1683,6 @@ class _ProfilePageState extends State<ProfilePage>
     Widget group(List<Widget> rows) => Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _GlassCard(
-        pal: pal,
         radius: 20,
         child: Column(
           children: [
@@ -1848,32 +1826,13 @@ class _ProfilePageState extends State<ProfilePage>
                       _subDragStart = null;
                       setState(() => _subDragX = 0);
                     },
-                    child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color.fromRGBO(0, 0, 0, .18),
-                            offset: Offset(-16, 0),
-                            blurRadius: 32,
-                          ),
-                        ],
-                      ),
-                      child: ClipRect(
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                          child: ColoredBox(
-                            color: pal.page,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                14,
-                                16,
-                                90,
-                              ),
-                              child: _subContent(pal, overlayView),
-                            ),
-                          ),
-                        ),
+                    child: GlassSurface(
+                      tier: GlassTier.page,
+                      borderRadius: BorderRadius.zero,
+                      border: const Border(),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
+                        child: _subContent(pal, overlayView),
                       ),
                     ),
                   ),
@@ -1921,7 +1880,6 @@ class _ProfilePageState extends State<ProfilePage>
         // 账号设置入口保留（跳 /account）：原站设置无此行，放在个人资料子页，
         // 不动设置三组卡与个人中心主页的原站版式。
         _GlassCard(
-          pal: pal,
           radius: 20,
           child: _Row(
             pal: pal,
@@ -1945,15 +1903,14 @@ class _ProfilePageState extends State<ProfilePage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (profile != null)
-          Container(
+          GlassSurface(
+            tier: GlassTier.g2,
             margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: pal.colors.card,
-              border: Border.all(color: pal.colors.blue, width: 1.5),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [Tokens.glassShadow(pal.colors)],
-            ),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12) +
+                const EdgeInsets.all(1.5),
+            border: Border.all(color: pal.colors.blue, width: 1.5),
+            borderRadius: BorderRadius.circular(12),
             child: Row(
               children: [
                 Expanded(
@@ -2310,9 +2267,7 @@ class _ProfilePageState extends State<ProfilePage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _GlassCard(
-          pal: pal,
           radius: 12,
-          blur: false,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2403,7 +2358,6 @@ class _ProfilePageState extends State<ProfilePage>
 
   Widget _subAbout(_Pal pal) {
     return _GlassCard(
-      pal: pal,
       radius: 20,
       child: Column(
         children: [
@@ -2470,7 +2424,6 @@ class _ProfilePageState extends State<ProfilePage>
     Widget group(List<Widget> children) => Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _GlassCard(
-        pal: pal,
         radius: 20,
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2803,25 +2756,19 @@ class _Pal {
   Color get avatarInk =>
       dark ? const Color(0xff16263f) : const Color(0xff1e3a5f);
   Color get meDot => dark ? const Color(0xff2b3c5c) : const Color(0xffd7e3f5);
-  Color get page => dark
-      ? const Color.fromRGBO(9, 15, 29, .94)
-      : const Color.fromRGBO(238, 244, 255, .92);
-  Color get segOn => dark
-      ? const Color.fromRGBO(255, 255, 255, .16)
-      : const Color.fromRGBO(255, 255, 255, .95);
 }
 
 /// G2 玻璃卡：--g2-bg + blur14 + --g2-bd 边 + --g2-sh 阴影；
 /// blur=false 为原站伪玻璃（长列表卡，只透明+阴影不 blur）。
 class _GlassCard extends StatelessWidget {
   const _GlassCard({
-    required this.pal,
+    this.edgeLight = false,
     required this.radius,
     required this.child,
     this.padding,
     this.blur = true,
   });
-  final _Pal pal;
+  final bool edgeLight;
   final double radius;
   final Widget child;
   final EdgeInsets? padding;
@@ -2829,28 +2776,12 @@ class _GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inner = DecoratedBox(
-      decoration: BoxDecoration(
-        color: pal.colors.card,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: pal.colors.edge),
-      ),
-      child: padding == null ? child : Padding(padding: padding!, child: child),
-    );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [Tokens.glassShadow(pal.colors)],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: blur
-            ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: inner,
-              )
-            : inner,
-      ),
+    return GlassSurface(
+      tier: blur ? GlassTier.g2 : GlassTier.g2Pseudo,
+      edgeLight: edgeLight,
+      borderRadius: BorderRadius.circular(radius),
+      padding: padding,
+      child: child,
     );
   }
 }
@@ -2985,55 +2916,45 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        boxShadow: [Tokens.glassShadow(pal.colors, bar: true)],
-      ),
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: pal.colors.bar,
-              border: Border(bottom: BorderSide(color: pal.colors.edge)),
-            ),
-            child: Row(
-              children: [
-                Semantics(
-                  button: true,
-                  label: '返回',
-                  child: GestureDetector(
-                    onTap: onBack,
-                    child: PressScale(
-                      scale: 0.88,
-                      child: SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: Icon(
-                          Icons.chevron_left,
-                          size: 22,
-                          color: pal.colors.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
+    return GlassBar(
+      child: Padding(
+        padding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10) +
+            const EdgeInsets.only(bottom: 1),
+        child: Row(
+          children: [
+            Semantics(
+              button: true,
+              label: '返回',
+              child: GestureDetector(
+                onTap: onBack,
+                child: PressScale(
+                  scale: 0.88,
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Icon(
+                      Icons.chevron_left,
+                      size: 22,
                       color: pal.colors.ink,
                     ),
                   ),
                 ),
-                const SizedBox(width: 40),
-              ],
+              ),
             ),
-          ),
+            Expanded(
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: pal.colors.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: 40),
+          ],
         ),
       ),
     );
@@ -3195,30 +3116,29 @@ class _Input extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: pal.colors.line, width: 1.5),
+      borderSide: const BorderSide(color: Colors.transparent, width: 1.5),
     );
-    return TextField(
-      controller: controller,
-      obscureText: obscure,
-      autofocus: autofocus,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
-      style: TextStyle(fontSize: 16, color: pal.colors.ink),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(fontSize: 16, color: pal.colors.ink3),
-        filled: true,
-        fillColor: pal.colors.input,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 13,
-          vertical: 11,
-        ),
-        border: border,
-        enabledBorder: border,
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: pal.colors.blue, width: 1.5),
+    return GlassInput(
+      borderRadius: BorderRadius.circular(12),
+      child: TextField(
+        controller: controller,
+        obscureText: obscure,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        style: TextStyle(fontSize: 16, color: pal.colors.ink),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: TextStyle(fontSize: 16, color: pal.colors.ink3),
+          filled: false,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 13,
+            vertical: 11,
+          ),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border,
         ),
       ),
     );
@@ -3298,7 +3218,7 @@ class _Seg extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: v == value ? pal.segOn : Colors.transparent,
+                    color: v == value ? pal.colors.segOn : Colors.transparent,
                     borderRadius: BorderRadius.circular(11),
                     boxShadow: v == value
                         ? const [

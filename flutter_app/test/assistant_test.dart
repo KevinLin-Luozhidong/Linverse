@@ -88,9 +88,10 @@ void main() {
     await tester.icon('打开会话栏');
     expect(find.text('重新读取'), findsOneWidget);
     expect(find.text('还没有会话'), findsNothing);
-    await tester.inPane('新建会话');
+    await tester.inPane('＋ 新会话');
     expect(find.byType(LibraryPane), findsOneWidget);
-    await tester.icon('关闭会话栏');
+    await tester.tapAt(const Offset(380, 400));
+    await tester.pumpAndSettle();
     expect(find.text('demand 的音标是什么'), findsOneWidget);
   });
 
@@ -99,9 +100,9 @@ void main() {
     await tester.label('学习工具');
     await tester.label('AI助手');
     await tester.label('GPT');
-    expect(find.text('无需填写 Key'), findsOneWidget);
+    expect(find.text('不用填 Key · 默认'), findsOneWidget);
     final positions = [
-      '内置模型',
+      '内置',
       '智谱',
       '我的模型',
       '自选模型',
@@ -116,12 +117,7 @@ void main() {
     await tester.label('智谱');
     await tester.label('深度思考');
     await tester.label('联网搜索');
-    expect(
-      tester
-          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-          .every((tile) => tile.value),
-      isTrue,
-    );
+    expect(find.byIcon(Icons.check), findsWidgets);
     await tester.label('自选模型');
     expect(find.text('自选模型'), findsOneWidget);
     expect(find.textContaining('不用填 Key'), findsNothing);
@@ -334,8 +330,8 @@ void main() {
     fake.streams.single.add(done);
     await tester.pumpAndSettle();
     expect(find.text('新会话'), findsOneWidget);
-    expect(find.text('取消管理'), findsOneWidget);
-    await tester.inPane('删除已选（2）');
+    expect(find.text('完成'), findsOneWidget);
+    await tester.inPane('删除所选（2）');
     await tester.label('确认删除');
     expect(fake.deletions.single, {'two', 'three'});
   });
@@ -353,7 +349,7 @@ void main() {
     await tester.inPane('力学');
     expect(find.text('历史回答'), findsOneWidget);
     await tester.icon('打开会话栏');
-    await tester.inPane('新建会话');
+    await tester.inPane('＋ 新会话');
     expect(find.text('随时问问题'), findsNWidgets(2));
     await tester.ask('新的问题');
     expect(fake.requests.single.conversationId, 'new');
@@ -368,11 +364,11 @@ void main() {
     await tester.inPane('管理');
     await tester.inPane('力学');
     await tester.inPane('英语');
-    await tester.inPane('删除已选（2）');
+    await tester.inPane('删除所选（2）');
     expect(fake.deletions, hasLength(1));
     await tester.label('确认删除');
     expect(fake.deletions.last, {'one', 'two'});
-    expect(find.text('还没有会话'), findsOneWidget);
+    expect(find.text('还没有会话，开始第一次提问吧'), findsOneWidget);
   });
 
   testWidgets('收藏可查看，删除失败保留，批量删除不删原会话', (tester) async {
@@ -393,24 +389,24 @@ void main() {
     ]);
     await tester.start(repository: fake);
     await tester.icon('打开会话栏');
-    await tester.inPane('收藏');
+    await tester.inPane('我的收藏 · 2');
     await tester.inPane('收藏一');
     expect(find.text('历史回答'), findsOneWidget);
-    await tester.icon('打开会话栏');
-    await tester.inPane('收藏');
     fake.reject = true;
-    await tester.tapTarget(find.byTooltip('删除收藏').first);
+    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
     await tester.label('确认删除');
     expect(find.text(AssistantFailure.failed.message), findsOneWidget);
     expect(fake.removedFavorites, isEmpty);
     fake.reject = false;
-    await tester.inPane('管理');
-    await tester.inPane('收藏一');
-    await tester.inPane('收藏二');
-    await tester.inPane('删除已选（2）');
+    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
     await tester.label('确认删除');
-    expect(fake.removedFavorites.single, {'first', 'second'});
-    expect(find.text('还没有收藏'), findsOneWidget);
+    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
+    await tester.label('确认删除');
+    expect(fake.removedFavorites, [
+      {'first'},
+      {'second'},
+    ]);
+    expect(find.text('还没有收藏，在 AI 回答卡片上点收藏试试'), findsOneWidget);
     await tester.inPane('会话');
     expect(find.text('力学'), findsOneWidget);
   });
@@ -422,8 +418,8 @@ void main() {
     expect(find.byType(LibraryPane), findsOneWidget);
     expect(find.byType(Drawer), findsNothing);
     await tester.inPane('历史会话');
-    await tester.inPane('收藏');
-    expect(find.text('还没有收藏'), findsOneWidget);
+    await tester.inPane('我的收藏');
+    expect(find.text('还没有收藏，在 AI 回答卡片上点收藏试试'), findsOneWidget);
     await tester.tapTarget(
       find.descendant(of: find.byType(AnswerCard), matching: find.text('收藏')),
     );

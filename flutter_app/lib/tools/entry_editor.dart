@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +6,8 @@ import '../assistant/image_crop.dart';
 import '../assistant/symbol_keyboard.dart';
 import '../platform/image_attachment.dart';
 import '../platform/platform_adapter.dart';
+import '../theme/glass.dart';
+import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 import 'tools_home.dart';
@@ -279,13 +280,12 @@ class _EntryEditorState extends State<EntryEditor> {
     return InputDecoration(
       hintText: hint,
       hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-      filled: true,
-      fillColor: colors.input,
+      filled: false,
       isDense: true,
       contentPadding: EdgeInsets.fromLTRB(search ? 36 : 13, 11, 13, 11),
-      border: border(colors.line),
-      enabledBorder: border(colors.line),
-      focusedBorder: border(colors.blue),
+      border: border(Colors.transparent),
+      enabledBorder: border(Colors.transparent),
+      focusedBorder: border(Colors.transparent),
     );
   }
 
@@ -301,12 +301,15 @@ class _EntryEditorState extends State<EntryEditor> {
     onFocusChange: (focused) {
       if (focused) onFocus?.call();
     },
-    child: TextFormField(
-      controller: controller,
-      minLines: minLines,
-      maxLines: minLines == 1 ? 1 : null,
-      style: inputStyle,
-      decoration: inputDecoration(hint: hint),
+    child: GlassInput(
+      borderRadius: BorderRadius.circular(12),
+      child: TextFormField(
+        controller: controller,
+        minLines: minLines,
+        maxLines: minLines == 1 ? 1 : null,
+        style: inputStyle,
+        decoration: inputDecoration(hint: hint),
+      ),
     ),
   );
 
@@ -347,16 +350,15 @@ class _EntryEditorState extends State<EntryEditor> {
   }
 
   /// .img-thumb：84x84 r10 + 右上角 22 圆 ×
-  Widget imageThumb(ImageAttachment image, VoidCallback onRemove) =>
-      _thumb(
-        Image.memory(
-          image.preview ?? image.bytes,
-          width: 84,
-          height: 84,
-          fit: BoxFit.cover,
-        ),
-        onRemove,
-      );
+  Widget imageThumb(ImageAttachment image, VoidCallback onRemove) => _thumb(
+    Image.memory(
+      image.preview ?? image.bytes,
+      width: 84,
+      height: 84,
+      fit: BoxFit.cover,
+    ),
+    onRemove,
+  );
 
   /// 服务端已存图片（url）同样可看可删，删掉保存后不再回传。
   Widget urlThumb(String url, VoidCallback onRemove) => _thumb(
@@ -857,76 +859,42 @@ class _EntryEditorState extends State<EntryEditor> {
                       child: child,
                     ),
                   ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(22),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: colors.isDark
-                              ? const Color.fromRGBO(0, 0, 0, .42)
-                              : const Color.fromRGBO(31, 64, 140, .16),
-                          offset: const Offset(0, 12),
-                          blurRadius: 40,
-                        ),
-                      ],
+                  child: GlassSurface(
+                    tier: GlassTier.g3,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(22),
                     ),
-                    child: ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(22),
-                      ),
-                      child: BackdropFilter(
-                        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                        child: Container(
-                          color: colors.sheetBg,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  14,
-                                  16,
-                                  8,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      titleText,
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.ink,
-                                      ),
-                                    ),
-                                    ToolsIconButton(
-                                      icon: LineIconName.x,
-                                      label: '关闭',
-                                      onTap: () => Navigator.pop(context),
-                                    ),
-                                  ],
+                              Text(
+                                titleText,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.ink,
                                 ),
                               ),
-                              Flexible(
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    6,
-                                    16,
-                                    20,
-                                  ),
-                                  child: isMistakes
-                                      ? mistakeForm()
-                                      : noteForm(),
-                                ),
+                              ToolsIconButton(
+                                icon: LineIconName.x,
+                                label: '关闭',
+                                onTap: () => Navigator.pop(context),
                               ),
                             ],
                           ),
                         ),
-                      ),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                            child: isMistakes ? mistakeForm() : noteForm(),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

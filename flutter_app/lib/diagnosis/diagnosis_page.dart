@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../formula/formula.dart';
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 
@@ -255,19 +256,10 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         insetPadding: const EdgeInsets.all(20),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
-          child: Container(
+          child: GlassSurface(
+            tier: GlassTier.g3,
+            borderRadius: BorderRadius.circular(Tokens.radiusSm),
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color.fromRGBO(15, 23, 42, .3),
-                  offset: Offset(0, 18),
-                  blurRadius: 50,
-                ),
-              ],
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -357,22 +349,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: colors.bg),
-            for (final (index, layer)
-                in Tokens.glowLayers.indexed.toList().reversed)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: layer.center,
-                    radius: layer.radius,
-                    colors: [
-                      colors.glows[index],
-                      colors.glows[index].withValues(alpha: 0),
-                    ],
-                    stops: [0, layer.stop],
-                  ),
-                ),
-              ),
+            const GlassBackground(),
             SafeArea(
               child: SingleChildScrollView(
                 controller: _scroll,
@@ -459,76 +436,78 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
 
   Widget _head(GlassPalette colors) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
-    child: Row(
-      spacing: 12,
-      children: [
-        Semantics(
-          button: true,
-          label: '返回',
-          child: GestureDetector(
-            onTap: busy ? null : _handleBack,
-            child: Opacity(
-              opacity: busy ? .5 : 1,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 44),
-                padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  border: Border.all(color: colors.line),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 2,
-                  children: [
-                    _Icon(_IconKind.back, size: 20, color: colors.ink),
-                    Text(
-                      '返回',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: colors.ink,
+    child: GlassBar(
+      child: Row(
+        spacing: 12,
+        children: [
+          Semantics(
+            button: true,
+            label: '返回',
+            child: GestureDetector(
+              onTap: busy ? null : _handleBack,
+              child: Opacity(
+                opacity: busy ? .5 : 1,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    border: Border.all(color: colors.edge),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 2,
+                    children: [
+                      _Icon(_IconKind.back, size: 20, color: colors.ink),
+                      Text(
+                        '返回',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: colors.ink,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            gradient: _grad135(_rose),
-            borderRadius: BorderRadius.circular(14),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: _grad135(_rose),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            alignment: Alignment.center,
+            child: const _Icon(_IconKind.target, size: 22, color: Colors.white),
           ),
-          alignment: Alignment.center,
-          child: const _Icon(_IconKind.target, size: 22, color: Colors.white),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '查漏补缺',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: colors.ink,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '查漏补缺',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: colors.ink,
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  '12 道题摸清薄弱点，错题直接指回教材哪一页',
-                  style: TextStyle(fontSize: 13, color: colors.ink2),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '12 道题摸清薄弱点，错题直接指回教材哪一页',
+                    style: TextStyle(fontSize: 13, color: colors.ink2),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 
@@ -677,55 +656,60 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
             selSubject = subject;
             selBook = null;
           }),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            curve: _ease,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: active ? _blueSoft(colors) : colors.card,
-              border: Border.all(
-                color: active ? colors.blue : colors.line,
-                width: 2,
+          child: GlassSurface(
+            tier: GlassTier.g2,
+            borderRadius: BorderRadius.circular(Tokens.radiusSm),
+            border: const Border(),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              curve: _ease,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: active ? _blueSoft(colors) : Colors.transparent,
+                border: Border.all(
+                  color: active ? colors.blue : colors.edge,
+                  width: 2,
+                ),
+                borderRadius: BorderRadius.circular(Tokens.radiusSm),
               ),
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  margin: const EdgeInsets.only(bottom: 4),
-                  decoration: BoxDecoration(
-                    gradient: _grad135(
-                      _subjectGradients[subject] ?? _subjectGradients['数学']!,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    margin: const EdgeInsets.only(bottom: 4),
+                    decoration: BoxDecoration(
+                      gradient: _grad135(
+                        _subjectGradients[subject] ?? _subjectGradients['数学']!,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    borderRadius: BorderRadius.circular(12),
+                    alignment: Alignment.center,
+                    child: Text(
+                      subject.characters.first,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    subject.characters.first,
-                    style: const TextStyle(
-                      fontSize: 19,
+                  Text(
+                    subject,
+                    style: TextStyle(
+                      fontSize: 17,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                      color: colors.ink,
                     ),
                   ),
-                ),
-                Text(
-                  subject,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: colors.ink,
+                  Text(
+                    '${info.totalPoints} 个知识点 · ${info.totalQuestions} 道题',
+                    style: TextStyle(fontSize: 12, color: colors.ink2),
                   ),
-                ),
-                Text(
-                  '${info.totalPoints} 个知识点 · ${info.totalQuestions} 道题',
-                  style: TextStyle(fontSize: 12, color: colors.ink2),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -847,69 +831,68 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     Widget? verdict,
     List<Widget> extra = const [],
     Color? leftBar,
-  }) => Container(
+  }) => GlassSurface(
+    tier: GlassTier.g2Pseudo,
+    borderRadius: BorderRadius.circular(Tokens.radiusSm),
     margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: colors.card,
-      border: Border.all(color: colors.line),
-      borderRadius: BorderRadius.circular(Tokens.radiusSm),
-    ),
-    foregroundDecoration: leftBar == null
-        ? null
-        : BoxDecoration(
-            border: Border(left: BorderSide(color: leftBar, width: 5)),
-            borderRadius: BorderRadius.circular(Tokens.radiusSm),
+    child: Container(
+      padding: const EdgeInsets.all(16) + const EdgeInsets.all(1),
+      foregroundDecoration: leftBar == null
+          ? null
+          : BoxDecoration(
+              border: Border(left: BorderSide(color: leftBar, width: 5)),
+              borderRadius: BorderRadius.circular(Tokens.radiusSm),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              spacing: 8,
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    gradient: _grad135(_rose),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '${i + 1}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    q.pointName,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: colors.ink,
+                    ),
+                  ),
+                ),
+                verdict ??
+                    Text(
+                      q.type == DiagQuestionType.choice ? '选择题' : '填空题',
+                      style: TextStyle(fontSize: 12, color: colors.ink3),
+                    ),
+              ],
+            ),
           ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            spacing: 8,
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  gradient: _grad135(_rose),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  '${i + 1}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  q.pointName,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: colors.ink,
-                  ),
-                ),
-              ),
-              verdict ??
-                  Text(
-                    q.type == DiagQuestionType.choice ? '选择题' : '填空题',
-                    style: TextStyle(fontSize: 12, color: colors.ink3),
-                  ),
-            ],
+          AnswerBody(
+            q.prompt,
+            style: TextStyle(fontSize: 15, height: 1.75, color: colors.ink),
           ),
-        ),
-        AnswerBody(
-          q.prompt,
-          style: TextStyle(fontSize: 15, height: 1.75, color: colors.ink),
-        ),
-        ...extra,
-      ],
+          ...extra,
+        ],
+      ),
     ),
   );
 
@@ -984,90 +967,91 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
 
   Widget _weakCard(GlassPalette colors, DiagWeakPoint w) {
     final metaStyle = TextStyle(fontSize: 13, height: 1.6, color: colors.ink2);
-    return Container(
+    return GlassSurface(
+      tier: GlassTier.g2Pseudo,
+      borderRadius: BorderRadius.circular(Tokens.radiusSm),
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        border: Border.all(color: colors.line),
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      ),
-      foregroundDecoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: Tokens.red, width: 5)),
-        borderRadius: BorderRadius.all(Radius.circular(Tokens.radiusSm)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            w.name,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: colors.ink,
+      child: Container(
+        padding:
+            const EdgeInsets.symmetric(vertical: 14, horizontal: 16) +
+            const EdgeInsets.all(1),
+        foregroundDecoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: Tokens.red, width: 5)),
+          borderRadius: BorderRadius.all(Radius.circular(Tokens.radiusSm)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              w.name,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: colors.ink,
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              '《${w.book}》${w.chapter.isNotEmpty ? ' · ${w.chapter}' : ''}'
-              '${w.page != null ? ' · 第 ${w.page} 页' : ' · 页码待核'}',
-              style: metaStyle,
-            ),
-          ),
-          if (w.prerequisites.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('先修也要看看：', style: metaStyle),
-                  for (final (pi, pre) in w.prerequisites.indexed) ...[
-                    if (pi > 0) Text('、', style: metaStyle),
-                    if (pre.page != null && widget.onOpenTextbook != null)
-                      GestureDetector(
-                        onTap: () =>
-                            widget.onOpenTextbook!(pre.book, pre.page!),
-                        child: Text(
-                          '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
-                          style: metaStyle.copyWith(
-                            color: colors.blueDeep,
-                            decoration: TextDecoration.underline,
-                            decorationColor: colors.blueDeep,
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '《${w.book}》${w.chapter.isNotEmpty ? ' · ${w.chapter}' : ''}'
+                '${w.page != null ? ' · 第 ${w.page} 页' : ' · 页码待核'}',
+                style: metaStyle,
+              ),
+            ),
+            if (w.prerequisites.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('先修也要看看：', style: metaStyle),
+                    for (final (pi, pre) in w.prerequisites.indexed) ...[
+                      if (pi > 0) Text('、', style: metaStyle),
+                      if (pre.page != null && widget.onOpenTextbook != null)
+                        GestureDetector(
+                          onTap: () =>
+                              widget.onOpenTextbook!(pre.book, pre.page!),
+                          child: Text(
+                            '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
+                            style: metaStyle.copyWith(
+                              color: colors.blueDeep,
+                              decoration: TextDecoration.underline,
+                              decorationColor: colors.blueDeep,
+                            ),
                           ),
+                        )
+                      else
+                        Text(
+                          '${pre.name}${pre.page != null ? (pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）') : (pre.book != w.book ? '（《${pre.book}》）' : '')}',
+                          style: metaStyle,
                         ),
-                      )
-                    else
-                      Text(
-                        '${pre.name}${pre.page != null ? (pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）') : (pre.book != w.book ? '（《${pre.book}》）' : '')}',
-                        style: metaStyle,
-                      ),
+                    ],
                   ],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (w.page != null && widget.onOpenTextbook != null)
+                    _MiniBtn(
+                      colors: colors,
+                      icon: _IconKind.book,
+                      label: '看教材第 ${w.page} 页',
+                      onTap: () => widget.onOpenTextbook!(w.book, w.page!),
+                    ),
+                  _MiniBtn(
+                    colors: colors,
+                    label: '让 ${widget.modelName} 讲讲',
+                    onTap: () => _askExplain(w),
+                  ),
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (w.page != null && widget.onOpenTextbook != null)
-                  _MiniBtn(
-                    colors: colors,
-                    icon: _IconKind.book,
-                    label: '看教材第 ${w.page} 页',
-                    onTap: () => widget.onOpenTextbook!(w.book, w.page!),
-                  ),
-                _MiniBtn(
-                  colors: colors,
-                  label: '让 ${widget.modelName} 讲讲',
-                  onTap: () => _askExplain(w),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1290,7 +1274,7 @@ class _BookChip extends StatelessWidget {
                   ? colors.blue.withValues(alpha: dark ? .14 : .12)
                   : colors.card,
               border: Border.all(
-                color: active ? colors.blue : colors.line,
+                color: active ? colors.blue : colors.edge,
                 width: 1.5,
               ),
               borderRadius: BorderRadius.circular(18),
@@ -1352,32 +1336,35 @@ class _NumericInputState extends State<_NumericInput> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: _ease,
-      decoration: BoxDecoration(
-        color: colors.card,
-        border: Border.all(
-          color: _focus.hasFocus ? colors.blue : colors.line,
-          width: 1.5,
-        ),
+      decoration: glassInputDecoration(
+        context,
+        focused: _focus.hasFocus,
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
       ),
-      child: TextField(
-        controller: _controller,
-        focusNode: _focus,
-        enabled: widget.enabled,
-        autocorrect: false,
-        enableSuggestions: false,
-        style: TextStyle(fontSize: 16, color: colors.ink),
-        decoration: InputDecoration(
-          isDense: true,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            vertical: 11,
-            horizontal: 13,
+      padding: EdgeInsets.all(_focus.hasFocus ? 0 : .5),
+      child: Stack(
+        children: [
+          TextField(
+            controller: _controller,
+            focusNode: _focus,
+            enabled: widget.enabled,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: TextStyle(fontSize: 16, color: colors.ink),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(
+                vertical: 11,
+                horizontal: 13,
+              ),
+              hintText: '输入答案（如 3、0.5、1/2）',
+              hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+            ),
+            onChanged: widget.onChanged,
           ),
-          hintText: '输入答案（如 3、0.5、1/2）',
-          hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-        ),
-        onChanged: widget.onChanged,
+          const Positioned(top: 0, left: 0, right: 0, child: GlassInputInset()),
+        ],
       ),
     );
   }
@@ -1466,7 +1453,7 @@ class _MiniBtn extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
           decoration: BoxDecoration(
             color: colors.card,
-            border: Border.all(color: colors.line),
+            border: Border.all(color: colors.edge),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Row(

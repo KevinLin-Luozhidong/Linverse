@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../formula/formula.dart';
 import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
 import 'image_crop.dart';
@@ -59,15 +60,11 @@ class AnswerCard extends StatelessWidget {
             ),
           ),
         ),
-        Card(
+        // 原站 .m-card 是错题卡；回答随聊天长列表滚动，不逐条模糊。
+        GlassSurface(
+          tier: GlassTier.g2Pseudo,
           margin: EdgeInsets.zero,
-          elevation: 0,
-          color: theme.brightness == Brightness.light
-              ? Colors.white
-              : colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Tokens.radius),
-          ),
+          borderRadius: BorderRadius.circular(Tokens.radius),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

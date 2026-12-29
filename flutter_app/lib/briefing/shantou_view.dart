@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 
@@ -25,11 +26,6 @@ Color briefBlueSoft2(BuildContext context) {
   return colors.blue.withValues(alpha: briefDark(context) ? .26 : .20);
 }
 
-/// --g-seg-on：浅 rgba(255,255,255,.95) / 深 rgba(255,255,255,.16)
-Color briefSegOn(BuildContext context) => briefDark(context)
-    ? const Color.fromRGBO(255, 255, 255, .16)
-    : const Color.fromRGBO(255, 255, 255, .95);
-
 const briefEase = Cubic(0.32, 0.72, 0, 1);
 
 /// body::before 背景光晕（2026-12-11 加强版四层）+ --bg 底。
@@ -39,28 +35,9 @@ class BriefGlowBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Tokens.palette(context);
     return Stack(
       fit: StackFit.expand,
-      children: [
-        ColoredBox(color: colors.bg),
-        for (final (index, layer)
-            in Tokens.glowLayers.indexed.toList().reversed)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: layer.center,
-                radius: layer.radius,
-                colors: [
-                  colors.glows[index],
-                  colors.glows[index].withValues(alpha: 0),
-                ],
-                stops: [0, layer.stop],
-              ),
-            ),
-          ),
-        child,
-      ],
+      children: [const GlassBackground(), child],
     );
   }
 }
@@ -82,16 +59,11 @@ class BriefGlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: borderColor ?? colors.edge,
-          width: borderWidth,
-        ),
-        boxShadow: [Tokens.glassShadow(colors)],
-      ),
+    return GlassSurface(
+      tier: GlassTier.g2Pseudo,
+      padding: EdgeInsets.all(borderWidth),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: borderColor ?? colors.edge, width: borderWidth),
       child: child,
     );
   }
@@ -385,7 +357,7 @@ class _ShantouViewState extends State<ShantouView> {
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: colors.line, width: 1.5),
+                border: Border.all(color: colors.edge, width: 1.5),
               ),
               padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
               child: Row(
@@ -424,77 +396,73 @@ class _ShantouViewState extends State<ShantouView> {
           child: Transform.scale(scale: .97 + .03 * t, child: child),
         ),
       ),
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 170, maxWidth: 320),
-        decoration: BoxDecoration(
-          color: colors.bg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.edge),
-          boxShadow: const [
-            BoxShadow(
-              offset: Offset(0, 12),
-              blurRadius: 32,
-              color: Color.fromRGBO(15, 27, 45, .14),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.all(6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (id, name) in regions)
-              PressScale(
-                scale: .98,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    highlightColor: briefBlueSoft(context),
-                    splashColor: Colors.transparent,
-                    onTap: () => setState(() {
-                      region = id;
-                      menuOpen = false;
-                    }),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-                      child: Row(
-                        spacing: 10,
-                        children: [
-                          if (id == region)
-                            Icon(Icons.check, size: 15, color: colors.blueDeep)
-                          else
-                            const SizedBox(width: 15),
-                          Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: id == region
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
-                              color: id == region
-                                  ? colors.blueDeep
-                                  : colors.ink,
+      child: GlassSurface(
+        tier: GlassTier.menu,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 170, maxWidth: 320),
+          padding: const EdgeInsets.all(6) + const EdgeInsets.all(1),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (id, name) in regions)
+                PressScale(
+                  scale: .98,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      highlightColor: briefBlueSoft(context),
+                      splashColor: Colors.transparent,
+                      onTap: () => setState(() {
+                        region = id;
+                        menuOpen = false;
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+                        child: Row(
+                          spacing: 10,
+                          children: [
+                            if (id == region)
+                              Icon(
+                                Icons.check,
+                                size: 15,
+                                color: colors.blueDeep,
+                              )
+                            else
+                              const SizedBox(width: 15),
+                            Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: id == region
+                                    ? FontWeight.w700
+                                    : FontWeight.normal,
+                                color: id == region
+                                    ? colors.blueDeep
+                                    : colors.ink,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 7),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: colors.line)),
+                ),
+                child: Text(
+                  '更多地区即将上线',
+                  style: TextStyle(fontSize: 12.5, color: colors.ink3),
+                ),
               ),
-            Container(
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 7),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: colors.line)),
-              ),
-              child: Text(
-                '更多地区即将上线',
-                style: TextStyle(fontSize: 12.5, color: colors.ink3),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -705,8 +673,12 @@ class _ShantouViewState extends State<ShantouView> {
     ];
     final parsed = DateTime.tryParse(date);
     if (parsed == null) return pool[0];
-    final days = DateTime.utc(parsed.year, parsed.month, parsed.day)
-            .millisecondsSinceEpoch ~/
+    final days =
+        DateTime.utc(
+          parsed.year,
+          parsed.month,
+          parsed.day,
+        ).millisecondsSinceEpoch ~/
         86400000;
     return pool[((days % pool.length) + pool.length) % pool.length];
   }

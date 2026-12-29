@@ -1,9 +1,8 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 import 'shantou_view.dart';
@@ -181,44 +180,48 @@ class _BriefingPageState extends State<BriefingPage> {
     bool showBoardSeg,
   ) {
     final colors = Tokens.palette(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-      child: Row(
-        spacing: 8,
-        children: [
-          PressScale(
-            scale: .88,
-            child: IconButton(
-              tooltip: 'Back',
-              icon: Icon(Icons.chevron_left, size: 20, color: colors.ink),
-              style: IconButton.styleFrom(
-                fixedSize: const Size(40, 40),
-                shape: const CircleBorder(),
-                highlightColor: briefBlueSoft(context),
-              ),
-              onPressed: () {
-                if (Navigator.canPop(context)) Navigator.pop(context);
-              },
-            ),
-          ),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: briefBlueSoft(context),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                spacing: 2,
-                children: [
-                  if (showNewsSeg) _segButton(context, '早报', !selected, false),
-                  if (showBoardSeg) _segButton(context, '汕头看板', selected, true),
-                ],
+    return GlassBar(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+        child: Row(
+          spacing: 8,
+          children: [
+            PressScale(
+              scale: .88,
+              child: IconButton(
+                tooltip: 'Back',
+                icon: Icon(Icons.chevron_left, size: 20, color: colors.ink),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(40, 40),
+                  shape: const CircleBorder(),
+                  highlightColor: briefBlueSoft(context),
+                ),
+                onPressed: () {
+                  if (Navigator.canPop(context)) Navigator.pop(context);
+                },
               ),
             ),
-          ),
-          const SizedBox(width: 40),
-        ],
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: briefBlueSoft(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  spacing: 2,
+                  children: [
+                    if (showNewsSeg)
+                      _segButton(context, '早报', !selected, false),
+                    if (showBoardSeg)
+                      _segButton(context, '汕头看板', selected, true),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 40),
+          ],
+        ),
       ),
     );
   }
@@ -230,7 +233,7 @@ class _BriefingPageState extends State<BriefingPage> {
     return Expanded(
       child: Container(
         decoration: BoxDecoration(
-          color: on ? briefSegOn(context) : Colors.transparent,
+          color: on ? colors.segOn : Colors.transparent,
           borderRadius: BorderRadius.circular(11),
           boxShadow: on
               ? const [
@@ -311,14 +314,11 @@ class _BriefingPageState extends State<BriefingPage> {
     final radius = BorderRadius.circular(14);
     return PressScale(
       scale: .98,
-      child: Container(
+      child: GlassSurface(
+        tier: GlassTier.g2Pseudo,
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: radius,
-          border: Border.all(color: colors.edge),
-          boxShadow: [Tokens.glassShadow(colors)],
-        ),
+        borderRadius: radius,
+        padding: const EdgeInsets.all(1),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -542,7 +542,7 @@ class _NewsViewState extends State<_NewsView> {
         showCheckmark: false,
         backgroundColor: colors.card,
         selectedColor: colors.blue,
-        side: BorderSide(color: on ? colors.blue : colors.line),
+        side: BorderSide(color: on ? colors.blue : colors.edge),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
         labelPadding: const EdgeInsets.symmetric(horizontal: 8),
@@ -581,16 +581,14 @@ class _NewsViewState extends State<_NewsView> {
           child: child,
         ),
       ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: radius,
-          border: Border.all(
-            color: featured
-                ? const Color.fromRGBO(245, 158, 11, .55)
-                : colors.edge,
-          ),
-          boxShadow: [Tokens.glassShadow(colors)],
+      child: GlassSurface(
+        tier: GlassTier.g2Pseudo,
+        padding: const EdgeInsets.all(1),
+        borderRadius: radius,
+        border: Border.all(
+          color: featured
+              ? const Color.fromRGBO(245, 158, 11, .55)
+              : colors.edge,
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -759,22 +757,22 @@ class _BriefToastState extends State<_BriefToast>
           ),
         );
       },
-      child: ClipRRect(
+      child: GlassSurface(
+        tier: GlassTier.g3,
         borderRadius: BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .9,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            color: const Color.fromRGBO(15, 27, 45, .92),
-            child: Text(
-              widget.msg,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: Colors.white),
-            ),
+        color: const Color.fromRGBO(15, 27, 45, .92),
+        border: const Border(),
+        shadow: false,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * .9,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Text(
+            widget.msg,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, color: Colors.white),
           ),
         ),
       ),

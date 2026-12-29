@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'auth_form.dart';
 import 'repository.dart';
@@ -88,70 +89,87 @@ class _AccountState extends AuthState<AccountPage> {
     final colors = Tokens.palette(context);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: colors.bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: colors.edge),
-        ),
-        title: Text(
-          '确认$title？',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: colors.ink,
-          ),
-        ),
-        content: Text(
-          all ? '包括当前设备在内，所有设备都需要重新登录。' : '下次使用账号时需要重新登录。',
-          style: TextStyle(fontSize: 14, color: colors.ink2, height: 1.6),
-        ),
-        actions: [
-          PressScale(
-            scale: .96,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: authBlueSoft(dialog),
-                foregroundColor: colors.blueDeep,
+      builder: (dialog) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: IntrinsicWidth(
+          child: IntrinsicHeight(
+            child: GlassSurface(
+              tier: GlassTier.g3,
+              borderRadius: BorderRadius.circular(20),
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 11,
+                title: Text(
+                  '确认$title？',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: colors.ink,
+                  ),
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                content: Text(
+                  all ? '包括当前设备在内，所有设备都需要重新登录。' : '下次使用账号时需要重新登录。',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: colors.ink2,
+                    height: 1.6,
+                  ),
                 ),
+                actions: [
+                  PressScale(
+                    scale: .96,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: authBlueSoft(dialog),
+                        foregroundColor: colors.blueDeep,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  PressScale(
+                    scale: .96,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Tokens.red,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('确认退出'),
+                    ),
+                  ),
+                ],
               ),
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('取消'),
             ),
           ),
-          PressScale(
-            scale: .96,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Tokens.red,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 11,
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('确认退出'),
-            ),
-          ),
-        ],
+        ),
       ),
     );
     if (!mounted || confirmed != true) {

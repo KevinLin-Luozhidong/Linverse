@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +8,8 @@ import '../briefing/repository.dart';
 import '../platform/image_attachment.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
+import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'answer_card.dart';
 import 'controller.dart';
@@ -192,7 +193,7 @@ class _AssistantPageState extends State<AssistantPage> {
     final colors = Tokens.palette(context);
     return Column(
       children: [
-        _GlassBar(
+        GlassBar(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
@@ -296,7 +297,8 @@ class _AssistantPageState extends State<AssistantPage> {
                   },
                 ),
         ),
-        _GlassBar(
+        GlassBar(
+          topBorder: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: bounds.maxHeight),
             child: SingleChildScrollView(
@@ -329,7 +331,6 @@ class _AssistantPageState extends State<AssistantPage> {
 
   Widget layout(BuildContext context, BoxConstraints constraints) {
     final desktop = constraints.maxWidth >= Tokens.desktop;
-    final colors = Tokens.palette(context);
     final pane = LibraryPane(
       chat: chat,
       onOpened: () => setState(clearDraft),
@@ -337,7 +338,14 @@ class _AssistantPageState extends State<AssistantPage> {
     );
     return Scaffold(
       key: scaffold,
-      drawer: desktop ? null : Drawer(child: SafeArea(child: pane)),
+      drawer: desktop
+          ? null
+          : Drawer(
+              width: 300,
+              shape: const RoundedRectangleBorder(),
+              backgroundColor: Colors.transparent,
+              child: SafeArea(child: pane),
+            ),
       bottomNavigationBar: widget.bottomNavigationBar,
       body: SafeArea(
         child: Row(
@@ -351,22 +359,7 @@ class _AssistantPageState extends State<AssistantPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ColoredBox(color: colors.bg),
-                  for (final (index, layer)
-                      in Tokens.glowLayers.indexed.toList().reversed)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: layer.center,
-                          radius: layer.radius,
-                          colors: [
-                            colors.glows[index],
-                            colors.glows[index].withValues(alpha: 0),
-                          ],
-                          stops: [0, layer.stop],
-                        ),
-                      ),
-                    ),
+                  const GlassBackground(),
                   Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 840),
@@ -382,36 +375,6 @@ class _AssistantPageState extends State<AssistantPage> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassBar extends StatelessWidget {
-  const _GlassBar({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Tokens.palette(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        boxShadow: [Tokens.glassShadow(colors, bar: true)],
-      ),
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.bar,
-              border: Border.symmetric(
-                horizontal: BorderSide(color: colors.edge),
-              ),
-            ),
-            child: child,
-          ),
         ),
       ),
     );
@@ -487,52 +450,52 @@ class _Welcome extends StatelessWidget {
       child: PressScale(
         scale: .97,
         child: Container(
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: radius,
-          border: Border.all(color: colors.line),
-          boxShadow: const [
-            BoxShadow(
-              offset: Offset(0, 4),
-              blurRadius: 14,
-              color: Color.fromRGBO(31, 64, 140, .08),
-            ),
-          ],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
+          decoration: BoxDecoration(
+            color: colors.card,
             borderRadius: radius,
-            onTap: () => suggest(item.question),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-              child: Row(
-                spacing: 10,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: Tokens.gradient140(item.gradient),
+            border: Border.all(color: colors.line),
+            boxShadow: const [
+              BoxShadow(
+                offset: Offset(0, 4),
+                blurRadius: 14,
+                color: Color.fromRGBO(31, 64, 140, .08),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => suggest(item.question),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        gradient: Tokens.gradient140(item.gradient),
+                      ),
+                      child: Icon(item.icon, size: 16, color: Colors.white),
                     ),
-                    child: Icon(item.icon, size: 16, color: Colors.white),
-                  ),
-                  Expanded(
-                    child: Text(
-                      item.label,
-                      style: TextStyle(
-                        color: colors.ink,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        item.label,
+                        style: TextStyle(
+                          color: colors.ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -767,103 +730,109 @@ class _Composer extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(16, 5, 5, 5),
-                  decoration: BoxDecoration(
-                    color: colors.input,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: colors.line, width: 1.5),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    spacing: 6,
-                    children: [
-                      IconButton(
-                        tooltip: '符号键盘',
-                        onPressed: toggle,
-                        isSelected: symbols,
-                        style: IconButton.styleFrom(
-                          fixedSize: const Size.square(40),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: EdgeInsets.zero,
-                          backgroundColor: colors.card,
-                          side: BorderSide(width: 1.5, color: colors.line),
-                        ),
-                        icon: Text(
-                          '∑',
-                          style: TextStyle(
-                            color: colors.blue,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Focus(
-                          onKeyEvent: (node, event) {
-                            if (event is KeyDownEvent &&
-                                event.logicalKey == LogicalKeyboardKey.enter &&
-                                !HardwareKeyboard.instance.isShiftPressed &&
-                                send != null &&
-                                input.text.trim().isNotEmpty) {
-                              send!();
-                              return KeyEventResult.handled;
-                            }
-                            return KeyEventResult.ignored;
-                          },
-                          child: TextField(
-                          controller: input,
-                          readOnly: symbols || chat.streaming || chat.switching,
-                          showCursor: symbols ? true : null,
-                          onTap: symbols ? toggle : null,
-                          minLines: 1,
-                          maxLines: symbols ? 2 : 4,
-                          style: TextStyle(
-                            fontSize: 16,
-                            height: 1.25,
-                            color: colors.ink,
-                          ),
-                          keyboardType: TextInputType.multiline,
-                          textInputAction: TextInputAction.newline,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 10,
+                child: GlassInput(
+                  borderRadius: BorderRadius.circular(26),
+                  child: Padding(
+                    padding: const EdgeInsets.all(1.5),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 5, 5, 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        spacing: 6,
+                        children: [
+                          IconButton(
+                            tooltip: '符号键盘',
+                            onPressed: toggle,
+                            isSelected: symbols,
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size.square(40),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: EdgeInsets.zero,
+                              backgroundColor: colors.card,
+                              side: BorderSide(width: 1.5, color: colors.edge),
                             ),
-                            hintText: '随时问问题',
-                            hintStyle: TextStyle(color: colors.ink3),
-                            border: InputBorder.none,
-                          ),
-                          ),
-                        ),
-                      ),
-                      if (chat.streaming)
-                        IconButton(
-                          style: round,
-                          tooltip: '停止',
-                          onPressed: chat.stop,
-                          icon: const Icon(Icons.stop_rounded, size: 18),
-                        )
-                      else
-                        ValueListenableBuilder(
-                          valueListenable: input,
-                          builder: (context, value, child) {
-                            final action =
-                                chat.switching || value.text.trim().isEmpty
-                                ? null
-                                : send;
-                            return Opacity(
-                              opacity: action == null ? .35 : 1,
-                              child: IconButton(
-                                style: round,
-                                tooltip: '发送',
-                                onPressed: action,
-                                icon: const Icon(Icons.send_outlined, size: 18),
+                            icon: Text(
+                              '∑',
+                              style: TextStyle(
+                                color: colors.blue,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
                               ),
-                            );
-                          },
-                        ),
-                    ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Focus(
+                              onKeyEvent: (node, event) {
+                                if (event is KeyDownEvent &&
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.enter &&
+                                    !HardwareKeyboard.instance.isShiftPressed &&
+                                    send != null &&
+                                    input.text.trim().isNotEmpty) {
+                                  send!();
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              child: TextField(
+                                controller: input,
+                                readOnly:
+                                    symbols || chat.streaming || chat.switching,
+                                showCursor: symbols ? true : null,
+                                onTap: symbols ? toggle : null,
+                                minLines: 1,
+                                maxLines: symbols ? 2 : 4,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  height: 1.25,
+                                  color: colors.ink,
+                                ),
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
+                                  hintText: '随时问问题',
+                                  hintStyle: TextStyle(color: colors.ink3),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (chat.streaming)
+                            IconButton(
+                              style: round,
+                              tooltip: '停止',
+                              onPressed: chat.stop,
+                              icon: const Icon(Icons.stop_rounded, size: 18),
+                            )
+                          else
+                            ValueListenableBuilder(
+                              valueListenable: input,
+                              builder: (context, value, child) {
+                                final action =
+                                    chat.switching || value.text.trim().isEmpty
+                                    ? null
+                                    : send;
+                                return Opacity(
+                                  opacity: action == null ? .35 : 1,
+                                  child: IconButton(
+                                    style: round,
+                                    tooltip: '发送',
+                                    onPressed: action,
+                                    icon: const Icon(
+                                      Icons.send_outlined,
+                                      size: 18,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

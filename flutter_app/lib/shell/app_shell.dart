@@ -9,6 +9,7 @@ import '../platform/platform_adapter.dart';
 import '../profile/preferences.dart';
 import '../profile/profile_page.dart';
 import '../profile/repository.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../tools/tools_home.dart';
 
@@ -67,29 +68,39 @@ class AppShell extends StatelessWidget {
     }
 
     final rail = desktop
-        ? NavigationRail(
-            extended: true,
-            minExtendedWidth: Tokens.railWidth,
-            selectedIndex: tab.index,
-            onDestinationSelected: select,
-            destinations: [
-              for (final item in AppTab.values)
-                NavigationRailDestination(
-                  icon: Icon(item.icon),
-                  label: Text(item.label),
-                ),
-            ],
+        ? GlassBar(
+            child: NavigationRail(
+              backgroundColor: Colors.transparent,
+              extended: true,
+              minExtendedWidth: Tokens.railWidth,
+              selectedIndex: tab.index,
+              onDestinationSelected: select,
+              destinations: [
+                for (final item in AppTab.values)
+                  NavigationRailDestination(
+                    icon: Icon(item.icon),
+                    label: Text(item.label),
+                  ),
+              ],
+            ),
           )
         : null;
     final bar = desktop
         ? null
-        : NavigationBar(
-            selectedIndex: tab.index,
-            onDestinationSelected: select,
-            destinations: [
-              for (final item in AppTab.values)
-                NavigationDestination(icon: Icon(item.icon), selectedIcon: Icon(item.selectedIcon), label: item.label),
-            ],
+        : GlassBar(
+            topBorder: true,
+            child: NavigationBar(
+              selectedIndex: tab.index,
+              onDestinationSelected: select,
+              destinations: [
+                for (final item in AppTab.values)
+                  NavigationDestination(
+                    icon: Icon(item.icon),
+                    selectedIcon: Icon(item.selectedIcon),
+                    label: item.label,
+                  ),
+              ],
+            ),
           );
     if (tab == AppTab.assistant) {
       return AssistantPage(
@@ -113,8 +124,7 @@ class AppShell extends StatelessWidget {
               child: tab == AppTab.tools
                   ? ToolsHome(
                       recentTitles: recentTitles,
-                      statsLoader:
-                          profileRepository is ProfileStatsRepository
+                      statsLoader: profileRepository is ProfileStatsRepository
                           ? () async {
                               final stats =
                                   await (profileRepository
@@ -161,25 +171,28 @@ class TabOverlay extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: 0,
-          child: NavigationBar(
-            selectedIndex: tab.index,
-            onDestinationSelected: (i) {
-              final next = AppTab.values[i];
-              if (next != tab) {
-                navigator.pushNamedAndRemoveUntil(
-                  '/?tab=${next.name}',
-                  (r) => false,
-                );
-              }
-            },
-            destinations: [
-              for (final item in AppTab.values)
-                NavigationDestination(
-                  icon: Icon(item.icon),
-                  selectedIcon: Icon(item.selectedIcon),
-                  label: item.label,
-                ),
-            ],
+          child: GlassBar(
+            topBorder: true,
+            child: NavigationBar(
+              selectedIndex: tab.index,
+              onDestinationSelected: (i) {
+                final next = AppTab.values[i];
+                if (next != tab) {
+                  navigator.pushNamedAndRemoveUntil(
+                    '/?tab=${next.name}',
+                    (r) => false,
+                  );
+                }
+              },
+              destinations: [
+                for (final item in AppTab.values)
+                  NavigationDestination(
+                    icon: Icon(item.icon),
+                    selectedIcon: Icon(item.selectedIcon),
+                    label: item.label,
+                  ),
+              ],
+            ),
           ),
         ),
       ],

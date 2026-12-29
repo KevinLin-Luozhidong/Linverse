@@ -31,6 +31,8 @@ typedef GlassPalette = ({
   Color solid,
   Color page,
   Color shadow3,
+  Color blueSoft,
+  Color blueSoft2,
 });
 
 abstract final class Tokens {
@@ -66,6 +68,8 @@ abstract final class Tokens {
     solid: Color.fromRGBO(255, 255, 255, .95),
     page: Color.fromRGBO(238, 244, 255, .92),
     shadow3: Color.fromRGBO(31, 64, 140, .16),
+    blueSoft: Color.fromRGBO(59, 130, 246, .12),
+    blueSoft2: Color.fromRGBO(59, 130, 246, .20),
   );
   static const GlassPalette dark = (
     line: Color.fromRGBO(148, 178, 230, .16),
@@ -98,6 +102,8 @@ abstract final class Tokens {
     solid: Color.fromRGBO(16, 27, 49, .95),
     page: Color.fromRGBO(9, 15, 29, .94),
     shadow3: Color.fromRGBO(0, 0, 0, .42),
+    blueSoft: Color.fromRGBO(91, 155, 255, .14),
+    blueSoft2: Color.fromRGBO(91, 155, 255, .26),
   );
   static GlassPalette palette(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? dark : light;

@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../platform/platform_adapter.dart';
+import '../theme/glass.dart';
+import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'entry_editor.dart';
 import 'repository.dart';
@@ -394,23 +395,6 @@ class _BookPageState extends State<BookPage> {
     );
   }
 
-  BoxDecoration cardDecoration({required bool selected, Color? bg}) {
-    final colors = Tokens.palette(context);
-    return BoxDecoration(
-      color: bg ?? colors.card,
-      border: Border.all(color: selected ? colors.blue : colors.edge),
-      borderRadius: BorderRadius.circular(16),
-      boxShadow: [
-        Tokens.glassShadow(colors),
-        if (selected)
-          const BoxShadow(
-            color: Color.fromRGBO(59, 130, 246, .25),
-            spreadRadius: 2,
-          ),
-      ],
-    );
-  }
-
   // ---- 错题本 ----
 
   Widget mistakeCard(Mistake m) {
@@ -426,7 +410,6 @@ class _BookPageState extends State<BookPage> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
-                Tokens.glassShadow(colors),
                 if (isSelected)
                   const BoxShadow(
                     color: Color.fromRGBO(59, 130, 246, .25),
@@ -434,199 +417,182 @@ class _BookPageState extends State<BookPage> {
                   ),
               ],
             ),
-            child: ClipRRect(
+            // .m-card 在此为长列表，按滚动性能约束不逐项模糊。
+            child: GlassSurface(
+              tier: GlassTier.g2Pseudo,
               borderRadius: BorderRadius.circular(16),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    border: Border.all(
-                      color: isSelected ? colors.blue : colors.edge,
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Stack(
+              padding: const EdgeInsets.all(14) + const EdgeInsets.all(1),
+              border: Border.all(color: isSelected ? colors.blue : colors.edge),
+              child: Stack(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (m.image != null || m.imageUrl != null) ...[
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: m.image != null
-                                      ? Image.memory(
-                                          m.image!.preview ?? m.image!.bytes,
-                                          width: 64,
-                                          height: 64,
-                                          fit: BoxFit.cover,
-                                        )
-                                      : Image.network(
-                                          m.imageUrl!,
-                                          width: 64,
-                                          height: 64,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) =>
-                                              const SizedBox(
-                                                width: 64,
-                                                height: 64,
-                                              ),
-                                        ),
-                                ),
-                                const SizedBox(width: 10),
-                              ],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            10,
-                                            3,
-                                            10,
-                                            3,
-                                          ),
-                                          margin: const EdgeInsets.only(
-                                            bottom: 8,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.blueSoft,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            m.subject,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: colors.blueDeep,
-                                              height: 1.2,
-                                            ),
-                                          ),
-                                        ),
-                                        if (m.mastered)
-                                          const Padding(
-                                            padding: EdgeInsets.only(
-                                              left: 8,
-                                              bottom: 8,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                LineIcon(
-                                                  LineIconName.check,
-                                                  size: 14,
-                                                  color: Tokens.green,
-                                                  strokeWidth: 2.5,
-                                                ),
-                                                SizedBox(width: 4),
-                                                Text(
-                                                  '已掌握',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: Tokens.green,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                      ],
+                          if (m.image != null || m.imageUrl != null) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: m.image != null
+                                  ? Image.memory(
+                                      m.image!.preview ?? m.image!.bytes,
+                                      width: 64,
+                                      height: 64,
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Image.network(
+                                      m.imageUrl!,
+                                      width: 64,
+                                      height: 64,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) =>
+                                          const SizedBox(width: 64, height: 64),
                                     ),
-                                    if (m.question.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 6,
-                                          bottom: 6,
-                                        ),
-                                        child: Text(
-                                          m.question,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            height: 1.65,
-                                            color: colors.ink,
-                                          ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        10,
+                                        3,
+                                        10,
+                                        3,
+                                      ),
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      decoration: BoxDecoration(
+                                        color: colors.blueSoft,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        m.subject,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.blueDeep,
+                                          height: 1.2,
                                         ),
                                       ),
-                                    if (m.answer.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text.rich(
-                                          TextSpan(
-                                            children: [
-                                              TextSpan(
-                                                text: '答案：',
-                                                style: TextStyle(
-                                                  color: colors.ink3,
-                                                ),
+                                    ),
+                                    if (m.mastered)
+                                      const Padding(
+                                        padding: EdgeInsets.only(
+                                          left: 8,
+                                          bottom: 8,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            LineIcon(
+                                              LineIconName.check,
+                                              size: 14,
+                                              color: Tokens.green,
+                                              strokeWidth: 2.5,
+                                            ),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              '已掌握',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: Tokens.green,
                                               ),
-                                              TextSpan(text: m.answer),
-                                            ],
-                                          ),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            height: 1.65,
-                                            color: colors.ink2,
-                                          ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
-                          if (!selectMode)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  miniButton(
-                                    masteredBusy == m.id
-                                        ? '提交中…'
-                                        : m.mastered
-                                        ? '标为未掌握'
-                                        : '标为已掌握',
-                                    masteredBusy == m.id
-                                        ? null
-                                        : () => toggleMastered(m),
-                                  ),
-                                  miniButton('编辑', () => openEditor(m)),
-                                  if (delId == m.id)
-                                    miniButton(
-                                      '确认删除',
-                                      () => removeMistake(m.id!),
-                                      color: Tokens.red,
-                                    )
-                                  else
-                                    miniButton(
-                                      '删除',
-                                      () => removeMistake(m.id!),
-                                      color: colors.ink3,
+                                if (m.question.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 6,
+                                      bottom: 6,
                                     ),
-                                ],
-                              ),
+                                    child: Text(
+                                      m.question,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        height: 1.65,
+                                        color: colors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                if (m.answer.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: '答案：',
+                                            style: TextStyle(
+                                              color: colors.ink3,
+                                            ),
+                                          ),
+                                          TextSpan(text: m.answer),
+                                        ],
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        height: 1.65,
+                                        color: colors.ink2,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
+                          ),
                         ],
                       ),
-                      if (selectMode) selectCheck(isSelected),
+                      if (!selectMode)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              miniButton(
+                                masteredBusy == m.id
+                                    ? '提交中…'
+                                    : m.mastered
+                                    ? '标为未掌握'
+                                    : '标为已掌握',
+                                masteredBusy == m.id
+                                    ? null
+                                    : () => toggleMastered(m),
+                              ),
+                              miniButton('编辑', () => openEditor(m)),
+                              if (delId == m.id)
+                                miniButton(
+                                  '确认删除',
+                                  () => removeMistake(m.id!),
+                                  color: Tokens.red,
+                                )
+                              else
+                                miniButton(
+                                  '删除',
+                                  () => removeMistake(m.id!),
+                                  color: colors.ink3,
+                                ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
-                ),
+                  if (selectMode) selectCheck(isSelected),
+                ],
               ),
             ),
           ),
@@ -761,83 +727,100 @@ class _BookPageState extends State<BookPage> {
       child: Pressable(
         scale: .97,
         onTap: () => selectMode ? toggleSelect(n.id!) : openEditor(n),
-        child: Container(
-          constraints: BoxConstraints(minHeight: grid ? 110 : 0),
-          padding: const EdgeInsets.all(13),
-          decoration: cardDecoration(selected: isSelected, bg: bg),
-          child: Stack(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              if (isSelected)
+                const BoxShadow(
+                  color: Color.fromRGBO(59, 130, 246, .25),
+                  spreadRadius: 2,
+                ),
+            ],
+          ),
+          child: GlassSurface(
+            tier: GlassTier.g2Pseudo,
+            borderRadius: BorderRadius.circular(16),
+            color: bg,
+            border: Border.all(color: isSelected ? colors.blue : colors.edge),
+            child: Container(
+              constraints: BoxConstraints(minHeight: grid ? 110 : 0),
+              padding: const EdgeInsets.all(13) + const EdgeInsets.all(1),
+              child: Stack(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        if (n.pinned) ...[
-                          const LineIcon(
-                            LineIconName.pin,
-                            size: 14,
-                            color: Tokens.orange,
-                            strokeWidth: 2.5,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            n.title.isEmpty ? '无标题' : n.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: colors.ink,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    n.body,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.55,
-                      color: colors.ink2,
-                    ),
-                  ),
-                  if (n.tags.isNotEmpty)
-                    Wrap(
-                      children: [
-                        for (final t in n.tags)
-                          Container(
-                            margin: const EdgeInsets.fromLTRB(0, 6, 6, 0),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.blueSoft,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              t,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colors.blueDeep,
-                                height: 1.2,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            if (n.pinned) ...[
+                              const LineIcon(
+                                LineIconName.pin,
+                                size: 14,
+                                color: Tokens.orange,
+                                strokeWidth: 2.5,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Expanded(
+                              child: Text(
+                                n.title.isEmpty ? '无标题' : n.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.ink,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
-                    ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        n.body,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.55,
+                          color: colors.ink2,
+                        ),
+                      ),
+                      if (n.tags.isNotEmpty)
+                        Wrap(
+                          children: [
+                            for (final t in n.tags)
+                              Container(
+                                margin: const EdgeInsets.fromLTRB(0, 6, 6, 0),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.blueSoft,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  t,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.blueDeep,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  if (selectMode) selectCheck(isSelected, top: 8, right: 8),
                 ],
               ),
-              if (selectMode) selectCheck(isSelected, top: 8, right: 8),
-            ],
+            ),
           ),
         ),
       ),
@@ -868,34 +851,39 @@ class _BookPageState extends State<BookPage> {
                 child: Stack(
                   alignment: Alignment.centerLeft,
                   children: [
-                    TextField(
-                      controller: search,
-                      style: TextStyle(fontSize: 16, color: colors.ink),
-                      decoration: InputDecoration(
-                        hintText: '搜索笔记',
-                        hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-                        filled: true,
-                        fillColor: colors.input,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(
-                          36,
-                          11,
-                          13,
-                          11,
+                    GlassInput(
+                      borderRadius: BorderRadius.circular(12),
+                      child: TextField(
+                        controller: search,
+                        style: TextStyle(fontSize: 16, color: colors.ink),
+                        decoration: InputDecoration(
+                          hintText: '搜索笔记',
+                          hintStyle: TextStyle(
+                            fontSize: 16,
+                            color: colors.ink3,
+                          ),
+                          filled: false,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            36,
+                            11,
+                            13,
+                            11,
+                          ),
+                          border: border(Colors.transparent),
+                          enabledBorder: border(Colors.transparent),
+                          focusedBorder: border(Colors.transparent),
                         ),
-                        border: border(colors.line),
-                        enabledBorder: border(colors.line),
-                        focusedBorder: border(colors.blue),
+                        onChanged: (v) {
+                          searchTimer?.cancel();
+                          searchTimer = Timer(
+                            const Duration(milliseconds: 400),
+                            () {
+                              if (mounted) setState(() => q = v);
+                            },
+                          );
+                        },
                       ),
-                      onChanged: (v) {
-                        searchTimer?.cancel();
-                        searchTimer = Timer(
-                          const Duration(milliseconds: 400),
-                          () {
-                            if (mounted) setState(() => q = v);
-                          },
-                        );
-                      },
                     ),
                     Padding(
                       padding: const EdgeInsets.only(left: 11),
@@ -997,51 +985,43 @@ class _BookPageState extends State<BookPage> {
   // ---- 工作区外框 ----
 
   Widget toolsBar() {
-    final colors = Tokens.palette(context);
     const chips = [
       ('mistakes', '错题本', LineIconName.notebook),
       ('notes', '笔记本', LineIconName.edit),
       ('dict', '词典', LineIconName.dict),
       ('kb', '知识库', LineIconName.book),
     ];
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.bar,
-            boxShadow: [Tokens.glassShadow(colors, bar: true)],
-          ),
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ToolsIconButton(
-                  icon: LineIconName.back,
-                  size: 20,
-                  label: '返回选择工具',
-                  onTap: () => Navigator.of(context).maybePop(),
+    return GlassBar(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ToolsIconButton(
+                icon: LineIconName.back,
+                size: 20,
+                label: '返回选择工具',
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+              for (final (id, name, icon) in chips) ...[
+                const SizedBox(width: 6),
+                MiniChip(
+                  label: name,
+                  icon: icon,
+                  active: id == widget.book.name,
+                  onTap: () {
+                    if (id == widget.book.name) {
+                      // 原站切回当前工具重播 panelIn
+                      setState(() => panelTick++);
+                    } else {
+                      Navigator.of(context)
+                          .pushReplacementNamed('/?tab=tools&tool=$id');
+                    }
+                  },
                 ),
-                for (final (id, name, icon) in chips) ...[
-                  const SizedBox(width: 6),
-                  MiniChip(
-                    label: name,
-                    icon: icon,
-                    active: id == widget.book.name,
-                    onTap: () {
-                      if (id == widget.book.name) {
-                        // 原站切回当前工具重播 panelIn
-                        setState(() => panelTick++);
-                      } else {
-                        Navigator.of(context)
-                            .pushReplacementNamed('/?tab=tools&tool=$id');
-                      }
-                    },
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -1058,20 +1038,12 @@ class _BookPageState extends State<BookPage> {
       left: 16,
       right: 16,
       bottom: 76 + MediaQuery.paddingOf(context).bottom,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border.all(color: colors.line),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: const [
-            BoxShadow(
-              color: Color.fromRGBO(0, 0, 0, .12),
-              offset: Offset(0, 4),
-              blurRadius: 20,
-            ),
-          ],
-        ),
+      child: GlassSurface(
+        tier: GlassTier.g1,
+        borderRadius: BorderRadius.circular(16),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10) +
+            const EdgeInsets.all(1),
         child: Row(
           children: [
             Expanded(
@@ -1123,63 +1095,55 @@ class _BookPageState extends State<BookPage> {
       child: MsgIn(
         duration: const Duration(milliseconds: 180),
         child: IntrinsicWidth(
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 168),
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: colors.bg,
-              border: Border.all(color: colors.line),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color.fromRGBO(0, 0, 0, .16),
-                  offset: Offset(0, 12),
-                  blurRadius: 32,
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (value, label) in _sorts)
-                  Pressable(
-                    scale: .98,
-                    onTap: () => setState(() {
-                      sort = value;
-                      sortOpen = false;
-                    }),
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: [
-                          if (sort == value)
-                            LineIcon(
-                              LineIconName.check,
-                              size: 16,
-                              color: colors.blueDeep,
-                            )
-                          else
-                            const SizedBox(width: 16),
-                          const SizedBox(width: 10),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: sort == value
-                                  ? colors.blueDeep
-                                  : colors.ink,
+          child: GlassSurface(
+            tier: GlassTier.menu,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 168),
+              padding: const EdgeInsets.all(6) + const EdgeInsets.all(1),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (value, label) in _sorts)
+                    Pressable(
+                      scale: .98,
+                      onTap: () => setState(() {
+                        sort = value;
+                        sortOpen = false;
+                      }),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            if (sort == value)
+                              LineIcon(
+                                LineIconName.check,
+                                size: 16,
+                                color: colors.blueDeep,
+                              )
+                            else
+                              const SizedBox(width: 16),
+                            const SizedBox(width: 10),
+                            Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: sort == value
+                                    ? colors.blueDeep
+                                    : colors.ink,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

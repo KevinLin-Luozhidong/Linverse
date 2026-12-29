@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 
@@ -19,28 +20,9 @@ class DictGlow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Tokens.palette(context);
     return Stack(
       fit: StackFit.expand,
-      children: [
-        ColoredBox(color: colors.bg),
-        for (final (index, layer)
-            in Tokens.glowLayers.indexed.toList().reversed)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: layer.center,
-                radius: layer.radius,
-                colors: [
-                  colors.glows[index],
-                  colors.glows[index].withValues(alpha: 0),
-                ],
-                stops: [0, layer.stop],
-              ),
-            ),
-          ),
-        child,
-      ],
+      children: [const GlassBackground(), child],
     );
   }
 }
@@ -139,9 +121,7 @@ class DictSeg extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: index == selected
-                        ? (dark
-                              ? Colors.white.withValues(alpha: .16)
-                              : Colors.white.withValues(alpha: .95))
+                        ? colors.segOn
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(11),
                     boxShadow: index == selected
@@ -367,6 +347,7 @@ class _DictSpinPainter extends CustomPainter {
       ..color = active;
     canvas.drawArc(rect.deflate(1.5), -1.5708, 1.5708, false, arc);
   }
+
   @override
   bool shouldRepaint(_DictSpinPainter old) =>
       old.active != active || old.track != track;
@@ -520,25 +501,6 @@ class _DictToastState extends State<DictToast> {
   }
 }
 
-/// G2 伪玻璃卡底：--card 底、--g2-bd 边、--g2-hi+--g2-sh 阴影（无 blur）。
-BoxDecoration dictCardDecoration(BuildContext context, double radius) {
-  final colors = Tokens.palette(context);
-  return BoxDecoration(
-    color: colors.card,
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: colors.edge),
-    boxShadow: [
-      BoxShadow(
-        color: Colors.white.withValues(
-          alpha: Theme.of(context).brightness == Brightness.dark ? .10 : .90,
-        ),
-        offset: const Offset(0, 1),
-      ),
-      Tokens.glassShadow(colors),
-    ],
-  );
-}
-
 /// 离线词典包卡（Dictionary.tsx .dict-pack，查词栏底部常驻）：
 /// 标题行 + 「接口就绪」tag + 英汉词典行，状态跟真实包走。
 /// 包状态经 [onPackChanged] 同步给词典页（离线 seg 下的下载区要用同一状态，
@@ -588,10 +550,11 @@ class _PackRowState extends State<PackRow> {
           Downloading(:final progress) => '下载中… ${(progress * 100).round()}%',
           _ => '词库待接入',
         };
-        return Container(
+        return GlassSurface(
+          tier: GlassTier.g2Pseudo,
+          borderRadius: BorderRadius.circular(20),
           margin: const EdgeInsets.only(top: 18),
-          padding: const EdgeInsets.all(18),
-          decoration: dictCardDecoration(context, 20),
+          padding: const EdgeInsets.all(18) + const EdgeInsets.all(1),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

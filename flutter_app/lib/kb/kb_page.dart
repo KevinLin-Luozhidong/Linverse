@@ -13,6 +13,7 @@ import '../dictionary/pack_row.dart'
         dictEase;
 import '../pdf/pdf_page.dart';
 import '../pdf/pdf_source.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 
@@ -234,9 +235,6 @@ class _KbPageState extends State<KbPage> {
   Widget _header(int count, bool desktop) {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      padding: desktop
-          ? const EdgeInsets.symmetric(horizontal: 24, vertical: 22)
-          : const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment(-.866, -.5),
@@ -245,87 +243,85 @@ class _KbPageState extends State<KbPage> {
           stops: [0, .58, 1],
         ),
         borderRadius: BorderRadius.circular(desktop ? 22 : 20),
-        boxShadow: const [
-          BoxShadow(
-            color: Color.fromRGBO(80, 70, 229, .32),
-            offset: Offset(0, 12),
-            blurRadius: 28,
-          ),
-          BoxShadow(
-            color: Color.fromRGBO(255, 255, 255, .35),
-            offset: Offset(0, 1),
-          ),
-        ],
       ),
-      child: Row(
-        children: [
-          Container(
-            width: desktop ? 54 : 46,
-            height: desktop ? 54 : 46,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .20),
-              borderRadius: BorderRadius.circular(desktop ? 16 : 14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.white.withValues(alpha: .4),
-                  offset: const Offset(0, 1),
-                ),
-              ],
+      child: GlassSurface(
+        tier: GlassTier.g2,
+        edgeLight: true,
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(desktop ? 22 : 20),
+        padding: desktop
+            ? const EdgeInsets.symmetric(horizontal: 24, vertical: 22)
+            : const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        child: Row(
+          children: [
+            Container(
+              width: desktop ? 54 : 46,
+              height: desktop ? 54 : 46,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .20),
+                borderRadius: BorderRadius.circular(desktop ? 16 : 14),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.white.withValues(alpha: .4),
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.storage_outlined,
+                size: 22,
+                color: Colors.white,
+              ),
             ),
-            child: const Icon(
-              Icons.storage_outlined,
-              size: 22,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(
-                    '知识库',
-                    style: TextStyle(
-                      fontSize: desktop ? 23 : 19,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      '知识库',
+                      style: TextStyle(
+                        fontSize: desktop ? 23 : 19,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
+                  ),
+                  Text(
+                    'AI「查课本」的数据来源',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withValues(alpha: .82),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              children: [
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: desktop ? 34 : 28,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                    color: Colors.white,
                   ),
                 ),
                 Text(
-                  'AI「查课本」的数据来源',
+                  '本书',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                     color: Colors.white.withValues(alpha: .82),
                   ),
                 ),
               ],
             ),
-          ),
-          Column(
-            children: [
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: desktop ? 34 : 28,
-                  fontWeight: FontWeight.w800,
-                  height: 1,
-                  color: Colors.white,
-                ),
-              ),
-              Text(
-                '本书',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white.withValues(alpha: .82),
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -333,15 +329,11 @@ class _KbPageState extends State<KbPage> {
   /// 手机/平板 .kb-list：margin 0 16px、--card 底、line 边、radius18、
   /// 行间 1px 分隔线。
   Widget _list(List<KbBook> books, GlassPalette colors) {
-    return Container(
+    return GlassSurface(
+      tier: GlassTier.g2Pseudo,
       margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        border: Border.all(color: colors.edge),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [Tokens.glassShadow(colors)],
-      ),
-      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(18),
+      padding: const EdgeInsets.all(1),
       child: Column(
         children: [
           for (final (index, book) in books.indexed) ...[

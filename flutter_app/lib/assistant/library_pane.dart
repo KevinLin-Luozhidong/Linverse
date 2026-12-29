@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
+import '../theme/glass.dart';
+import '../theme/tokens.dart';
 import 'models.dart';
 
 class LibraryPane extends StatefulWidget {
@@ -25,6 +27,8 @@ class _LibraryPaneState extends State<LibraryPane> {
   bool busy = false;
   String? error;
   final selected = <String>{};
+  int favCount = 0;
+  String? openFavId;
   late Future<List<LibraryItem>> items;
   late int revision;
 
@@ -56,6 +60,9 @@ class _LibraryPaneState extends State<LibraryPane> {
 
   void load() {
     refreshItems();
+    chat.repository.favorites().then((favs) {
+      if (mounted) setState(() => favCount = favs.length);
+    }, onError: (_) {});
     error = null;
     managing = false;
     selected.clear();
@@ -122,62 +129,170 @@ class _LibraryPaneState extends State<LibraryPane> {
     }
   });
 
+  // 以下 UI 逐项对原站 Assistant.tsx 1298-1375 行与 styles.css
+  // .drawer-head/.seg/.mini-btn/.conv-item/.fav-card 数值。
   Widget entry(LibraryItem item) {
+    final colors = Tokens.palette(context);
     final current = favorites ? chat.favoriteId : chat.conversationId;
-    return ListTile(
-      key: ValueKey(item.id),
-      enabled: !busy,
-      selected: managing ? selected.contains(item.id) : current == item.id,
-      selectedTileColor: Theme.of(context).colorScheme.primary
-          .withValues(alpha: 0.09),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      horizontalTitleGap: 6,
-      leading: managing
-          ? Checkbox(
-              value: selected.contains(item.id),
-              onChanged: busy ? null : (_) => toggle(item.id),
-            )
-          : Icon(
-              favorites ? Icons.bookmark_outline : Icons.chat_bubble_outline,
-              size: 20,
-            ),
-      title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      onTap: managing
-          ? () => toggle(item.id)
-          : () => run(() => chat.open(item), opening: true),
-      trailing: managing
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (item is ConversationSummary)
-                  IconButton(
-                    tooltip: item.starred ? '取消星标' : '星标',
-                    icon: Icon(
-                      item.starred
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                    ),
-                    onPressed: busy
-                        ? null
-                        : () => run(
-                            () => chat.repository.setStarred(
-                              item.id,
-                              !item.starred,
-                            ),
-                          ),
+    final active = managing
+        ? selected.contains(item.id)
+        : current == item.id;
+    if (favorites && item is AssistantFavorite) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: GlassSurface(
+          tier: GlassTier.g2Pseudo,
+          border: Border.all(color: colors.line),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                onTap: () => setState(
+                  () => openFavId = openFavId == item.id ? null : item.id,
+                ),
+                child: Text(
+                  item.title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    height: 1.6,
+                    color: colors.ink,
                   ),
-                IconButton(
-                  tooltip: '删除$label',
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  onPressed: busy ? null : () => delete({item.id}),
+                ),
+              ),
+              if (openFavId == item.id) ...[
+                const SizedBox(height: 6),
+                Text(
+                  item.message.answer,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.65,
+                    color: colors.ink2,
+                  ),
                 ),
               ],
+              const SizedBox(height: 10),
+              _miniBtn(
+                '取消收藏',
+                color: Tokens.red,
+                onTap: busy ? null : () => delete({item.id}),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Material(
+      color: active ? colors.blueSoft : Colors.transparent,
+      borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      child: InkWell(
+        onTap: busy
+            ? null
+            : managing
+            ? () => toggle(item.id)
+            : () => run(() => chat.open(item), opening: true),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            spacing: 8,
+            children: [
+              if (managing)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    value: selected.contains(item.id),
+                    activeColor: colors.blue,
+                    onChanged: busy ? null : (_) => toggle(item.id),
+                  ),
+                ),
+              Expanded(
+                child: Text(
+                  item.title.isEmpty ? '新会话' : item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: colors.ink),
+                ),
+              ),
+              if (item is ConversationSummary)
+                Tooltip(
+                  message: item.starred ? '取消星标' : '星标',
+                  child: InkWell(
+                  onTap: busy
+                      ? null
+                      : () => run(
+                          () => chat.repository.setStarred(
+                            item.id,
+                            !item.starred,
+                          ),
+                        ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Text(
+                      item.starred ? '★' : '☆',
+                      style: TextStyle(
+                        fontSize: 18,
+                        height: 1,
+                        color: item.starred ? colors.blue : colors.ink3,
+                      ),
+                    ),
+                  ),
+                  ),
+                ),
+              if (!managing)
+                Tooltip(
+                  message: '删除会话',
+                  child: InkWell(
+                  onTap: busy ? null : () => delete({item.id}),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: colors.ink3,
+                    ),
+                  ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniBtn(String text, {Color? color, VoidCallback? onTap}) {
+    final colors = Tokens.palette(context);
+    return Material(
+      color: colors.card,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colors.edge),
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color ?? colors.blueDeep,
             ),
+          ),
+        ),
+      ),
     );
   }
 
   Widget list(BuildContext context, AsyncSnapshot<List<LibraryItem>> snapshot) {
+    final colors = Tokens.palette(context);
     if (snapshot.connectionState != ConnectionState.done) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -198,94 +313,172 @@ class _LibraryPaneState extends State<LibraryPane> {
     }
     final data = snapshot.requireData;
     if (data.isEmpty) {
-      return Center(child: Text('还没有$label'));
+      return Center(
+        child: Text(
+          favorites ? '还没有收藏，在 AI 回答卡片上点收藏试试' : '还没有会话，开始第一次提问吧',
+          style: TextStyle(fontSize: 14, color: colors.ink2),
+          textAlign: TextAlign.center,
+        ),
+      );
     }
     return ListView.builder(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.all(8),
       itemCount: data.length,
       itemBuilder: (context, index) => entry(data[index]),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '学习记录',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              if (widget.onClose != null)
-                IconButton(
-                  tooltip: '关闭会话栏',
-                  onPressed: widget.onClose,
-                  icon: const Icon(Icons.close),
-                ),
-            ],
-          ),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: false, label: Text('会话')),
-              ButtonSegment(value: true, label: Text('收藏')),
-            ],
-            selected: {favorites},
-            onSelectionChanged: busy
+  Widget build(BuildContext context) {
+    final colors = Tokens.palette(context);
+    Widget segBtn(String text, bool value) {
+      final on = favorites == value;
+      return Expanded(
+        child: Material(
+          color: on ? colors.segOn : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+          elevation: on ? 1 : 0,
+          shadowColor: const Color.fromRGBO(0, 0, 0, .08),
+          child: InkWell(
+            onTap: busy || on
                 ? null
-                : (values) => setState(() {
-                    favorites = values.single;
+                : () => setState(() {
+                    favorites = value;
                     load();
                   }),
+            borderRadius: BorderRadius.circular(11),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: on ? colors.blueDeep : colors.ink2,
+                ),
+              ),
+            ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: managing
-                    ? FilledButton(
-                        onPressed: busy || selected.isEmpty
+        ),
+      );
+    }
+
+    return GlassSurface(
+      tier: GlassTier.g3,
+      borderRadius: BorderRadius.zero,
+      border: Border(right: BorderSide(color: colors.g3Edge)),
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: colors.line)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Material(
+                    color: colors.blueSoft,
+                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                    child: InkWell(
+                      onTap: busy
+                          ? null
+                          : () => run(() => chat.open(null), opening: true),
+                      borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
+                        ),
+                        child: Text(
+                          '＋ 新会话',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: colors.blueDeep,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: colors.blueSoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      spacing: 2,
+                      children: [segBtn('会话', false), segBtn(favCount > 0 ? '我的收藏 · $favCount' : '我的收藏', true)],
+                    ),
+                  ),
+                  if (!favorites)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          _miniBtn(
+                            managing ? '完成' : '管理',
+                            onTap: busy
+                                ? null
+                                : () => setState(() {
+                                    selected.clear();
+                                    managing = !managing;
+                                  }),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (managing && !favorites)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.blueSoft,
+                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                  ),
+                  child: Row(
+                    spacing: 10,
+                    children: [
+                      _miniBtn(
+                        '删除所选（${selected.length}）',
+                        color: Tokens.red,
+                        onTap: busy || selected.isEmpty
                             ? null
                             : () => delete(Set.of(selected)),
-                        child: Text('删除已选（${selected.length}）'),
-                      )
-                    : FilledButton.tonalIcon(
-                        onPressed: busy
-                            ? null
-                            : () => run(() => chat.open(null), opening: true),
-                        icon: const Icon(Icons.add),
-                        label: const Text('新建会话'),
                       ),
+                      Text(
+                        '已选 ${selected.length} 个',
+                        style: TextStyle(fontSize: 13, color: colors.ink3),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                        selected.clear();
-                        managing = !managing;
-                      }),
-                child: Text(managing ? '取消管理' : '管理'),
+            if (busy) const LinearProgressIndicator(),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(error!, style: const TextStyle(color: Tokens.red)),
               ),
-            ],
-          ),
-          if (busy) const LinearProgressIndicator(),
-          if (error != null)
-            Text(
-              error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          Expanded(
-            child: FutureBuilder(future: items, builder: list),
-          ),
-        ],
+            Expanded(child: FutureBuilder(future: items, builder: list)),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

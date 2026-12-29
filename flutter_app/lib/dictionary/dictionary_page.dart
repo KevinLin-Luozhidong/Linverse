@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import 'pack_row.dart';
 import 'repository.dart';
@@ -510,62 +511,53 @@ class _DictionaryPageState extends State<DictionaryPage> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: dictEase,
-      decoration: BoxDecoration(
-        color: colors.input,
+      decoration: glassInputDecoration(
+        context,
+        focused: _queryFocused,
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        border: Border.all(
-          color: _queryFocused ? colors.blue : colors.line,
-          width: 1.5,
-        ),
-        boxShadow: [
-          const BoxShadow(
-            color: Color.fromRGBO(31, 64, 140, .08),
-            offset: Offset(0, 1),
-            blurRadius: 2,
-          ),
-          if (_queryFocused)
-            BoxShadow(
-              color: colors.blue.withValues(alpha: .18),
-              spreadRadius: 3,
-            ),
-        ],
       ),
+      padding: EdgeInsets.all(_queryFocused ? 0 : .5),
       child: Stack(
-        alignment: Alignment.centerLeft,
         children: [
-          Positioned(
-            left: 11,
-            child: Icon(Icons.search, size: 18, color: colors.ink3),
+          Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Positioned(
+                left: 11,
+                child: Icon(Icons.search, size: 18, color: colors.ink3),
+              ),
+              TextField(
+                controller: _query,
+                focusNode: _queryFocus,
+                style: TextStyle(fontSize: 16, color: colors.ink),
+                decoration: InputDecoration(
+                  hintText: '输入英文单词',
+                  hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.fromLTRB(36, 11, 13, 11),
+                ),
+                textInputAction: TextInputAction.search,
+                onChanged: (value) {
+                  _searchTimer?.cancel();
+                  final target = value.trim().toLowerCase();
+                  if (target.isEmpty || target == _lastSearched) return;
+                  if (_source == DictionarySource.offline && !_packInstalled) {
+                    return;
+                  }
+                  _searchTimer = Timer(
+                    const Duration(milliseconds: 500),
+                    () => _search(value),
+                  );
+                },
+                onSubmitted: (_) {
+                  _searchTimer?.cancel();
+                  _search();
+                },
+              ),
+            ],
           ),
-          TextField(
-            controller: _query,
-            focusNode: _queryFocus,
-            style: TextStyle(fontSize: 16, color: colors.ink),
-            decoration: InputDecoration(
-              hintText: '输入英文单词',
-              hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.fromLTRB(36, 11, 13, 11),
-            ),
-            textInputAction: TextInputAction.search,
-            onChanged: (value) {
-              _searchTimer?.cancel();
-              final target = value.trim().toLowerCase();
-              if (target.isEmpty || target == _lastSearched) return;
-              if (_source == DictionarySource.offline && !_packInstalled) {
-                return;
-              }
-              _searchTimer = Timer(
-                const Duration(milliseconds: 500),
-                () => _search(value),
-              );
-            },
-            onSubmitted: (_) {
-              _searchTimer?.cancel();
-              _search();
-            },
-          ),
+          const Positioned(top: 0, left: 0, right: 0, child: GlassInputInset()),
         ],
       ),
     );
@@ -628,10 +620,11 @@ class _DictionaryPageState extends State<DictionaryPage> {
         ? phonetic
         : '/$phonetic/';
     return DictMsgIn(
-      child: Container(
+      child: GlassSurface(
+        tier: GlassTier.g2Pseudo,
+        borderRadius: BorderRadius.circular(Tokens.radius),
         margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.all(18),
-        decoration: dictCardDecoration(context, Tokens.radius),
+        padding: const EdgeInsets.all(18) + const EdgeInsets.all(1),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -836,10 +829,13 @@ class _DictionaryPageState extends State<DictionaryPage> {
     );
     final dark = Theme.of(context).brightness == Brightness.dark;
     return DictMsgIn(
-      child: Container(
+      child: GlassSurface(
+        tier: GlassTier.g2Pseudo,
+        borderRadius: BorderRadius.circular(Tokens.radius),
         margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
-        decoration: dictCardDecoration(context, Tokens.radius),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 22) +
+            const EdgeInsets.all(1),
         child: Column(
           children: [
             Text(

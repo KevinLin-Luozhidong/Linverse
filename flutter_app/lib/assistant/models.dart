@@ -77,6 +77,7 @@ class AssistantRequest {
     this.conversationId,
     this.deepThinking = false,
     this.webSearch = false,
+    this.useKb = true,
     this.directAnswerTo,
     this.attachment,
   });
@@ -86,6 +87,7 @@ class AssistantRequest {
   final String? conversationId;
   final bool deepThinking;
   final bool webSearch;
+  final bool useKb;
   final String? directAnswerTo;
   final ImageAttachment? attachment;
 }

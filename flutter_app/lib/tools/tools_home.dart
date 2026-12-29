@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../theme/glass.dart';
 import '../theme/tokens.dart';
 
 /// 学习工具三页共用的原站数值（frontend/src/styles.css 逐项抄）。
@@ -41,28 +41,9 @@ class ToolsBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Tokens.palette(context);
     return Stack(
       fit: StackFit.expand,
-      children: [
-        ColoredBox(color: colors.bg),
-        for (final (index, layer)
-            in Tokens.glowLayers.indexed.toList().reversed)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: layer.center,
-                radius: layer.radius,
-                colors: [
-                  colors.glows[index],
-                  colors.glows[index].withValues(alpha: 0),
-                ],
-                stops: [0, layer.stop],
-              ),
-            ),
-          ),
-        child,
-      ],
+      children: [const GlassBackground(), child],
     );
   }
 }
@@ -673,19 +654,11 @@ class ToolsQuoteBar extends StatelessWidget {
   );
 
   Widget _build(BuildContext context) {
-    final colors = Tokens.palette(context);
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.bar,
-            border: Border(top: BorderSide(color: colors.edge)),
-            boxShadow: [Tokens.glassShadow(colors, bar: true)],
-          ),
-          padding: const EdgeInsets.only(bottom: 6),
-          child: const DailyQuote(),
-        ),
+    return const GlassBar(
+      topBorder: true,
+      child: Padding(
+        padding: EdgeInsets.only(top: 1, bottom: 6),
+        child: DailyQuote(),
       ),
     );
   }
@@ -818,89 +791,75 @@ class _ToolsHomeState extends State<ToolsHome> {
       scale: .96,
       duration: const Duration(milliseconds: 180),
       onTap: () => open(tool),
-      child: Container(
+      child: SizedBox(
         height: minHeight,
-        decoration: BoxDecoration(
+        child: GlassSurface(
+          tier: GlassTier.g2,
+          edgeLight: true,
           borderRadius: BorderRadius.circular(28),
-          boxShadow: [Tokens.glassShadow(colors)],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
-              decoration: BoxDecoration(
-                color: colors.card,
-                border: Border.all(color: colors.edge),
-                borderRadius: BorderRadius.circular(28),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: tool.gradient,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Center(
-                      child: LineIcon(tool.icon, size: 30, color: Colors.white),
-                    ),
+          padding:
+              const EdgeInsets.fromLTRB(24, 30, 24, 26) +
+              const EdgeInsets.all(1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: tool.gradient,
                   ),
-                  const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 24, bottom: 8),
-                    child: Text(
-                      tool.name,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Center(
+                  child: LineIcon(tool.icon, size: 30, color: Colors.white),
+                ),
+              ),
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.only(top: 24, bottom: 8),
+                child: Text(
+                  tool.name,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: colors.ink,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              Text(
+                tool.desc,
+                style: TextStyle(fontSize: 14, color: colors.ink2, height: 1.7),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      countText(tool.id),
                       style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: colors.ink,
-                        height: 1.2,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: colors.blueDeep,
                       ),
                     ),
-                  ),
-                  Text(
-                    tool.desc,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: colors.ink2,
-                      height: 1.7,
+                    const SizedBox(width: 4),
+                    LineIcon(
+                      LineIconName.chev,
+                      size: 16,
+                      color: colors.blueDeep,
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 18),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          countText(tool.id),
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: colors.blueDeep,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        LineIcon(
-                          LineIconName.chev,
-                          size: 16,
-                          color: colors.blueDeep,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -1075,48 +1034,40 @@ class ToolsWorkspaceBar extends StatelessWidget {
   );
 
   Widget _build(BuildContext context) {
-    final colors = Tokens.palette(context);
     const chips = [
       ('mistakes', '错题本', LineIconName.notebook),
       ('notes', '笔记本', LineIconName.edit),
       ('dict', '词典', LineIconName.dict),
       ('kb', '知识库', LineIconName.book),
     ];
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.bar,
-            boxShadow: [Tokens.glassShadow(colors, bar: true)],
-          ),
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ToolsIconButton(
-                  icon: LineIconName.back,
-                  size: 20,
-                  label: '返回选择工具',
-                  onTap: () => Navigator.of(context).maybePop(),
+    return GlassBar(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ToolsIconButton(
+                icon: LineIconName.back,
+                size: 20,
+                label: '返回选择工具',
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+              for (final (id, name, icon) in chips) ...[
+                const SizedBox(width: 6),
+                MiniChip(
+                  label: name,
+                  icon: icon,
+                  active: id == active,
+                  onTap: () {
+                    if (id != active) {
+                      Navigator.of(context)
+                          .pushReplacementNamed('/?tab=tools&tool=$id');
+                    }
+                  },
                 ),
-                for (final (id, name, icon) in chips) ...[
-                  const SizedBox(width: 6),
-                  MiniChip(
-                    label: name,
-                    icon: icon,
-                    active: id == active,
-                    onTap: () {
-                      if (id != active) {
-                        Navigator.of(context)
-                            .pushReplacementNamed('/?tab=tools&tool=$id');
-                      }
-                    },
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ),

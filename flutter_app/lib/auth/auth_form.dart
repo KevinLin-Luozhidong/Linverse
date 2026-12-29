@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
 import '../theme/press_scale.dart';
+import '../theme/glass.dart';
+import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 import 'validation.dart';
@@ -25,11 +26,6 @@ Color authBlueSoft(BuildContext context) =>
     Tokens.palette(context).blue
         .withValues(alpha: authDark(context) ? .14 : .12);
 
-/// --g-seg-on：浅 rgba(255,255,255,.95) / 深 rgba(255,255,255,.16)
-Color authSegOn(BuildContext context) => authDark(context)
-    ? const Color.fromRGBO(255, 255, 255, .16)
-    : const Color.fromRGBO(255, 255, 255, .95);
-
 /// G2 真玻璃卡：--g2-bg 底 + blur 14 + --g2-bd 边 + 高光阴影。
 class AuthGlassCard extends StatelessWidget {
   const AuthGlassCard({
@@ -44,28 +40,11 @@ class AuthGlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Tokens.palette(context);
-    final borderRadius = BorderRadius.circular(radius);
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [Tokens.glassShadow(colors)],
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: borderRadius,
-              border: Border.all(color: colors.edge),
-            ),
-            padding: padding,
-            child: child,
-          ),
-        ),
-      ),
+    return GlassSurface(
+      tier: GlassTier.g2,
+      borderRadius: BorderRadius.circular(radius),
+      padding: (padding ?? EdgeInsets.zero).add(const EdgeInsets.all(1)),
+      child: child,
     );
   }
 }
@@ -324,7 +303,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             foregroundColor: colors.blueDeep,
             backgroundColor: colors.card,
             disabledForegroundColor: colors.ink3,
-            side: BorderSide(color: colors.line),
+            side: BorderSide(color: colors.edge),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -360,7 +339,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     final hidden = !_visible.contains(key);
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(Tokens.radiusSm),
-      borderSide: BorderSide(color: colors.line, width: 1.5),
+      borderSide: const BorderSide(color: Colors.transparent, width: 1.5),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -376,77 +355,76 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             ),
           ),
         ),
-        TextFormField(
-          key: fieldKey ?? ValueKey(key),
-          controller: input(key),
-          enabled: !busy,
-          autofillHints: [hint],
-          obscureText: secret && hidden,
-          enableSuggestions: !secret,
-          autocorrect: false,
-          keyboardType:
-              keyboard ??
-              (secret ? TextInputType.visiblePassword : TextInputType.text),
-          textInputAction: submit == null
-              ? TextInputAction.next
-              : TextInputAction.done,
-          onFieldSubmitted: submit == null ? null : (_) => submit(),
-          validator: (value) => check?.call(value ?? ''),
-          autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-          style: TextStyle(fontSize: 16, color: colors.ink),
-          decoration: InputDecoration(
-            hintText: label,
-            hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-            helperText: helper,
-            helperStyle: TextStyle(fontSize: 12, color: colors.ink3),
-            helperMaxLines: 4,
-            errorStyle: const TextStyle(fontSize: 13, color: Tokens.red),
-            errorMaxLines: 4,
-            filled: true,
-            fillColor: colors.input,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 13,
-              vertical: 11,
-            ),
-            border: border,
-            enabledBorder: border,
-            disabledBorder: border,
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              borderSide: BorderSide(color: colors.blue, width: 1.5),
-            ),
-            errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              borderSide: const BorderSide(color: Tokens.red, width: 1.5),
-            ),
-            focusedErrorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-              borderSide: const BorderSide(color: Tokens.red, width: 1.5),
-            ),
-            suffixIcon: secret
-                ? PressScale(
-                    scale: .88,
-                    child: IconButton(
-                      tooltip: hidden ? '显示$label' : '隐藏$label',
-                      icon: Icon(
-                        hidden
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 20,
-                        color: colors.ink3,
+        GlassInput(
+          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+          child: TextFormField(
+            key: fieldKey ?? ValueKey(key),
+            controller: input(key),
+            enabled: !busy,
+            autofillHints: [hint],
+            obscureText: secret && hidden,
+            enableSuggestions: !secret,
+            autocorrect: false,
+            keyboardType:
+                keyboard ??
+                (secret ? TextInputType.visiblePassword : TextInputType.text),
+            textInputAction: submit == null
+                ? TextInputAction.next
+                : TextInputAction.done,
+            onFieldSubmitted: submit == null ? null : (_) => submit(),
+            validator: (value) => check?.call(value ?? ''),
+            autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+            style: TextStyle(fontSize: 16, color: colors.ink),
+            decoration: InputDecoration(
+              hintText: label,
+              hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+              helperText: helper,
+              helperStyle: TextStyle(fontSize: 12, color: colors.ink3),
+              helperMaxLines: 4,
+              errorStyle: const TextStyle(fontSize: 13, color: Tokens.red),
+              errorMaxLines: 4,
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 13,
+                vertical: 11,
+              ),
+              border: border,
+              enabledBorder: border,
+              disabledBorder: border,
+              focusedBorder: border,
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                borderSide: const BorderSide(color: Tokens.red, width: 1.5),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                borderSide: const BorderSide(color: Tokens.red, width: 1.5),
+              ),
+              suffixIcon: secret
+                  ? PressScale(
+                      scale: .88,
+                      child: IconButton(
+                        tooltip: hidden ? '显示$label' : '隐藏$label',
+                        icon: Icon(
+                          hidden
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 20,
+                          color: colors.ink3,
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                if (hidden) {
+                                  _visible.add(key);
+                                } else {
+                                  _visible.remove(key);
+                                }
+                              }),
                       ),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              if (hidden) {
-                                _visible.add(key);
-                              } else {
-                                _visible.remove(key);
-                              }
-                            }),
-                    ),
-                  )
-                : null,
+                    )
+                  : null,
+            ),
           ),
         ),
       ],
@@ -602,9 +580,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
-                  color: value == selected
-                      ? authSegOn(context)
-                      : Colors.transparent,
+                  color: value == selected ? colors.segOn : Colors.transparent,
                   borderRadius: BorderRadius.circular(11),
                   boxShadow: value == selected
                       ? const [
@@ -804,73 +780,60 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          ColoredBox(color: colors.bg),
-          for (final (index, layer)
-              in Tokens.glowLayers.indexed.toList().reversed)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: layer.center,
-                  radius: layer.radius,
-                  colors: [
-                    colors.glows[index],
-                    colors.glows[index].withValues(alpha: 0),
-                  ],
-                  stops: [0, layer.stop],
-                ),
-              ),
-            ),
+          const GlassBackground(),
           SafeArea(
             child: Column(
               children: [
                 // brief-nav 式顶行：返回 icon-btn 40（按下 .88）+ 居中品牌 + 占位
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      PressScale(
-                        scale: .88,
-                        child: IconButton(
-                          tooltip: 'Back',
-                          icon: Icon(
-                            Icons.chevron_left,
-                            size: 20,
-                            color: colors.ink,
-                          ),
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(40, 40),
-                            shape: const CircleBorder(),
-                            highlightColor: authBlueSoft(context),
-                          ),
-                          onPressed: () {
-                            if (busy) return;
-                            if (back != null) {
-                              back();
-                            } else if (Navigator.canPop(context)) {
-                              Navigator.pop(context);
-                            } else {
-                              Navigator.pushReplacementNamed(
-                                context,
-                                '/?tab=me',
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Linverse',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: colors.ink,
+                GlassBar(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        PressScale(
+                          scale: .88,
+                          child: IconButton(
+                            tooltip: 'Back',
+                            icon: Icon(
+                              Icons.chevron_left,
+                              size: 20,
+                              color: colors.ink,
+                            ),
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size(40, 40),
+                              shape: const CircleBorder(),
+                              highlightColor: authBlueSoft(context),
+                            ),
+                            onPressed: () {
+                              if (busy) return;
+                              if (back != null) {
+                                back();
+                              } else if (Navigator.canPop(context)) {
+                                Navigator.pop(context);
+                              } else {
+                                Navigator.pushReplacementNamed(
+                                  context,
+                                  '/?tab=me',
+                                );
+                              }
+                            },
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 40),
-                    ],
+                        Expanded(
+                          child: Text(
+                            'Linverse',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: colors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 40),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(
