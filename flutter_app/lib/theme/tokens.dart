@@ -44,11 +44,13 @@ abstract final class Tokens {
     input: Color.fromRGBO(255, 255, 255, .85),
     barShadow: Color.fromRGBO(31, 64, 140, .10),
     cardShadow: Color.fromRGBO(31, 64, 140, .07),
-    // body::before 三团光晕原值（蓝 .22 / 天蓝 .28 / 紫 .16）
+    // body::before 加强版四团光晕（styles.css 2009 行覆盖旧三团，
+    // 2026-12-29 用户指出渐变丢了即抄了被覆盖的旧值）
     glows: [
-      Color.fromRGBO(59, 130, 246, .22),
-      Color.fromRGBO(125, 211, 252, .28),
-      Color.fromRGBO(167, 139, 250, .16),
+      Color.fromRGBO(59, 130, 246, .34),
+      Color.fromRGBO(139, 92, 246, .30),
+      Color.fromRGBO(34, 211, 238, .26),
+      Color.fromRGBO(245, 158, 11, .16),
     ],
     bg: Color(0xffeef4ff),
     ink: Color(0xff0f1b2d),
@@ -80,9 +82,10 @@ abstract final class Tokens {
     barShadow: Color.fromRGBO(0, 0, 0, .35),
     cardShadow: Color.fromRGBO(0, 0, 0, .25),
     glows: [
-      Color.fromRGBO(91, 155, 255, .20),
-      Color.fromRGBO(34, 211, 238, .10),
-      Color.fromRGBO(139, 92, 246, .14),
+      Color.fromRGBO(59, 130, 246, .30),
+      Color.fromRGBO(139, 92, 246, .26),
+      Color.fromRGBO(34, 211, 238, .16),
+      Color.fromRGBO(245, 158, 11, .10),
     ],
     bg: Color(0xff0b1426),
     ink: Color(0xffeaf1fb),
@@ -115,13 +118,13 @@ abstract final class Tokens {
         blurRadius: bar ? 32 : 16,
       );
 
-  /// body::before 光晕几何：520px at 8% -4% / 460px at 100% 38% /
-  /// 560px at 0% 100%，transparent 70%。Flutter RadialGradient 的
-  /// radius 以短边为基准，390 宽手机上 520/390≈1.33。
+  /// body::before 加强版光晕几何：760px at 6% -6% / 680px at 102% 30% /
+  /// 720px at -4% 104% / 560px at 88% 108%，transparent 68/68/68/70%。
   static const glowLayers = [
-    (center: Alignment(-.84, -1.08), radius: 520 / 390, stop: .70),
-    (center: Alignment(1, -.24), radius: 460 / 390, stop: .70),
-    (center: Alignment(-1, 1), radius: 560 / 390, stop: .70),
+    (center: Alignment(-.88, -1.12), radius: 760 / 390, stop: .68),
+    (center: Alignment(1.04, -.40), radius: 680 / 390, stop: .68),
+    (center: Alignment(-1.08, 1.08), radius: 720 / 390, stop: .68),
+    (center: Alignment(.76, 1.16), radius: 560 / 390, stop: .70),
   ];
 
   static LinearGradient gradient140(List<Color> colors, {bool orb = false}) =>

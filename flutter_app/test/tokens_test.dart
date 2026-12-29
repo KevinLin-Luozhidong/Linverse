@@ -74,8 +74,8 @@ void main() {
         Color.fromRGBO(255, 255, 255, .06),
       ),
     );
-    expect(Tokens.light.glows, hasLength(3));
-    expect(Tokens.dark.glows, hasLength(3));
+    expect(Tokens.light.glows, hasLength(4));
+    expect(Tokens.dark.glows, hasLength(4));
     expect(
       [Tokens.green, Tokens.orange, Tokens.red],
       const [Color(0xff22c55e), Color(0xfff59e0b), Color(0xffef4444)],
