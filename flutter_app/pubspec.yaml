@@ -22,3 +22,12 @@ flutter:
   assets:
     - assets/covers/
     - assets/board/
+  # 中文字体子集（界面文案+一级常用字约4000字，Noto Sans SC 裁剪 woff2 约2.6MB）：
+  # Web CanvasKit 无系统字体时界面汉字靠它出字，不等谷歌字体 CDN；
+  # 生僻字仍走系统/CDN 回退。
+  fonts:
+    - family: NotoSansSC
+      fonts:
+        - asset: assets/fonts/NotoSansSC-Regular.woff2
+        - asset: assets/fonts/NotoSansSC-Bold.woff2
+          weight: 700

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'http_api_client.dart';
@@ -15,6 +16,7 @@ class _IoTransport implements HttpTransport {
     required Uri uri,
     Map<String, String> headers = const {},
     String? body,
+    List<int>? bodyBytes,
   }) async {
     final request = await _client.openUrl(method, uri);
     request.followRedirects = false;
@@ -30,7 +32,11 @@ class _IoTransport implements HttpTransport {
         request.cookies.add(entry.value);
       }
     }
-    if (body != null) request.add(utf8.encode(body));
+    if (bodyBytes != null) {
+      request.add(bodyBytes);
+    } else if (body != null) {
+      request.add(utf8.encode(body));
+    }
     final response = await request.close();
     for (final cookie in response.cookies) {
       final age = cookie.maxAge;
@@ -46,9 +52,15 @@ class _IoTransport implements HttpTransport {
     response.headers.forEach(
       (name, values) => result[name] = values.join(', '),
     );
+    final bytes = await response.fold<BytesBuilder>(
+      BytesBuilder(copy: false),
+      (builder, chunk) => builder..add(chunk),
+    );
+    final data = bytes.takeBytes();
     return (
       statusCode: response.statusCode,
-      body: await utf8.decoder.bind(response).join(),
+      body: utf8.decode(data, allowMalformed: true),
+      bytes: data,
       headers: result,
     );
   }

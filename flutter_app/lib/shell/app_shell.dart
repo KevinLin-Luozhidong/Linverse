@@ -111,7 +111,23 @@ class AppShell extends StatelessWidget {
             if (rail != null) rail,
             Expanded(
               child: tab == AppTab.tools
-                  ? ToolsHome(recentTitles: recentTitles)
+                  ? ToolsHome(
+                      recentTitles: recentTitles,
+                      statsLoader:
+                          profileRepository is ProfileStatsRepository
+                          ? () async {
+                              final stats =
+                                  await (profileRepository
+                                          as ProfileStatsRepository)
+                                      .loadStats();
+                              return (
+                                mistakeCount: stats.mistakeCount,
+                                noteCount: stats.noteCount,
+                                wordCount: stats.wordCount,
+                              );
+                            }
+                          : null,
+                    )
                   : ProfilePage(
                       authRepository: authRepository,
                       repository: profileRepository,

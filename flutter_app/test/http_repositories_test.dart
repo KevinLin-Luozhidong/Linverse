@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/api/api_client.dart';
@@ -15,7 +16,12 @@ class _Fake implements HttpTransport {
   Object? failure;
 
   void reply(String body, [int status = 200]) {
-    responses.add((statusCode: status, body: body, headers: const {}));
+    responses.add((
+      statusCode: status,
+      body: body,
+      bytes: Uint8List.fromList(utf8.encode(body)),
+      headers: const {},
+    ));
   }
 
   @override
@@ -24,6 +30,7 @@ class _Fake implements HttpTransport {
     required Uri uri,
     Map<String, String> headers = const {},
     String? body,
+    List<int>? bodyBytes,
   }) async {
     calls.add((route: '$method $uri', headers: headers, body: body));
     if (failure != null) throw failure!;

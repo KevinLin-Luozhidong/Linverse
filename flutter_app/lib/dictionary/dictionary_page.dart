@@ -70,7 +70,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
     final now = DateTime.now();
     return [
       for (final word in _words)
-        if (!word.due.isAfter(now)) word,
+        if (!word.mastered && !word.due.isAfter(now)) word,
     ];
   }
 
@@ -343,6 +343,8 @@ class _DictionaryPageState extends State<DictionaryPage> {
         word.entry,
         DateTime.now().add(const Duration(days: 1)),
         level: word.level,
+        id: word.id,
+        mastered: word.mastered,
       );
       await widget.repository.save(skipped);
       if (!mounted) return;

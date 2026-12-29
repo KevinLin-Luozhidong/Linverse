@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,7 @@ class _FakeTransport implements HttpTransport {
     required Uri uri,
     Map<String, String> headers = const {},
     String? body,
+    List<int>? bodyBytes,
   }) async {
     requests.add((method: method, uri: uri, headers: headers));
     final path = uri.path;
@@ -44,9 +46,11 @@ class _FakeTransport implements HttpTransport {
       '/api/diagnosis/subjects' => <Object>[],
       _ => throw StateError('unexpected $method $uri'),
     };
+    final text = jsonEncode(data);
     return (
       statusCode: 200,
-      body: jsonEncode(data),
+      body: text,
+      bytes: Uint8List.fromList(utf8.encode(text)),
       headers: const <String, String>{},
     );
   }

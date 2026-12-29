@@ -20,6 +20,7 @@ abstract final class AppTheme {
         error: Tokens.red,
       ),
       scaffoldBackgroundColor: colors.bg,
+      fontFamilyFallback: const ['NotoSansSC'],
       // 原站 .tabbar/.tab：64 高、玻璃底、无选中药丸，选中蓝+600，未选 ink3，11px
       navigationBarTheme: NavigationBarThemeData(
         height: Tokens.tabHeight,

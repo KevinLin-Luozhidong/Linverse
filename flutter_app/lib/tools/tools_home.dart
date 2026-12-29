@@ -664,7 +664,15 @@ class ToolsQuoteBar extends StatelessWidget {
   const ToolsQuoteBar({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DefaultTextStyle.merge(
+    style: const TextStyle(
+      fontFamily: 'NotoSansSC',
+      decoration: TextDecoration.none,
+    ),
+    child: _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final colors = Tokens.palette(context);
     return ClipRect(
       child: BackdropFilter(
@@ -745,11 +753,19 @@ const _tools = [
 
 /// 学习工具首页：横向滑动大卡片 + 指示点 + 底部每日一句（Tools.tsx）。
 class ToolsHome extends StatefulWidget {
-  const ToolsHome({super.key, required this.recentTitles, this.stats});
+  const ToolsHome({
+    super.key,
+    required this.recentTitles,
+    this.stats,
+    this.statsLoader,
+  });
   final List<String> recentTitles;
 
-  /// 计数来源；外壳尚未接线时为 null，按原站未加载态显示「点开开始」。
+  /// 计数来源；未加载到时为 null，按原站未加载态显示「点开开始」。
   final ToolsStats? stats;
+
+  /// 生产接线：原站 getStats 三计数，加载失败保持未加载态不编数。
+  final Future<ToolsStats> Function()? statsLoader;
 
   @override
   State<ToolsHome> createState() => _ToolsHomeState();
@@ -758,6 +774,18 @@ class ToolsHome extends StatefulWidget {
 class _ToolsHomeState extends State<ToolsHome> {
   final scroll = ScrollController();
   int dotIdx = 0;
+  ToolsStats? loadedStats;
+
+  @override
+  void initState() {
+    super.initState();
+    final loader = widget.statsLoader;
+    if (loader != null && widget.stats == null) {
+      loader().then((stats) {
+        if (mounted) setState(() => loadedStats = stats);
+      }, onError: (_) {});
+    }
+  }
 
   @override
   void dispose() {
@@ -766,7 +794,7 @@ class _ToolsHomeState extends State<ToolsHome> {
   }
 
   String countText(String id) {
-    final stats = widget.stats;
+    final stats = widget.stats ?? loadedStats;
     if (stats == null) return '点开开始';
     return switch (id) {
       'mistakes' => '${stats.mistakeCount} 道错题',
@@ -1038,7 +1066,15 @@ class ToolsWorkspaceBar extends StatelessWidget {
   const ToolsWorkspaceBar({super.key, required this.active});
   final String active;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DefaultTextStyle.merge(
+    style: const TextStyle(
+      fontFamily: 'NotoSansSC',
+      decoration: TextDecoration.none,
+    ),
+    child: _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final colors = Tokens.palette(context);
     const chips = [
       ('mistakes', '错题本', LineIconName.notebook),

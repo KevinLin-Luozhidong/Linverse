@@ -84,6 +84,9 @@ class _EntryEditorState extends State<EntryEditor> {
   late ImageAttachment? questionImage = mistake?.image;
   late ImageAttachment? answerImage = mistake?.answerImage;
   late List<ImageAttachment> noteImages = [...?note?.images];
+  late String? questionImageUrl = mistake?.imageUrl;
+  late String? answerImageUrl = mistake?.answerImageUrl;
+  late List<String> noteImageUrls = [...?note?.imageUrls];
   late String color = note?.color ?? '#ffffff';
   late bool pinned = note?.pinned ?? false;
   late bool archived = note?.archived ?? false;
@@ -165,7 +168,9 @@ class _EntryEditorState extends State<EntryEditor> {
     if (saving) return;
     final Entry entry;
     if (isMistakes) {
-      if (question.text.trim().isEmpty && questionImage == null) {
+      if (question.text.trim().isEmpty &&
+          questionImage == null &&
+          questionImageUrl == null) {
         showToast('题目文字和图片至少填一项');
         return;
       }
@@ -178,6 +183,8 @@ class _EntryEditorState extends State<EntryEditor> {
         mastered: mastered,
         image: questionImage,
         answerImage: answerImage,
+        imageUrl: questionImage == null ? questionImageUrl : null,
+        answerImageUrl: answerImage == null ? answerImageUrl : null,
       );
     } else {
       if (title.text.trim().isEmpty && content.text.trim().isEmpty) {
@@ -197,6 +204,7 @@ class _EntryEditorState extends State<EntryEditor> {
         archived: archived,
         color: color,
         images: noteImages,
+        imageUrls: noteImageUrls,
       );
     }
     setState(() => saving = true);
@@ -339,22 +347,37 @@ class _EntryEditorState extends State<EntryEditor> {
   }
 
   /// .img-thumb：84x84 r10 + 右上角 22 圆 ×
-  Widget imageThumb(ImageAttachment image, VoidCallback onRemove) {
+  Widget imageThumb(ImageAttachment image, VoidCallback onRemove) =>
+      _thumb(
+        Image.memory(
+          image.preview ?? image.bytes,
+          width: 84,
+          height: 84,
+          fit: BoxFit.cover,
+        ),
+        onRemove,
+      );
+
+  /// 服务端已存图片（url）同样可看可删，删掉保存后不再回传。
+  Widget urlThumb(String url, VoidCallback onRemove) => _thumb(
+    Image.network(
+      url,
+      width: 84,
+      height: 84,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 84),
+    ),
+    onRemove,
+  );
+
+  Widget _thumb(Widget child, VoidCallback onRemove) {
     final colors = Tokens.palette(context);
     return SizedBox(
       width: 84,
       height: 84,
       child: Stack(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.memory(
-              image.preview ?? image.bytes,
-              width: 84,
-              height: 84,
-              fit: BoxFit.cover,
-            ),
-          ),
+          ClipRRect(borderRadius: BorderRadius.circular(10), child: child),
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -554,6 +577,11 @@ class _EntryEditorState extends State<EntryEditor> {
                     imageThumb(
                       questionImage!,
                       () => setState(() => questionImage = null),
+                    )
+                  else if (questionImageUrl != null)
+                    urlThumb(
+                      questionImageUrl!,
+                      () => setState(() => questionImageUrl = null),
                     ),
                   uploadButton(
                     icon: LineIconName.camera,
@@ -590,6 +618,11 @@ class _EntryEditorState extends State<EntryEditor> {
                 imageThumb(
                   answerImage!,
                   () => setState(() => answerImage = null),
+                )
+              else if (answerImageUrl != null)
+                urlThumb(
+                  answerImageUrl!,
+                  () => setState(() => answerImageUrl = null),
                 ),
               uploadButton(icon: LineIconName.image, label: '配图', target: 'a'),
             ],
@@ -686,6 +719,13 @@ class _EntryEditorState extends State<EntryEditor> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                for (var i = 0; i < noteImageUrls.length; i++)
+                  urlThumb(
+                    noteImageUrls[i],
+                    () => setState(
+                      () => noteImageUrls = [...noteImageUrls]..removeAt(i),
+                    ),
+                  ),
                 for (var i = 0; i < noteImages.length; i++)
                   imageThumb(
                     noteImages[i],

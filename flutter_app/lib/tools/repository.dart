@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import '../api/http_api_client.dart';
+import '../auth/repository.dart' show ProfileSessionStore;
 import '../platform/image_attachment.dart';
 
 enum Book {
@@ -26,6 +30,8 @@ final class Mistake extends Entry {
     this.mastered = false,
     this.image,
     this.answerImage,
+    this.imageUrl,
+    this.answerImageUrl,
   });
   final String subject, question, answer, reason;
   final bool mastered;
@@ -34,8 +40,14 @@ final class Mistake extends Entry {
   /// 答案图（原站 Mistakes.tsx 的 answerImageUrl），可选。
   final ImageAttachment? answerImage;
 
+  /// 服务端已存图片地址（原站 questionImageUrl/answerImageUrl）；
+  /// 本地新选图走 [image]/[answerImage]，保存时上传换 url。
+  final String? imageUrl;
+  final String? answerImageUrl;
+
   Mistake toggleMastery() => Mistake(
     id: id,
+    updatedAt: updatedAt,
     subject: subject,
     question: question,
     answer: answer,
@@ -43,6 +55,8 @@ final class Mistake extends Entry {
     mastered: !mastered,
     image: image,
     answerImage: answerImage,
+    imageUrl: imageUrl,
+    answerImageUrl: answerImageUrl,
   );
 }
 
@@ -57,6 +71,7 @@ final class Note extends Entry {
     this.archived = false,
     this.color,
     this.images = const [],
+    this.imageUrls = const [],
   });
   final String title, body;
   final List<String> tags;
@@ -68,8 +83,12 @@ final class Note extends Entry {
   /// 插图（原站 Notes.tsx 的 images）。
   final List<ImageAttachment> images;
 
+  /// 服务端已存插图地址；本地新选图走 [images]，保存时上传换 url。
+  final List<String> imageUrls;
+
   Note flags({bool? pinned, bool? archived}) => Note(
     id: id,
+    updatedAt: updatedAt,
     title: title,
     body: body,
     tags: tags,
@@ -77,6 +96,7 @@ final class Note extends Entry {
     archived: archived ?? this.archived,
     color: color,
     images: images,
+    imageUrls: imageUrls,
   );
 }
 
@@ -102,4 +122,159 @@ class UnavailableToolsRepository implements ToolsRepository {
   @override
   Future<void> delete(Book book, String id) async =>
       throw const ToolsUnavailable();
+}
+
+
+/// 真实工具仓储：错题/笔记接口逐项对齐原站 api.ts
+/// （listMistakes/createMistake/updateMistake/deleteMistake、
+/// listNotes/createNote/updateNote/deleteNote + normNote）。
+/// 图片：服务端存 url，本地新选图先 POST /api/upload 换 url 再保存；
+/// 已存 url 原样回传，不丢图。未登录如实 ToolsUnavailable（原站空态）。
+class HttpToolsRepository implements ToolsRepository {
+  HttpToolsRepository(this.client, {required this.sessionStore});
+
+  final HttpApiClient client;
+  final ProfileSessionStore sessionStore;
+
+  Future<String> _id() async =>
+      (await sessionStore.read())?.profileId ??
+      (throw const ToolsUnavailable());
+
+  static String _str(Object? v) => v is String ? v : '';
+  static String? _strOrNull(Object? v) =>
+      v is String && v.isNotEmpty ? v : null;
+  static bool _bool(Object? v) => v == true || v == 1;
+  static DateTime? _date(Object? v) =>
+      v is String ? DateTime.tryParse(v) : null;
+  static List<String> _strList(Object? v) {
+    final raw = switch (v) {
+      List() => v,
+      String() => () {
+        try {
+          final parsed = jsonDecode(v);
+          return parsed is List ? parsed : const [];
+        } on FormatException {
+          return const [];
+        }
+      }(),
+      _ => const [],
+    };
+    return raw.whereType<String>().toList();
+  }
+
+  Mistake _mistake(Map<dynamic, dynamic> m) => Mistake(
+    id: m['id']?.toString(),
+    updatedAt: _date(m['createdAt'] ?? m['created_at']),
+    subject: _str(m['subject']),
+    question: _str(m['questionText']),
+    answer: _str(m['answerText']),
+    reason: _str(m['reason']),
+    mastered: _bool(m['mastered']),
+    imageUrl: _strOrNull(m['questionImageUrl']),
+    answerImageUrl: _strOrNull(m['answerImageUrl']),
+  );
+
+  Note _note(Map<dynamic, dynamic> n) => Note(
+    id: n['id']?.toString(),
+    updatedAt: _date(n['createdAt'] ?? n['created_at'] ?? n['updated_at']),
+    title: _str(n['title']),
+    body: _str(n['content']),
+    tags: _strList(n['tags']),
+    pinned: _bool(n['pinned']),
+    archived: _bool(n['archived']),
+    color: _strOrNull(n['color']),
+    imageUrls: _strList(n['images']),
+  );
+
+  @override
+  Future<List<Mistake>> mistakes() async {
+    final data = await client.get(
+      '/mistakes?profileId=${Uri.encodeQueryComponent(await _id())}',
+    );
+    if (data is! List) throw const ToolsUnavailable();
+    return [
+      for (final m in data)
+        if (m is Map) _mistake(m),
+    ];
+  }
+
+  @override
+  Future<List<Note>> notes() async {
+    final id = Uri.encodeQueryComponent(await _id());
+    // 原站 listNotes 默认 q/tag/archived 全空（archived='' 后端回全部，
+    // 页面本地筛归档），照抄不自创筛选。
+    final data = await client.get('/notes?profileId=$id&q=&tag=&archived=');
+    if (data is! List) throw const ToolsUnavailable();
+    return [
+      for (final n in data)
+        if (n is Map) _note(n),
+    ];
+  }
+
+  Future<String?> _upload(ImageAttachment? image, String? existing) async {
+    if (image == null) return existing;
+    return client.uploadImage(
+      image.bytes, // 原图上传，preview 是 112px 缩略图不能存服务端
+      filename: image.name,
+      mimeType: image.mimeType,
+    );
+  }
+
+  @override
+  Future<void> save(Entry entry) async {
+    final profileId = await _id();
+    switch (entry) {
+      case final Mistake m:
+        final body = {
+          'profileId': profileId,
+          'subject': m.subject,
+          'questionText': m.question,
+          'questionImageUrl': await _upload(m.image, m.imageUrl),
+          'answerText': m.answer,
+          'answerImageUrl': await _upload(m.answerImage, m.answerImageUrl),
+          'reason': m.reason,
+          'mastered': m.mastered,
+        };
+        if (m.id == null) {
+          await client.post('/mistakes', body: body);
+        } else {
+          await client.put(
+            '/mistakes/${Uri.encodeComponent(m.id!)}?profileId=${Uri.encodeQueryComponent(profileId)}',
+            body: body,
+          );
+        }
+      case final Note n:
+        final urls = [...n.imageUrls];
+        for (final image in n.images) {
+          urls.add((await _upload(image, null))!);
+        }
+        final body = {
+          'profileId': profileId,
+          'title': n.title,
+          'content': n.body,
+          'images': urls,
+          'tags': n.tags,
+          'color': n.color,
+          'pinned': n.pinned,
+          'archived': n.archived,
+        };
+        if (n.id == null) {
+          await client.post('/notes', body: body);
+        } else {
+          await client.put(
+            '/notes/${Uri.encodeComponent(n.id!)}?profileId=${Uri.encodeQueryComponent(profileId)}',
+            body: body,
+          );
+        }
+    }
+  }
+
+  @override
+  Future<void> delete(Book book, String id) async {
+    final profileId = Uri.encodeQueryComponent(await _id());
+    final path = book == Book.mistakes ? '/mistakes' : '/notes';
+    await client.delete(
+      '$path/${Uri.encodeComponent(id)}?profileId=$profileId',
+    );
+  }
 }

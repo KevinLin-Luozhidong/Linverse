@@ -191,7 +191,7 @@ void main() {
     expect(fake.words['lake']!.level, 3);
     expect(
       fake.words['lake']!.due.difference(DateTime.now()).inDays,
-      inInclusiveRange(3, 4),
+      inInclusiveRange(6, 7), // 服务端档位 level3=7天
     );
     expect(find.text('太棒了，没有需要复习的单词'), findsOneWidget);
     expect(find.text('今日复习完成！太棒了🎉'), findsOneWidget);
@@ -226,7 +226,8 @@ void main() {
   test('连续认识间隔延长并封顶，不认识重置', () {
     final now = DateTime.utc(2026);
     var word = VocabularyWord(river, now);
-    for (final days in [1, 2, 4, 7, 15, 30, 30]) {
+    // 与服务端记忆曲线同档 1/3/7/15/30
+    for (final days in [1, 3, 7, 15, 30, 30]) {
       word = word.rate(true, now);
       expect(word.due, now.add(Duration(days: days)));
     }

@@ -20,7 +20,7 @@ import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
 import 'tools/repository.dart';
 
-/// 生产装配（集成线）：四仓储共用同一个 [CachedProfileSessionStore]；
+/// 生产装配（集成线）：八仓储共用同一个 [CachedProfileSessionStore]；
 /// 账号/统计/查漏共用同一个 [HttpApiClient]，助手走独立流式传输
 /// 但共享同一会话快照。
 /// - client 的 headersProvider 每次请求从 store 现读
@@ -41,6 +41,10 @@ class ProductionWiring {
     required this.profileRepository,
     required this.diagnosisRepository,
     required this.assistantRepository,
+    required this.toolsRepository,
+    required this.dictionaryRepository,
+    required this.kbRepository,
+    required this.briefingRepository,
   });
 
   final CachedProfileSessionStore store;
@@ -49,6 +53,10 @@ class ProductionWiring {
   final HttpProfileRepository profileRepository;
   final HttpDiagnosisRepository diagnosisRepository;
   final HttpAssistantRepository assistantRepository;
+  final HttpToolsRepository toolsRepository;
+  final HttpDictionaryRepository dictionaryRepository;
+  final HttpKbRepository kbRepository;
+  final HttpBriefingRepository briefingRepository;
 
   /// 预热会话快照，让助手仓储同步回调一开始就拿到已登录账号。
   Future<void> prime() => store.refresh();
@@ -59,6 +67,10 @@ class ProductionWiring {
     profileRepository: profileRepository,
     diagnosisRepository: diagnosisRepository,
     assistantRepository: assistantRepository,
+    toolsRepository: toolsRepository,
+    dictionaryRepository: dictionaryRepository,
+    kbRepository: kbRepository,
+    briefingRepository: briefingRepository,
   );
 }
 
@@ -93,11 +105,18 @@ ProductionWiring createProductionWiring({
       headers: () => store.authHeaders,
       baseUrl: assistantBase,
     ),
+    toolsRepository: HttpToolsRepository(client, sessionStore: store),
+    dictionaryRepository: HttpDictionaryRepository(
+      client,
+      sessionStore: store,
+    ),
+    kbRepository: HttpKbRepository(client),
+    briefingRepository: HttpBriefingRepository(client),
   );
 }
 
 class LinverseApp extends StatefulWidget {
-  /// 生产默认入口：四仓储接真实后端（共用 store/client）。
+  /// 生产默认入口：八仓储接真实后端（共用 store/client）。
   /// 测试/预览仍可用默认构造注入假仓储或 Unavailable。
   factory LinverseApp.production({String? initialRoute}) {
     final wiring = createProductionWiring();

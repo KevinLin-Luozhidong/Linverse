@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
@@ -17,6 +19,7 @@ class _FetchTransport implements HttpTransport {
     required Uri uri,
     Map<String, String> headers = const {},
     String? body,
+    List<int>? bodyBytes,
   }) async {
     final requestHeaders = web.Headers();
     headers.forEach((name, value) => requestHeaders.set(name, value));
@@ -25,7 +28,9 @@ class _FetchTransport implements HttpTransport {
       headers: requestHeaders,
       credentials: 'include',
       redirect: 'error',
-      body: body?.toJS,
+      body: bodyBytes != null
+          ? Uint8List.fromList(bodyBytes).toJS
+          : body?.toJS,
     );
     final response = await web.window.fetch(uri.toString().toJS, init).toDart;
     final result = <String, String>{};
@@ -34,9 +39,12 @@ class _FetchTransport implements HttpTransport {
         result[name] = value;
       }).toJS,
     );
+    final buffer = await response.arrayBuffer().toDart;
+    final bytes = buffer.toDart.asUint8List();
     return (
       statusCode: response.status,
-      body: (await response.text().toDart).toDart,
+      body: utf8.decode(bytes, allowMalformed: true),
+      bytes: bytes,
       headers: result,
     );
   }

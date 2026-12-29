@@ -455,15 +455,27 @@ class _BookPageState extends State<BookPage> {
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (m.image != null) ...[
+                              if (m.image != null || m.imageUrl != null) ...[
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Image.memory(
-                                    m.image!.preview ?? m.image!.bytes,
-                                    width: 64,
-                                    height: 64,
-                                    fit: BoxFit.cover,
-                                  ),
+                                  child: m.image != null
+                                      ? Image.memory(
+                                          m.image!.preview ?? m.image!.bytes,
+                                          width: 64,
+                                          height: 64,
+                                          fit: BoxFit.cover,
+                                        )
+                                      : Image.network(
+                                          m.imageUrl!,
+                                          width: 64,
+                                          height: 64,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) =>
+                                              const SizedBox(
+                                                width: 64,
+                                                height: 64,
+                                              ),
+                                        ),
                                 ),
                                 const SizedBox(width: 10),
                               ],
