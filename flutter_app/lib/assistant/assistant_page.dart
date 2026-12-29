@@ -249,7 +249,7 @@ class _AssistantPageState extends State<AssistantPage> {
         BriefingPage.strip(repository: widget.briefingRepository),
         if (chat.switching) const LinearProgressIndicator(),
         if (chat.favoriteId != null)
-          Text('来自收藏 · 继续提问将发送到原会话', style: TextStyle(color: colors.ink2)),
+          Text('来自收藏 · 继续提问将新建会话', style: TextStyle(color: colors.ink2)),
         Expanded(child: LayoutBuilder(builder: chatBody)),
       ],
     );

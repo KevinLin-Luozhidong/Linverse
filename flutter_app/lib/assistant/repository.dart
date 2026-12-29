@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
+import '../api/api_client.dart';
+import '../api/http_api_client.dart';
+import '../auth/repository.dart' show ProfileSessionStore;
+import 'local_store.dart';
 import 'models.dart';
 
 abstract interface class AssistantRepository {
@@ -125,11 +130,26 @@ class _AskFailure implements Exception {
 /// - done.answer 是最终正文（覆盖流式拼接），kbRefs 是核验通过的
 ///   引用、kbCandidates 是未核验候选，分别映射 citations/candidates。
 ///
+/// 会话/收藏/模型列表（2026-12-29 接线，逐项对齐原站）：
+/// - 会话走后端 `/conversations` 系列（api.ts listConversations/
+///   createConversation/getConversation/toggleConversationFavorite/
+///   batchDeleteConversations），星标置顶排序由后端保证；
+/// - 收藏是原站纯前端 localStorage（favs.ts，键
+///   `linverse.favs.<profileId>`，存问题+答案+时间），Web 版读写
+///   同一键与原站共享；收藏动作按问题+答案前 64 字指纹去重；
+/// - 我的模型是原站固定四行（Assistant.tsx MODELS：DeepSeek/
+///   Gemini/OpenAI/自定义），自定义名按设置 aiEndpoint 推断
+///   （api.ts deriveCustomName），本地存过名字优先。
+/// - 存错题走 POST /mistakes（原站 createMistake），科目按引用
+///   书名推断（原站 inferMistakeSubject + 手选下拉，Flutter 暂无
+///   手选 UI，推不出如实失败不静默归科，登记 P1）。
+///
 /// 未接能力（请求模型无对应字段，不静默冒充）：
 /// - historyMsgs 多轮历史、directAnswerTo 语义、status 状态文案、
 ///   notice/searchError/thinkSeconds 等 done 附带信息无 UI 通道，
 ///   notice 只保留在 [lastNotice] 供集成线取用；
-/// - 会话/收藏/模型列表等其余接口仍走 unavailable，属其他线。
+/// - 自填 Key 未接线（aiKeyFor 未注入）：选我的模型提问时后端
+///   拿不到用户 Key，与原站行为有差，登记 P1 待设置线。
 class HttpAssistantRepository extends UnavailableAssistantRepository {
   HttpAssistantRepository({
     required this.transport,
@@ -141,7 +161,20 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     this.modelNameFor,
     this.searchKey,
     this.timeout = const Duration(seconds: 120),
-  });
+    this.client,
+    this.sessionStore,
+    LocalStore? localStore,
+  }) : localStore = localStore ?? createLocalStore();
+
+  /// 会话/设置/错题等 JSON 接口共用客户端（与八仓储同一
+  /// store/client）；为空时这些接口如实 unavailable（测试构造）。
+  final HttpApiClient? client;
+  final ProfileSessionStore? sessionStore;
+  final LocalStore localStore;
+
+  /// 已见消息缓存：收藏/存错题接口只给 conversationId+messageId，
+  /// 正文从 ask 完成与历史加载时留底（原站卡片手里就有正文）。
+  final _seen = <String, AssistantMessage>{};
 
   final AssistantHttpTransport transport;
 
@@ -175,6 +208,308 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   String? lastNotice;
 
   static var _messageSeq = 0;
+
+  Future<String> _pid() async {
+    final id =
+        (await sessionStore?.read())?.profileId ?? profileId()?.trim() ?? '';
+    if (id.isEmpty) throw AssistantFailure.unavailable;
+    return id;
+  }
+
+  HttpApiClient get _api => client ?? (throw AssistantFailure.unavailable);
+
+  /// JSON 接口统一失败口径：ApiError 文案留 lastErrorMessage 诊断，
+  /// UI 只见 AssistantFailure 枚举句（与 ask 一致）。
+  Future<T> _guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on AssistantFailure {
+      rethrow;
+    } on ApiError catch (error) {
+      lastErrorMessage = error.displayMessage;
+      throw AssistantFailure.failed;
+    } catch (_) {
+      throw AssistantFailure.failed;
+    }
+  }
+
+  static ConversationSummary _summary(Object? row) {
+    final map = row as Map;
+    final title = map['title'];
+    return ConversationSummary(
+      '${map['id']}',
+      title is String && title.trim().isNotEmpty ? title : '新会话',
+      starred: map['favorite'] == true || map['favorite'] == 1,
+    );
+  }
+
+  @override
+  Future<List<ConversationSummary>> conversations() => _guard(() async {
+    final data = await _api.get(
+      '/conversations?profileId=${Uri.encodeQueryComponent(await _pid())}',
+    );
+    if (data is! List) throw AssistantFailure.failed;
+    return [
+      for (final row in data)
+        if (row is Map && row['id'] != null) _summary(row),
+    ];
+  });
+
+  @override
+  Future<ConversationSummary> createConversation() => _guard(() async {
+    final data = await _api.post(
+      '/conversations',
+      body: {'profileId': await _pid()},
+    );
+    if (data is! Map || data['id'] == null) throw AssistantFailure.failed;
+    return _summary(data);
+  });
+
+  @override
+  Future<List<AssistantMessage>> messages(String conversationId) =>
+      _guard(() async {
+        final pid = Uri.encodeQueryComponent(await _pid());
+        final data = await _api.get(
+          '/conversations/${Uri.encodeComponent(conversationId)}'
+          '?profileId=$pid',
+        );
+        if (data is! Map || data['messages'] is! List) {
+          throw AssistantFailure.failed;
+        }
+        // 后端消息是 user/assistant 交替行（ChatMsg），Flutter 一轮
+        // 一卡：user 行的问题配下一条 assistant 行的回答与引用。
+        final out = <AssistantMessage>[];
+        var question = '';
+        for (final row in data['messages'] as List) {
+          if (row is! Map) continue;
+          final content = row['content'];
+          if (row['role'] == 'user') {
+            question = content is String ? content : '';
+          } else if (row['role'] == 'assistant') {
+            final meta = row['metadata'];
+            final refs = row['kbRefs'] ?? (meta is Map ? meta['kbRefs'] : null);
+            final candidates =
+                row['kbCandidates'] ??
+                (meta is Map ? meta['kbCandidates'] : null);
+            final message = AssistantMessage(
+              id: '${row['id'] ?? out.length}',
+              question: question,
+              answer: content is String ? content : '',
+              modelName: '',
+              citations: _citations(refs),
+              candidates: _candidates(candidates),
+            );
+            question = '';
+            _seen['$conversationId/${message.id}'] = message;
+            out.add(message);
+          }
+        }
+        if (question.isNotEmpty) {
+          // 只有提问没回答（生成中断）：原站只显示用户气泡，
+          // 这里保留问题、回答留空，不丢数据。
+          out.add(
+            AssistantMessage(
+              id: 'pending:$conversationId:${out.length}',
+              question: question,
+              answer: '',
+              modelName: '',
+            ),
+          );
+        }
+        return out;
+      });
+
+  @override
+  Future<void> setStarred(String conversationId, bool starred) =>
+      _guard(() async {
+        await _api.patch(
+          '/conversations/${Uri.encodeComponent(conversationId)}/favorite',
+          body: {'profileId': await _pid(), 'favorite': starred},
+        );
+      });
+
+  @override
+  Future<void> deleteConversations(Set<String> ids) => _guard(() async {
+    if (ids.isEmpty) return;
+    final pid = await _pid();
+    final list = ids.toList();
+    // 后端批量删除上限 200，超了分批（原站 ids 上限 200 约束）。
+    for (var start = 0; start < list.length; start += 200) {
+      await _api.post(
+        '/conversations/batch-delete',
+        body: {
+          'profileId': pid,
+          'ids': list.sublist(start, math.min(start + 200, list.length)),
+        },
+      );
+    }
+  });
+
+  // ---- 收藏（原站 favs.ts：localStorage 按账号隔离） ----
+
+  String _favKey(String pid) => 'linverse.favs.$pid';
+
+  Future<List<Map<String, Object?>>> _readFavs(String pid) async {
+    try {
+      final raw = await localStore.read(_favKey(pid));
+      final decoded = raw == null ? null : jsonDecode(raw);
+      if (decoded is! List) return [];
+      return [
+        for (final row in decoded)
+          if (row is Map)
+            row.map((key, value) => MapEntry('$key', value)),
+      ];
+    } on FormatException {
+      return [];
+    }
+  }
+
+  Future<void> _writeFavs(String pid, List<Map<String, Object?>> list) =>
+      localStore.write(_favKey(pid), jsonEncode(list));
+
+  static String _fingerprint(String q, String a) =>
+      '$q@@${a.length > 64 ? a.substring(0, 64) : a}';
+
+  @override
+  Future<List<AssistantFavorite>> favorites() async {
+    final pid = await _pid();
+    return [
+      for (final fav in await _readFavs(pid))
+        AssistantFavorite(
+          '${fav['id']}',
+          (fav['q'] as String?)?.trim().isNotEmpty == true
+              ? fav['q'] as String
+              : '收藏的回答',
+          // 原站收藏不记会话，点开就地展开；Flutter 打开收藏继续
+          // 提问会新建会话（登记 P1，不冒充原会话）。
+          conversationId: '',
+          message: AssistantMessage(
+            id: '${fav['id']}',
+            question: fav['q'] as String? ?? '',
+            answer: fav['a'] as String? ?? '',
+            modelName: '',
+          ),
+        ),
+    ];
+  }
+
+  Future<AssistantMessage> _lookup(
+    String conversationId,
+    String messageId,
+  ) async {
+    final cached = _seen['$conversationId/$messageId'];
+    if (cached != null) return cached;
+    await messages(conversationId);
+    return _seen['$conversationId/$messageId'] ??
+        (throw AssistantFailure.failed);
+  }
+
+  @override
+  Future<void> favorite(String conversationId, String messageId) async {
+    final pid = await _pid();
+    final message = await _lookup(conversationId, messageId);
+    final list = await _readFavs(pid);
+    final fp = _fingerprint(message.question, message.answer);
+    if (list.any(
+      (fav) =>
+          _fingerprint(fav['q'] as String? ?? '', fav['a'] as String? ?? '') ==
+          fp,
+    )) {
+      return; // 已收藏：幂等，不重复加（原站指纹判重）
+    }
+    list.insert(0, {
+      'id':
+          '${DateTime.now().millisecondsSinceEpoch}-'
+          '${math.Random().nextInt(0x7fffffff).toRadixString(36)}',
+      'q': message.question,
+      'a': message.answer,
+      'at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await _writeFavs(pid, list);
+  }
+
+  @override
+  Future<void> deleteFavorites(Set<String> ids) async {
+    final pid = await _pid();
+    final list = await _readFavs(pid)
+      ..removeWhere((fav) => ids.contains('${fav['id']}'));
+    await _writeFavs(pid, list);
+  }
+
+  @override
+  Future<void> saveMistake(String conversationId, String messageId) =>
+      _guard(() async {
+        final pid = await _pid();
+        final message = await _lookup(conversationId, messageId);
+        // 原站科目：引用书名只认出一种科目才作默认，认不出请用户
+        // 手选且不静默归数学。Flutter 暂无手选下拉，认不出如实失败。
+        const subjects = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治'];
+        final found = {
+          for (final citation in message.citations)
+            for (final subject in subjects)
+              if (citation.book.contains(subject)) subject,
+        };
+        if (found.length != 1) {
+          lastErrorMessage = '请先选择科目';
+          throw AssistantFailure.failed;
+        }
+        await _api.post(
+          '/mistakes',
+          body: {
+            'profileId': pid,
+            'subject': found.single,
+            'questionText': message.question.isEmpty
+                ? '（AI 问答）'
+                : message.question,
+            'questionImageUrl': '',
+            'answerText': message.answer,
+            'answerImageUrl': '',
+            'reason': '',
+            'mastered': false,
+          },
+        );
+      });
+
+  // ---- 我的模型（原站 Assistant.tsx MODELS 固定四行） ----
+
+  static String _deriveCustomName(String endpoint) {
+    if (endpoint.contains('bigmodel.cn')) return '智谱';
+    if (endpoint.contains('localhost') || endpoint.contains('127.0.0.1')) {
+      return '本地';
+    }
+    if (endpoint.contains('siliconflow')) return '硅基流动';
+    if (endpoint.contains('deepseek')) return 'DeepSeek';
+    if (endpoint.contains('openai')) return 'OpenAI';
+    if (endpoint.contains('googleapis')) return 'Gemini';
+    return '自定义';
+  }
+
+  @override
+  Future<List<ModelOption>> myModels() async {
+    // 没接 JSON 客户端（测试构造）如实 unavailable，不编列表。
+    _api;
+    var customName = (await localStore.read('linverse.customName'))?.trim();
+    if (customName == null || customName.isEmpty) {
+      var endpoint = '';
+      try {
+        final settings = await _api.get(
+          '/settings?profileId=${Uri.encodeQueryComponent(await _pid())}',
+        );
+        if (settings is Map && settings['aiEndpoint'] is String) {
+          endpoint = settings['aiEndpoint'] as String;
+        }
+      } catch (_) {
+        // 设置读不到按原站默认（智谱）显示，不挡模型菜单。
+      }
+      customName = _deriveCustomName(endpoint);
+    }
+    return [
+      (id: 'deepseek', name: 'DeepSeek'),
+      (id: 'gemini', name: 'Gemini'),
+      (id: 'openai', name: 'OpenAI'),
+      (id: 'custom', name: customName),
+    ];
+  }
 
   Uri _uri(String path) {
     final base = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
@@ -407,16 +742,27 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       }
       final notice = json['notice'];
       lastNotice = notice is String && notice.isNotEmpty ? notice : null;
+      final messageId =
+          'local:$conversationId:'
+          '${DateTime.now().microsecondsSinceEpoch}:${_messageSeq++}';
+      final citations = _citations(json['kbRefs']);
+      final candidates = _candidates(json['kbCandidates']);
+      // 正文留底：收藏（本地）/存错题只拿 id 来取，不调服务端
+      // 消息接口（后端 done 不带 messageId，本地临时 ID 只供本机）。
+      _seen['$conversationId/$messageId'] = AssistantMessage(
+        id: messageId,
+        question: request.question,
+        answer: answer,
+        modelName: request.model.name,
+        citations: citations,
+        candidates: candidates,
+      );
       return AssistantDone(
         conversationId: conversationId,
-        // 后端 done 不带 messageId（原站消息也无 id）。本地临时 ID
-        // 只供本机展示/去重，禁止拿去调收藏等服务端接口。
-        messageId:
-            'local:$conversationId:'
-            '${DateTime.now().microsecondsSinceEpoch}:${_messageSeq++}',
+        messageId: messageId,
         text: answer,
-        citations: _citations(json['kbRefs']),
-        candidates: _candidates(json['kbCandidates']),
+        citations: citations,
+        candidates: candidates,
       );
     }
 

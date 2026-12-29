@@ -104,6 +104,10 @@ ProductionWiring createProductionWiring({
       profileId: () => store.profileId,
       headers: () => store.authHeaders,
       baseUrl: assistantBase,
+      // 会话/模型/存错题走同一 JSON 客户端与会话 store；
+      // 收藏走本地存储（Web 与原站共用 localStorage 键）。
+      client: client,
+      sessionStore: store,
     ),
     toolsRepository: HttpToolsRepository(client, sessionStore: store),
     dictionaryRepository: HttpDictionaryRepository(
