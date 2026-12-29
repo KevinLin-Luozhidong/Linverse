@@ -20,13 +20,26 @@ abstract final class AppTheme {
         error: Tokens.red,
       ),
       scaffoldBackgroundColor: colors.bg,
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
+      navigationRailTheme: const NavigationRailThemeData(
+        backgroundColor: Colors.transparent,
+      ),
       fontFamilyFallback: const ['NotoSansSC'],
       // 原站 .tabbar/.tab：64 高、玻璃底、无选中药丸，选中蓝+600，未选 ink3，11px
       navigationBarTheme: NavigationBarThemeData(
         height: Tokens.tabHeight,
-        backgroundColor: brightness == Brightness.dark
-            ? const Color.fromRGBO(16, 27, 49, .58)
-            : const Color.fromRGBO(255, 255, 255, .62),
+        // 底色由 GlassBar(G1 blur+saturate+高光+noise) 提供，这里透明
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         indicatorColor: Colors.transparent,
         elevation: 0,
         iconTheme: WidgetStateProperty.resolveWith(

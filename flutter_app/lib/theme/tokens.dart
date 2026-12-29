@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+/// 玻璃调色板：数值逐项抄原站 frontend/src/styles.css 变量
+/// （浅色 64 行、深色 85/101 行，2026-12-29 液态玻璃改造核对）。
+/// card=G2 底、bar=G1 底、edge=G1/G2 边、input=输入凹槽底，
+/// 旧字段名保留兼容既有调用；g3/hi/edgeA-D/segOn/solid/page 为新增档位。
 typedef GlassPalette = ({
   Color bg,
   Color ink,
@@ -15,9 +19,20 @@ typedef GlassPalette = ({
   Color barShadow,
   Color cardShadow,
   List<Color> glows,
+  Color g3,
+  Color g3Edge,
+  Color hi,
+  Color hi3,
+  Color edgeA,
+  Color edgeB,
+  Color edgeC,
+  Color edgeD,
+  Color segOn,
+  Color solid,
+  Color page,
+  Color shadow3,
 });
 
-/// K1: hidden_files/stage1-k1/baseline-token-env-freeze.md 第二章。
 abstract final class Tokens {
   static const GlassPalette light = (
     line: Color.fromRGBO(101, 134, 190, .25),
@@ -27,11 +42,11 @@ abstract final class Tokens {
     input: Color.fromRGBO(255, 255, 255, .85),
     barShadow: Color.fromRGBO(31, 64, 140, .10),
     cardShadow: Color.fromRGBO(31, 64, 140, .07),
+    // body::before 三团光晕原值（蓝 .22 / 天蓝 .28 / 紫 .16）
     glows: [
-      Color.fromRGBO(59, 130, 246, .34),
-      Color.fromRGBO(139, 92, 246, .30),
-      Color.fromRGBO(34, 211, 238, .26),
-      Color.fromRGBO(245, 158, 11, .16),
+      Color.fromRGBO(59, 130, 246, .22),
+      Color.fromRGBO(125, 211, 252, .28),
+      Color.fromRGBO(167, 139, 250, .16),
     ],
     bg: Color(0xffeef4ff),
     ink: Color(0xff0f1b2d),
@@ -39,6 +54,18 @@ abstract final class Tokens {
     ink3: Color(0xff8fa0ba),
     blue: Color(0xff3b82f6),
     blueDeep: Color(0xff2563eb),
+    g3: Color.fromRGBO(255, 255, 255, .78),
+    g3Edge: Color.fromRGBO(255, 255, 255, .78),
+    hi: Color.fromRGBO(255, 255, 255, .90),
+    hi3: Color.fromRGBO(255, 255, 255, .95),
+    edgeA: Color.fromRGBO(255, 255, 255, .90),
+    edgeB: Color.fromRGBO(255, 255, 255, .15),
+    edgeC: Color.fromRGBO(255, 255, 255, .05),
+    edgeD: Color.fromRGBO(255, 255, 255, .50),
+    segOn: Color.fromRGBO(255, 255, 255, .95),
+    solid: Color.fromRGBO(255, 255, 255, .95),
+    page: Color.fromRGBO(238, 244, 255, .92),
+    shadow3: Color.fromRGBO(31, 64, 140, .16),
   );
   static const GlassPalette dark = (
     line: Color.fromRGBO(148, 178, 230, .16),
@@ -49,10 +76,9 @@ abstract final class Tokens {
     barShadow: Color.fromRGBO(0, 0, 0, .35),
     cardShadow: Color.fromRGBO(0, 0, 0, .25),
     glows: [
-      Color.fromRGBO(91, 155, 255, .30),
-      Color.fromRGBO(139, 92, 246, .26),
-      Color.fromRGBO(34, 211, 238, .16),
-      Color.fromRGBO(245, 158, 11, .10),
+      Color.fromRGBO(91, 155, 255, .20),
+      Color.fromRGBO(34, 211, 238, .10),
+      Color.fromRGBO(139, 92, 246, .14),
     ],
     bg: Color(0xff0b1426),
     ink: Color(0xffeaf1fb),
@@ -60,6 +86,18 @@ abstract final class Tokens {
     ink3: Color(0xff5f7190),
     blue: Color(0xff5b9bff),
     blueDeep: Color(0xff8db6ff),
+    g3: Color.fromRGBO(16, 27, 49, .72),
+    g3Edge: Color.fromRGBO(255, 255, 255, .10),
+    hi: Color.fromRGBO(255, 255, 255, .10),
+    hi3: Color.fromRGBO(255, 255, 255, .12),
+    edgeA: Color.fromRGBO(255, 255, 255, .22),
+    edgeB: Color.fromRGBO(255, 255, 255, .04),
+    edgeC: Color.fromRGBO(255, 255, 255, .02),
+    edgeD: Color.fromRGBO(255, 255, 255, .12),
+    segOn: Color.fromRGBO(255, 255, 255, .16),
+    solid: Color.fromRGBO(16, 27, 49, .95),
+    page: Color.fromRGBO(9, 15, 29, .94),
+    shadow3: Color.fromRGBO(0, 0, 0, .42),
   );
   static GlassPalette palette(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? dark : light;
@@ -71,11 +109,13 @@ abstract final class Tokens {
         blurRadius: bar ? 32 : 16,
       );
 
+  /// body::before 光晕几何：520px at 8% -4% / 460px at 100% 38% /
+  /// 560px at 0% 100%，transparent 70%。Flutter RadialGradient 的
+  /// radius 以短边为基准，390 宽手机上 520/390≈1.33。
   static const glowLayers = [
-    (center: Alignment(-.88, -1.12), radius: 760 / 390, stop: .68),
-    (center: Alignment(1.04, -.4), radius: 680 / 390, stop: .68),
-    (center: Alignment(-1.08, 1.08), radius: 720 / 390, stop: .68),
-    (center: Alignment(.76, 1.16), radius: 560 / 390, stop: .70),
+    (center: Alignment(-.84, -1.08), radius: 520 / 390, stop: .70),
+    (center: Alignment(1, -.24), radius: 460 / 390, stop: .70),
+    (center: Alignment(-1, 1), radius: 560 / 390, stop: .70),
   ];
 
   static LinearGradient gradient140(List<Color> colors, {bool orb = false}) =>
