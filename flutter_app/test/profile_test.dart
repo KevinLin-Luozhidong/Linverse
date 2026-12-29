@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
@@ -65,6 +67,12 @@ class FakeProfileRepository
   int statsCalls = 0;
   int checkins = 0;
 
+  /// 打卡接口挂起开关：乐观更新测试用（接口没回来按钮就该变已打卡）。
+  Completer<void>? checkinGate;
+
+  /// 打卡接口失败开关：回滚测试用。
+  bool failCheckin = false;
+
   static String _day(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -117,6 +125,8 @@ class FakeProfileRepository
   @override
   Future<void> checkin() async {
     checkins++;
+    if (checkinGate != null) await checkinGate!.future;
+    if (failCheckin) throw Exception('打卡失败');
   }
 }
 
@@ -233,6 +243,35 @@ void main() {
     }
     await tester.tapBack();
     expect(find.text('学习打卡'), findsOneWidget);
+  });
+
+  testWidgets('打卡乐观更新：接口没回来按钮先变已打卡，成功后提示', (tester) async {
+    final repository = FakeProfileRepository()..checkinGate = Completer<void>();
+    await tester.openProfile(repository);
+    final target = find.text('每日打卡').last;
+    await tester.ensureVisible(target);
+    await tester.settle();
+    await tester.tap(target);
+    await tester.pump();
+    // 接口还挂着：按钮已是已打卡（不卡在「打卡中…」），成功提示还没出
+    expect(find.text('✓ 今日已打卡'), findsOneWidget);
+    expect(find.text('打卡中…'), findsNothing);
+    expect(find.text('打卡成功'), findsNothing);
+    repository.checkinGate!.complete();
+    await tester.settle();
+    expect(repository.checkins, 1);
+    expect(find.text('打卡成功'), findsOneWidget);
+    expect(find.text('✓ 今日已打卡'), findsOneWidget);
+  });
+
+  testWidgets('打卡失败回滚：按钮回到每日打卡并提示打卡失败', (tester) async {
+    final repository = FakeProfileRepository()..failCheckin = true;
+    await tester.openProfile(repository);
+    await tester.selectLabel('每日打卡');
+    expect(repository.checkins, 1);
+    expect(find.text('打卡失败'), findsOneWidget);
+    expect(find.text('✓ 今日已打卡'), findsNothing);
+    expect(find.text('每日打卡'), findsWidgets);
   });
 
   testWidgets('退出后返回及切换标签均不展示旧资料和统计', (tester) async {

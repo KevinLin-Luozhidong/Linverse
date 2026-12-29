@@ -507,11 +507,32 @@ class _ProfilePageState extends State<ProfilePage>
       _toast('打卡失败');
       return;
     }
-    setState(() => _checkinBusy = true);
+    // 乐观更新（与原站同款）：点了立刻变「✓ 今日已打卡」+ 统计先 +1，
+    // 不等接口回来（冷启动时接口要几秒，以前按钮一直停在「打卡中…」）；
+    // 接口失败回滚按钮与统计并按原站文案提示。连续天数口径：今天未打卡时
+    // 后端 streak 从昨天数，所以乐观值 = streak+1（0 变 1）。
+    final prevStats = _stats;
+    final today = _todayKey();
+    setState(() {
+      _checkinBusy = true;
+      _checkinDone = true;
+      if (prevStats != null) {
+        _stats = ProfileStats(
+          streakDays: prevStats.streakDays + 1,
+          mistakeCount: prevStats.mistakeCount,
+          masteredMistakeCount: prevStats.masteredMistakeCount,
+          noteCount: prevStats.noteCount,
+          wordCount: prevStats.wordCount,
+          checkinDays: prevStats.checkinDays + 1,
+          recentCheckins: prevStats.recentCheckins.contains(today)
+              ? prevStats.recentCheckins
+              : [...prevStats.recentCheckins, today],
+        );
+      }
+    });
     try {
       await source.checkin();
       if (!mounted) return;
-      setState(() => _checkinDone = true);
       _toast('打卡成功');
       // 打完立刻重拉统计，连续天数和 7 天圆点当场点亮（原站同款）
       unawaited(
@@ -528,7 +549,14 @@ class _ProfilePageState extends State<ProfilePage>
             .catchError((Object _) {}),
       );
     } catch (e) {
-      if (mounted) _toast(_errText(e, '打卡失败'));
+      // 回滚乐观更新，按钮回到可打卡状态（原站失败文案提示）
+      if (mounted) {
+        setState(() {
+          _checkinDone = false;
+          _stats = prevStats;
+        });
+        _toast(_errText(e, '打卡失败'));
+      }
     } finally {
       if (mounted) setState(() => _checkinBusy = false);
     }

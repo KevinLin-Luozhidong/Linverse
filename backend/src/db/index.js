@@ -25,7 +25,10 @@ const path = require('path');
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL, // 没配也不炸：用到时才真正连库
   max: 5, // 单实例最大连接数
-  idleTimeoutMillis: 10000, // 空闲 10 秒就回收
+  // 空闲 30 秒回收（原 10 秒）：用户在页面停留十几秒再点打卡，
+  // 旧设置下连接已被回收、要重走 TLS+pooler 建连才轮到查询；
+  // 30 秒与鉴权缓存 TTL 对齐，实例数少、占连接数可控
+  idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000, // 连不上 10 秒就报错，不无限卡住
   // 语句级超时：以前只有建连超时，慢查询能无限拖住请求；单条 SQL 超 30 秒就报错，
   // 兜底不让一条慢查询拖垮整个 serverless 函数（正常查询都在毫秒级，30 秒很宽松）
@@ -350,8 +353,8 @@ async function query(text, params) {
 // 建表（幂等）：serverless 冷启动 / 本地启动时调一次
 // 返回 true=建表成功（或表已存在），false=失败
 // 注意两点：
-//  1. 建表语句拆成一条一条单独执行——哪张表失败日志里直接点名，
-//     也避开某些连接池对"多语句拼成一串"的解析 quirks；
+//  1. 建表整串单趟多语句执行（冷启动少 51 趟往返）；失败才回退逐条，
+//     逐条时哪张表失败日志里直接点名，也避开连接池多语句解析 quirks；
 //  2. 失败不抛错（只打日志），调用方根据返回值决定下次请求是否重试。
 let _initPromise = null;
 function initDb() {
@@ -370,8 +373,20 @@ function initDb() {
       console.error('[db] 版本化迁移失败，已降级为 SCHEMA_SQL 兜底 →', err.message);
     }
     // 第二步：SCHEMA_SQL 兜底（IF NOT EXISTS，幂等）
-    // 按分号切出每条 CREATE TABLE，逐条执行（语句里没有函数体，不会有多余的分号）
+    // 整串一条多语句查询发出去（2026-12-29 优化）：以前按分号切成 52 条
+    // 逐条串行执行，冷启动每个新实例都要先跑 52 趟数据库往返才轮到
+    // 用户请求，打卡这类小接口冷启动时就卡在「打卡中…」。
+    // 无参数时 pg 走 simple query 协议，多语句一趟执行；
+    // 万一失败（某条真有问题或 pooler 对多语句有 quirk），
+    // 回退到逐条执行定位是哪张表，并以逐条结果为准。
     const statements = SCHEMA_SQL.split(';').map((s) => s.trim()).filter(Boolean);
+    try {
+      await pool.query(SCHEMA_SQL);
+      console.log('[db] 建表检查完成（单趟多语句），共', statements.length, '条语句');
+      return true;
+    } catch (err) {
+      console.error('[db] 单趟建表失败，回退逐条执行定位 →', err.message);
+    }
     for (const sql of statements) {
       const firstLine = sql.split('\n')[0]; // 日志里只打印 CREATE TABLE xxx 这一行
       try {

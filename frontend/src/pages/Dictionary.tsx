@@ -489,17 +489,21 @@ export default function Dictionary({ profileId }: { profileId: string | null }) 
     } finally { setDelVocabBusyId(null) }
   }
 
-  // 每日打卡（与个人中心页同款：打卡中禁用 + 进行中文案，防连点）
+  // 每日打卡（与个人中心页同款：乐观更新点了立刻变已打卡，失败回滚；busy 防连点）
   const doCheckin = async () => {
-    if (!profileId || checkinBusy) return
+    if (!profileId || checkinBusy || checkinDone) return
     setCheckinBusy(true)
+    const today = new Date().toISOString().slice(0, 10)
+    setCheckinDone(true)
+    localStorage.setItem(checkinDateKey(profileId), today)
     try {
       await checkin(profileId)
-      const today = new Date().toISOString().slice(0, 10)
-      localStorage.setItem(checkinDateKey(profileId), today)
-      setCheckinDone(true)
       setToast('打卡成功')
     } catch (e) {
+      setCheckinDone(false)
+      if (localStorage.getItem(checkinDateKey(profileId)) === today) {
+        localStorage.removeItem(checkinDateKey(profileId))
+      }
       setToast(e instanceof Error ? e.message : '打卡失败')
     } finally { setCheckinBusy(false) }
   }

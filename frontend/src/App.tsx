@@ -151,13 +151,23 @@ export default function App() {
     if (!profileId || sidebarCheckinBusy) return
     if (checkedToday) { goTab('me'); return } // 已打卡：点一下去个人中心看详情
     setSidebarCheckinBusy(true)
+    // 乐观更新（与个人中心同款）：点了立刻变已打卡 + 连续天数先 +1，
+    // 不等接口回来；失败回滚并提示，成功用服务端 streak 校准
+    const today = new Date().toISOString().slice(0, 10)
+    const prevStreak = streakDays
+    setCheckedToday(true)
+    localStorage.setItem(checkinDateKey(profileId), today)
+    if (prevStreak !== null) setStreakDays(prevStreak + 1)
     try {
       const r = await checkin(profileId)
-      localStorage.setItem(checkinDateKey(profileId), new Date().toISOString().slice(0, 10))
-      setCheckedToday(true)
       if (typeof r.streakDays === 'number') setStreakDays(r.streakDays)
       setToast('打卡成功')
     } catch (e) {
+      setCheckedToday(false)
+      if (localStorage.getItem(checkinDateKey(profileId)) === today) {
+        localStorage.removeItem(checkinDateKey(profileId))
+      }
+      setStreakDays(prevStreak)
       setToast(e instanceof Error ? e.message : '打卡失败')
     } finally {
       setSidebarCheckinBusy(false)
@@ -407,7 +417,7 @@ export default function App() {
               {streakDays === null ? '每日打卡' : `连续打卡 ${streakDays} 天`}
             </span>
             <span className="sidebar-checkin-sub">
-              {sidebarCheckinBusy ? '打卡中…' : checkedToday ? '✓ 今日已打卡' : '今日未打卡，点一下打卡'}
+              {checkedToday ? '✓ 今日已打卡' : sidebarCheckinBusy ? '打卡中…' : '今日未打卡，点一下打卡'}
             </span>
           </span>
         </button>
