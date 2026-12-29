@@ -9,6 +9,7 @@ import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/assistant/repository.dart';
 import 'package:linverse_app/pdf/pdf_page.dart';
 import 'package:linverse_app/pdf/pdf_source.dart';
+import 'package:linverse_app/platform/local_storage.dart';
 import 'package:linverse_app/platform/platform_adapter.dart';
 
 import 'fake_assistant.dart';
@@ -60,6 +61,11 @@ void main() {
   setUp(() {
     fake = FakeAssistant();
     addTearDown(fake.dispose);
+    // 三开关现读本机存储，隔离上一轮/其他测试文件写下的状态。
+    final storage = createLocalStorage();
+    storage.write('linverse.deepThink', '0');
+    storage.write('linverse.webSearch', '0');
+    storage.write('linverse.useKb', '1');
   });
 
   testWidgets('默认空态与建议直接发送，未接入不假成功', (tester) async {
@@ -169,7 +175,8 @@ void main() {
   testWidgets('流式增量、直接回答跳过、失败无重试与最终回答', (tester) async {
     await tester.start(repository: fake);
     await tester.ask('原问题');
-    expect(find.text('正在回答…'), findsOneWidget);
+    // 流式状态行照原站 streamStatus，发送即「正在思考…」。
+    expect(find.text('正在思考…'), findsOneWidget);
     fake.streams.single.add(const AssistantToken('甲'));
     await tester.pump();
     expect(find.text('甲'), findsOneWidget);

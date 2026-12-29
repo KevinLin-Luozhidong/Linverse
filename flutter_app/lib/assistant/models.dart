@@ -164,6 +164,11 @@ class AssistantMessage {
     this.candidates = const [],
     this.sources = const [],
     this.citationStatus,
+    this.thinkSeconds = 0,
+    this.deepThink = false,
+    this.webSearched = false,
+    this.kbUsed = false,
+    this.fallback = false,
   });
 
   final String id;
@@ -177,6 +182,58 @@ class AssistantMessage {
   /// 原站 citationStatus：verified/unverified/none；候选块只在
   /// 无已核验引用且 unverified 时展示（Assistant.tsx:377）。
   final String? citationStatus;
+
+  /// 原站 ChatMsg 耗时标注字段（api.ts:91/94 done 事件带回，
+  /// Assistant.tsx:1020/1055 落到消息上）：thinkSeconds 为 0 不显示，
+  /// deepThink 决定「已深度思考」还是「用时」（thinkLabel，
+  /// Assistant.tsx:471-475）。历史消息原站不还原这组字段
+  /// （openConv 只还原引用），故默认全关、历史卡无此行。
+  final num thinkSeconds;
+  final bool deepThink;
+  final bool webSearched;
+  final bool kbUsed;
+  final bool fallback;
+
+  /// 回答完成后的 .ans-think 文案：原站 Assistant.tsx:1466-1470
+  /// 四项 filter(Boolean).join(' · ') 逐字照抄，顺序不可换。
+  String get thinkText => [
+    if (webSearched) '已联网搜索',
+    if (kbUsed) '已查课本',
+    if (fallback) '备用模型回答',
+    if (thinkSeconds != 0)
+      deepThink
+          ? '已深度思考 · ${_secondsText(thinkSeconds)} 秒'
+          : '用时 ${_secondsText(thinkSeconds)} 秒',
+  ].join(' · ');
+}
+
+/// JS 模板串插值口径：整数秒不带小数点（3 而非 3.0），
+/// 小数原样（1.2）。
+String _secondsText(num value) =>
+    value == value.roundToDouble() ? '${value.toInt()}' : '$value';
+
+/// 原站 splitKnowledge（Assistant.tsx:158-170）：把正文里
+/// 「相关知识点：A、B」行拆出单独渲染，知识点按 、，, 切分；
+/// 冒号后为空的行不拆、留在正文。
+({String body, List<String> know}) splitKnowledge(String text) {
+  final know = <String>[];
+  final rest = <String>[];
+  final lineRe = RegExp(r'^相关知识点[:：]\s*(.*)');
+  for (final line in text.split('\n')) {
+    final match = lineRe.firstMatch(line.trim());
+    if (match != null && match.group(1)!.isNotEmpty) {
+      know.addAll(
+        match
+            .group(1)!
+            .split(RegExp(r'[、，,]'))
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty),
+      );
+    } else {
+      rest.add(line);
+    }
+  }
+  return (body: rest.join('\n'), know: know);
 }
 
 class AssistantRequest {
@@ -222,6 +279,13 @@ class AssistantToken extends AssistantEvent {
   final String text;
 }
 
+/// 原站 SSE status 事件（api.ts askStream onStatus）：流式进行中
+/// 的状态文案（正在查课本/正在回答…），显示在 .ans-think 行。
+class AssistantStatus extends AssistantEvent {
+  const AssistantStatus(this.text);
+  final String text;
+}
+
 class AssistantDone extends AssistantEvent {
   const AssistantDone({
     required this.conversationId,
@@ -232,6 +296,10 @@ class AssistantDone extends AssistantEvent {
     this.sources = const [],
     this.citationStatus,
     this.typewriter = false,
+    this.thinkSeconds = 0,
+    this.webSearched = false,
+    this.kbUsed = false,
+    this.fallback = false,
   });
 
   final String conversationId;
@@ -245,6 +313,13 @@ class AssistantDone extends AssistantEvent {
   /// 整段回落 ask 的回答走打字机（原站 TypeMsg：6 字/28ms，
   /// 直接回答跳过显全文）；流式回答不走打字机、无直接回答按钮。
   final bool typewriter;
+
+  /// done 事件附带标注（api.ts:94 AskResult）：耗时/联网/查课本/
+  /// 备用模型，贯通到 AssistantMessage 拼 .ans-think 行。
+  final num thinkSeconds;
+  final bool webSearched;
+  final bool kbUsed;
+  final bool fallback;
 }
 
 class AssistantError extends AssistantEvent {

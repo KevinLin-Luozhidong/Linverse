@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../platform/local_storage.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 
@@ -604,20 +606,70 @@ const _quotes = [
 ];
 
 class DailyQuote extends StatefulWidget {
-  const DailyQuote({super.key});
+  const DailyQuote({super.key, this.localStorage});
+
+  /// 本机键值存储；为空时用平台实现（Web 与原站共用 localStorage）。
+  final LocalStorage? localStorage;
 
   @override
   State<DailyQuote> createState() => _DailyQuoteState();
 }
 
+/// JS Date.toDateString() 同格式（原站 linverse.quote 的 date 字段，
+/// 如 'Tue Dec 29 2026'），Web 版与原站共用同一键时互认当天选择。
+String _jsDateString(DateTime d) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${weekdays[d.weekday - 1]} ${months[d.month - 1]} ${d.day} ${d.year}';
+}
+
 class _DailyQuoteState extends State<DailyQuote> {
-  // 原站另有 localStorage 记住当天选择；Flutter 侧暂无持久化接线（P1）。
-  int idx = DateTime.now().day % _quotes.length;
+  late final LocalStorage _storage =
+      widget.localStorage ?? createLocalStorage();
+
+  // 原站 components.tsx DailyQuote：先读 localStorage linverse.quote
+  // 记住的当天选择（date 是今天才用），没有才按日期取一句。
+  late int idx = _initialIndex();
+
+  int _initialIndex() {
+    try {
+      final saved = _storage.read('linverse.quote');
+      if (saved != null) {
+        final decoded = jsonDecode(saved);
+        if (decoded is Map &&
+            decoded['date'] == _jsDateString(DateTime.now()) &&
+            decoded['i'] is num) {
+          return (decoded['i'] as num).toInt() % _quotes.length;
+        }
+      }
+    } catch (_) {}
+    return DateTime.now().day % _quotes.length;
+  }
 
   void refresh() {
     var n = math.Random().nextInt(_quotes.length);
     if (n == idx) n = (n + 1) % _quotes.length;
     setState(() => idx = n);
+    // 记住当天选择（原站 refresh 写 linverse.quote）
+    try {
+      _storage.write(
+        'linverse.quote',
+        jsonEncode({'date': _jsDateString(DateTime.now()), 'i': n}),
+      );
+    } catch (_) {}
   }
 
   @override
@@ -642,7 +694,10 @@ class _DailyQuoteState extends State<DailyQuote> {
 
 /// .tools-quote-fixed：顶边线 + G1 玻璃底 + padding-bottom 6。
 class ToolsQuoteBar extends StatelessWidget {
-  const ToolsQuoteBar({super.key});
+  const ToolsQuoteBar({super.key, this.localStorage});
+
+  /// 本机键值存储（透传给 DailyQuote）；为空时用平台实现。
+  final LocalStorage? localStorage;
 
   @override
   Widget build(BuildContext context) => DefaultTextStyle.merge(
@@ -654,11 +709,11 @@ class ToolsQuoteBar extends StatelessWidget {
   );
 
   Widget _build(BuildContext context) {
-    return const GlassBar(
+    return GlassBar(
       topBorder: true,
       child: Padding(
-        padding: EdgeInsets.only(top: 1, bottom: 6),
-        child: DailyQuote(),
+        padding: const EdgeInsets.only(top: 1, bottom: 6),
+        child: DailyQuote(localStorage: localStorage),
       ),
     );
   }

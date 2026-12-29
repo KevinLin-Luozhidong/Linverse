@@ -17,10 +17,12 @@ library;
 
 import 'repository.dart';
 
-/// 「让 X 讲讲」的当前模型输入。宿主每次 build 现传最新值
-/// （模型切换/深度思考开关/自定义模型名改动后重建本页，
-/// 按钮名立刻跟着变；原站靠 focus/storage 强制重渲染，
-/// Flutter 侧靠宿主的 ValueListenableBuilder 等重建）。
+/// 「让 X 讲讲」的当前模型输入。宿主传当前供应商即可；
+/// 深度思考与存的模型名由诊断页每次 build 现读本机存储
+/// （原站 Diagnosis.tsx:151-152 每次渲染现读 localStorage
+/// linverse.deepThink + getAiModel，靠 focus/storage 重渲染；
+/// Flutter 侧同口径现读，宿主传的值只作存储无记录时的兜底，
+/// 解析口径见 [resolveDiagnosisAskModel]）。
 class DiagnosisAskModel {
   const DiagnosisAskModel({
     required this.providerId,
@@ -49,6 +51,48 @@ class DiagnosisAskModel {
     providerId: providerId,
     storedModelName: storedModelName,
     deepThink: deepThink,
+  );
+}
+
+/// 把宿主传参 + 本机存储现读值解析成最终按钮名输入（原站口径）：
+/// - 深度思考：存储 linverse.deepThink=='1' 即开（原站只认存储），
+///   宿主显式传 true 也算开（助手开关尚未写存储时的兜底）。
+/// - 模型名：存储 aiModelsByProfile 里的原值优先（原站 getAiModel）；
+///   存储没记录时才用宿主传的 [DiagnosisAskModel.storedModelName]，
+///   但 custom 传进来的若是供应商类名（与本机 customName 相同，
+///   如「智谱」/「自定义」——模型菜单 custom 行没存模型名时主名
+///   显示类名），那不是模型名，丢弃走 glm-4v-flash 兜底
+///   （Diagnosis.tsx:156-160 明说不能用类名）。
+DiagnosisAskModel resolveDiagnosisAskModel(
+  DiagnosisAskModel host, {
+  required bool storedDeepThink,
+  String? rawStoredModelName,
+  String? customName,
+}) {
+  final raw = rawStoredModelName?.trim();
+  var stored = (raw != null && raw.isNotEmpty) ? raw : host.storedModelName;
+  // 供应商类名全集（api.ts deriveCustomName 的全部输出 + 用户自设名）：
+  // 存储没记录时宿主传来这些，只可能是菜单类名，不是模型名。
+  const classNames = {
+    '智谱',
+    '本地',
+    '硅基流动',
+    'DeepSeek',
+    'OpenAI',
+    'Gemini',
+    '自定义',
+  };
+  if (host.providerId == 'custom' &&
+      (raw == null || raw.isEmpty) &&
+      stored != null &&
+      (classNames.contains(stored.trim()) ||
+          (customName != null && stored.trim() == customName.trim()))) {
+    stored = null;
+  }
+  return DiagnosisAskModel(
+    providerId: host.providerId,
+    storedModelName: stored,
+    deepThink: host.deepThink || storedDeepThink,
   );
 }
 

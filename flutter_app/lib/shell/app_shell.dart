@@ -192,10 +192,10 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
   late final Set<AppTab> _visited;
   ShellMeView _meView = ShellMeView.profile;
 
-  /// 个人中心页重挂载计数：原站 goMeView('settings') 用 settingsKey
-  /// 强制 Settings 重挂载回初级菜单、Profile active 时重拉数据；
-  /// flutter 个人中心是单页三视图，只能整页重挂载近似（见报告缺口）。
-  int _meNonce = 0;
+  /// 设置重置计数（原站 App.tsx settingsKey）：点「设置」递增，
+  /// ProfilePage 只重置设置子页回初级菜单，不整页重挂载
+  /// （原站 Profile/Report 常驻不卸载，统计状态不丢）。
+  int _settingsNonce = 0;
   bool _desktopCheckinLoaded = false;
 
   void _maybeLoadCheckin(bool desktop) {
@@ -245,15 +245,13 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
     final prev = _tab;
     setState(() {
       _visited.add(next);
+      // 重复点个人中心 / 离开个人中心都回主页（原站 goMeView('profile')），
+      // 不重挂载：回主页时 ProfilePage 靠 active 变真原地刷新统计。
       if (next == AppTab.me && prev == AppTab.me) {
         _meView = ShellMeView.profile;
-        _meNonce++;
       }
       if (next != AppTab.me) {
         _meView = ShellMeView.profile;
-        // 离开个人中心重挂载：回主页 + 重拉（原站 Profile active 重拉），
-        // 也保证页内进入设置/报告后切走再回来落在主页。
-        if (prev == AppTab.me) _meNonce++;
       }
       _tab = next;
     });
@@ -263,11 +261,11 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
   }
 
   /// 原站 goMeView：点子项切二级页；点「设置」永远回初级菜单
-  /// （settingsKey 重挂载），flutter 整页重挂载近似。
+  /// （原站 settingsKey 只重挂载 Settings，本页只重置设置子页）。
   void _goMeView(ShellMeView view) {
     setState(() {
       _meView = view;
-      _meNonce++;
+      if (view == ShellMeView.settings) _settingsNonce++;
     });
   }
 
@@ -399,8 +397,9 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
             key: const ValueKey('shell-me'),
             child: SafeArea(
               child: ProfilePage(
-                key: ValueKey('me-$_meNonce'),
                 view: _meView.name,
+                active: _tab == AppTab.me && _meView == ShellMeView.profile,
+                settingsNonce: _settingsNonce,
                 authRepository: widget.authRepository,
                 repository: widget.profileRepository,
                 preferences: widget.preferences,
@@ -500,15 +499,20 @@ class _TabOverlayState extends State<TabOverlay> with _CheckinMixin {
       fit: StackFit.expand,
       children: [
         const GlassBackground(),
+        // 覆盖层不在 Scaffold 内：不包 Material，子页 Text 会继承
+        // 框架错误 DefaultTextStyle（黄下划线，设置页实测）。
         Positioned.fill(
-          child: desktop
-              ? Row(
-                  children: [
-                    sidebar,
-                    Expanded(child: widget.child),
-                  ],
-                )
-              : widget.child,
+          child: Material(
+            type: MaterialType.transparency,
+            child: desktop
+                ? Row(
+                    children: [
+                      sidebar,
+                      Expanded(child: widget.child),
+                    ],
+                  )
+                : widget.child,
+          ),
         ),
         if (!desktop)
           Positioned(

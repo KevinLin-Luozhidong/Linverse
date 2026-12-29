@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../formula/formula.dart';
+import '../platform/local_storage.dart';
+import '../profile/settings_local.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -55,17 +58,23 @@ class DiagnosisPage extends StatefulWidget {
     this.repository = const UnavailableDiagnosisRepository(),
     this.askModel,
     this.modelName,
+    this.localStorage,
     required this.onExplain,
     this.onOpenTextbook,
   });
 
   final DiagnosisRepository repository;
 
-  /// 「让 X 讲讲」的当前模型（供应商/存的模型名/深度思考），
-  /// 按钮名按原站口径实时算（[DiagnosisAskModel.displayName]）；
-  /// 宿主在模型/深度思考/自定义模型名变化时重建本页即可，
+  /// 「让 X 讲讲」的当前模型（供应商必填；存的模型名/深度思考
+  /// 本页每次 build 现读本机存储，见 [localStorage]，宿主传的值
+  /// 只作存储无记录时的兜底）。按钮名按原站口径实时算，
   /// 本页 State（答题/结果）不因重建丢失。
   final DiagnosisAskModel? askModel;
+
+  /// 本机键值存储；为空时用平台实现（Web 与原站共用 localStorage）。
+  /// 深度思考读 linverse.deepThink、模型名读 aiModelsByProfile 原值，
+  /// 与原站 Diagnosis.tsx 每次渲染现读 localStorage 同口径。
+  final LocalStorage? localStorage;
 
   /// 旧接线兼容：宿主直接传算好的按钮名。传了 [askModel] 时
   /// 以 askModel 为准；宿主改传 askModel 后此字段可删。
@@ -80,7 +89,8 @@ class DiagnosisPage extends StatefulWidget {
   /// [DiagnosisOpenTextbookCallback] 契约（宿主开 PDF 浮层）。
   final DiagnosisOpenTextbookCallback? onOpenTextbook;
 
-  /// 「让 X 讲讲」按钮里的 X（每次 build 现读，不写死）。
+  /// 「让 X 讲讲」按钮里的 X（只按宿主传参算，不读存储；
+  /// 页面实际显示走 State 现读存储后的解析值，见 _askModelName）。
   String get askModelName {
     final ask = askModel;
     if (ask != null) return ask.displayName;
@@ -131,6 +141,39 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
   int _loadToken = 0;
   Timer? _toastTimer;
   final _scroll = ScrollController();
+  SettingsLocal get _local =>
+      SettingsLocal(widget.localStorage ?? createLocalStorage());
+
+  /// 「让 X 讲讲」按钮名：每次 build 现读本机存储解析
+  /// （原站 Diagnosis.tsx:151-165 现读 linverse.deepThink +
+  /// getAiModel；custom 类名传参丢弃走 glm-4v-flash 兜底）。
+  String get _askModelName {
+    final ask = widget.askModel;
+    if (ask == null) return widget.askModelName;
+    return resolveDiagnosisAskModel(
+      ask,
+      storedDeepThink: _local.deepThink,
+      rawStoredModelName: _rawStoredModelName(ask.providerId),
+      customName: _local.customName(),
+    ).displayName;
+  }
+
+  /// aiModelsByProfile 里该供应商的模型名原值（没记录回 null；
+  /// 不走 SettingsLocal.aiModel 的建议值填充，解析层统一处理）。
+  String? _rawStoredModelName(String providerId) {
+    try {
+      final pid = _local.profileId;
+      if (pid == null) return null;
+      final decoded = jsonDecode(
+        _local.storage.read('linverse.aiModelsByProfile') ?? '{}',
+      );
+      final mine = decoded is Map ? decoded[pid] : null;
+      final value = mine is Map ? mine[providerId] : null;
+      return value is String && value.trim().isNotEmpty ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   int get answeredCount =>
       paper?.questions
@@ -1110,7 +1153,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                     ),
                   _MiniBtn(
                     colors: colors,
-                    label: '让 ${widget.askModelName} 讲讲',
+                    label: '让 $_askModelName 讲讲',
                     onTap: () => _askExplain(w),
                   ),
                 ],

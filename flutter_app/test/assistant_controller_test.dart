@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/assistant/controller.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/assistant/repository.dart';
+import 'package:linverse_app/platform/local_storage.dart';
 
 import 'fake_assistant.dart';
 
@@ -13,9 +14,27 @@ void main() {
 
   setUp(() {
     fake = FakeAssistant();
-    chat = AssistantController(fake);
+    chat = AssistantController(fake, storage: InMemoryLocalStorage());
     addTearDown(fake.dispose);
     addTearDown(chat.dispose);
+  });
+
+  test('三开关读存储初值并写回原站键', () {
+    final storage = InMemoryLocalStorage({
+      'linverse.deepThink': '1',
+      'linverse.useKb': '0',
+    });
+    final restored = AssistantController(fake, storage: storage);
+    addTearDown(restored.dispose);
+    expect(restored.deepThinking, isTrue);
+    expect(restored.webSearch, isFalse);
+    expect(restored.useKb, isFalse);
+    restored.deepThinking = false;
+    restored.webSearch = true;
+    restored.useKb = true;
+    expect(storage.read('linverse.deepThink'), '0');
+    expect(storage.read('linverse.webSearch'), '1');
+    expect(storage.read('linverse.useKb'), '1');
   });
 
   test('默认仓库不返回伪历史、成功操作或回答', () async {
@@ -93,6 +112,27 @@ void main() {
     );
     expect(chat.turns.last.state, ReplyState.failed);
     expect(chat.conversationId, 'one');
+  });
+
+  test('streamStatus 初始与 status 覆盖，done 标注落消息', () {
+    chat.deepThinking = true;
+    chat.send('问题');
+    expect(chat.turns.single.streamStatus, '正在思考…');
+    fake.streams.single.add(const AssistantStatus('正在查课本…'));
+    expect(chat.turns.single.streamStatus, '正在查课本…');
+    fake.streams.single.add(
+      const AssistantDone(
+        conversationId: 'one',
+        messageId: 'answer',
+        text: '正文',
+        thinkSeconds: 8,
+        kbUsed: true,
+      ),
+    );
+    final message = chat.turns.single.message!;
+    expect(message.thinkSeconds, 8);
+    expect(message.deepThink, isTrue);
+    expect(message.thinkText, '已查课本 · 已深度思考 · 8 秒');
   });
 
   test('删除当前会话期间禁止发送、切换和重复删除，成功后解锁', () async {

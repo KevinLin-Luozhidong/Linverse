@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/diagnosis/diagnosis_page.dart';
 import 'package:linverse_app/diagnosis/repository.dart';
+import 'package:linverse_app/platform/local_storage.dart';
 
 /// 查漏看教材/讲讲批次：对照原站 Diagnosis.tsx:128-165,313-345,399-415、
 /// Kb.tsx:15-49 KB_PDF、Assistant.tsx:525-529、api.ts:654-746。
@@ -149,10 +150,13 @@ Widget _page({
   DiagnosisAskModel askModel = const DiagnosisAskModel(providerId: 'gpt'),
   DiagnosisExplainCallback? onExplain,
   DiagnosisOpenTextbookCallback? onOpenTextbook,
+  LocalStorage? localStorage,
 }) => MaterialApp(
   home: DiagnosisPage(
     repository: _FakeRepo(_weakPoints),
     askModel: askModel,
+    // 默认空存储：不读到宿主机真实 localStorage，按钮名只按传参算
+    localStorage: localStorage ?? InMemoryLocalStorage(),
     onExplain: onExplain ?? (_) {},
     onOpenTextbook: onOpenTextbook,
   ),
@@ -230,6 +234,54 @@ void main() {
       expect(name('deepseek', stored: 'glm-4v-flash'), 'deepseek-flash');
       expect(name('openai', stored: 'deepseek-flash'), 'gpt-4o-mini');
       expect(name('custom', stored: 'deepseek-flash'), 'deepseek-flash');
+    });
+
+    test('存储现读解析：deepThink 认存储、模型名认存储原值、custom 类名丢弃', () {
+      // 宿主没传 deepThink，存储 linverse.deepThink=1 → OpenAI 切 o3
+      expect(
+        resolveDiagnosisAskModel(
+          const DiagnosisAskModel(
+            providerId: 'openai',
+            storedModelName: 'gpt-4o-mini',
+          ),
+          storedDeepThink: true,
+        ).displayName,
+        'o3',
+      );
+      // 存储原值优先于宿主传参（custom 存了 llama3，传参是类名也不用）
+      expect(
+        resolveDiagnosisAskModel(
+          const DiagnosisAskModel(providerId: 'custom', storedModelName: '智谱'),
+          storedDeepThink: false,
+          rawStoredModelName: 'llama3',
+          customName: '智谱',
+        ).displayName,
+        'llama3',
+      );
+      // custom 没存模型名、宿主传类名（菜单主名）→ 丢弃走 glm-4v-flash
+      for (final className in ['智谱', '自定义', '硅基流动']) {
+        expect(
+          resolveDiagnosisAskModel(
+            DiagnosisAskModel(providerId: 'custom', storedModelName: className),
+            storedDeepThink: false,
+            customName: className,
+          ).displayName,
+          'glm-4v-flash',
+          reason: className,
+        );
+      }
+      // 存储没记录、宿主传真模型名 → 用传参
+      expect(
+        resolveDiagnosisAskModel(
+          const DiagnosisAskModel(
+            providerId: 'custom',
+            storedModelName: 'my-model',
+          ),
+          storedDeepThink: false,
+          customName: '自定义',
+        ).displayName,
+        'my-model',
+      );
     });
   });
 
@@ -366,6 +418,53 @@ void main() {
     );
     await tester.settle();
     expect(find.text('让 glm-4v-flash 讲讲'), findsNWidgets(3));
+    expect(find.text('薄弱知识点（先补这些）'), findsOneWidget);
+  });
+
+  testWidgets('按钮名现读本机存储：deepThink 与 custom 原值不靠宿主传参', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    // 原站口径：linverse.deepThink=1 + aiModelsByProfile 原值；
+    // 宿主只传供应商和菜单类名，按钮名仍按存储算
+    final storage = InMemoryLocalStorage({
+      'linverse.profileId': '1001',
+      'linverse.deepThink': '1',
+      'linverse.aiModelsByProfile': '{"1001":{"openai":"gpt-4o-mini"}}',
+    });
+    await tester.pumpWidget(
+      _page(
+        askModel: const DiagnosisAskModel(providerId: 'openai'),
+        localStorage: storage,
+      ),
+    );
+    await tester.toResult();
+    expect(find.text('让 o3 讲讲'), findsNWidgets(3));
+
+    // custom：存储没存模型名、宿主传类名「智谱」→ glm-4v-flash；
+    // 存储写入原值后重建即变（现读，不缓存）
+    await tester.pumpWidget(
+      _page(
+        askModel: const DiagnosisAskModel(
+          providerId: 'custom',
+          storedModelName: '智谱',
+        ),
+        localStorage: storage,
+      ),
+    );
+    await tester.settle();
+    expect(find.text('让 glm-4v-flash 讲讲'), findsNWidgets(3));
+    storage.write('linverse.aiModelsByProfile', '{"1001":{"custom":"llama3"}}');
+    await tester.pumpWidget(
+      _page(
+        askModel: const DiagnosisAskModel(
+          providerId: 'custom',
+          storedModelName: '智谱',
+        ),
+        localStorage: storage,
+      ),
+    );
+    await tester.settle();
+    expect(find.text('让 llama3 讲讲'), findsNWidgets(3));
     expect(find.text('薄弱知识点（先补这些）'), findsOneWidget);
   });
 }

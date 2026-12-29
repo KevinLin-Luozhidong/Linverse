@@ -745,7 +745,7 @@ void main() {
     await tester.settle();
     expect(find.text('拖动框可移动，在空白处重画'), findsOneWidget);
     await tester.tapText('确认裁剪');
-    // 裁剪 PNG 编码是引擎真实异步：真实等待与 pump 交替直到 toast 出现
+    // 裁剪 JPEG 编码走 compute 后台 isolate：真实等待与 pump 交替直到 toast 出现
     for (var i = 0; i < 20 && find.text('头像已更换').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -754,8 +754,10 @@ void main() {
     }
     await tester.settle();
     expect(find.text('头像已更换'), findsOneWidget);
-    expect(repo.uploadedMime, 'image/png');
-    expect(repo.uploadedName, 'avatar.png');
+    // 原站 Cropper 输出 JPEG 0.92（avatar.jpg），不是 PNG
+    expect(repo.uploadedMime, 'image/jpeg');
+    expect(repo.uploadedName, 'avatar.jpg');
+    expect(repo.uploadedBytes!.take(2), [0xFF, 0xD8]); // JPEG SOI 魔数
     expect(repo.avatarUrl, 'https://example.com/avatar.png');
     expect(storage.read('linverse.cache.1.avatar'), repo.avatarUrl);
   });

@@ -195,6 +195,15 @@ class _AnswerCardState extends State<AnswerCard> {
     final shownAnswer = (!streaming && !typing && message != null)
         ? (splitWebSources(message.answer)?.body ?? turn.answer)
         : turn.answer;
+    // 相关知识点行从正文拆出单独渲染（原站 splitKnowledge +
+    // .ans-know，Assistant.tsx:158-170/354）；流式/打字机中同样拆。
+    final (:body, :know) = splitKnowledge(shownAnswer);
+    // .ans-think 文案（Assistant.tsx:358/1451/1466-1470）：流式中
+    // 显示 streamStatus 并带转圈；打字机中为空（TypeMsg 传 ""）；
+    // 完成后显示已联网搜索/已查课本/备用模型回答/耗时拼接。
+    final thinkText = streaming
+        ? (turn.awaitingImage ? '' : turn.streamStatus)
+        : (!typing ? message?.thinkText ?? '' : '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -236,7 +245,7 @@ class _AnswerCardState extends State<AnswerCard> {
               spacing: 12,
               children: [
                 for (final part in splitPhysicsDiagrams(
-                  shownAnswer,
+                  body,
                   streaming: streaming || typing,
                 ))
                   if (part.diagram case final diagram?)
@@ -248,6 +257,9 @@ class _AnswerCardState extends State<AnswerCard> {
                     ),
                 if (streaming || typing)
                   const Align(alignment: Alignment.centerLeft, child: _Caret()),
+                if (know.isNotEmpty) _KnowRow(know),
+                if (thinkText.isNotEmpty)
+                  _ThinkRow(thinkText, spinning: streaming),
                 if (message != null && !typing) ...[
                   // 参考课本：一个块多行（原站 .ans-refs），不逐条单独盒。
                   if (message.citations.isNotEmpty)
@@ -333,11 +345,11 @@ class _AnswerCardState extends State<AnswerCard> {
                     ),
                   ),
                 ] else if (streaming) ...[
-                  Text(
-                    turn.awaitingImage ? '图片上传中…' : '正在回答…',
-                    style: TextStyle(color: palette.ink3),
-                  ),
+                  // 流式状态在上方 .ans-think 行（streamStatus）；
+                  // 图片未传完时原站还没占回答位，这里保留上传提示。
                   // 流式中原站 showSkip=false，无直接回答按钮。
+                  if (turn.awaitingImage)
+                    Text('图片上传中…', style: TextStyle(color: palette.ink3)),
                 ] else
                   // 错误态按原站：报错作为回答正文常驻显示，无重试行。
                   Semantics(
@@ -655,14 +667,191 @@ class _RefDetailBlock extends StatelessWidget {
   }
 }
 
-/// 原站 .caret：2px 蓝竖线跟在正文后（0.9s 闪烁为 P1 近似，
-/// 静态呈现避免无限动画卡住页面 settle）。
-class _Caret extends StatelessWidget {
+/// 原站 .ans-know（styles.css:432-437）：margin-top14（卡片列
+/// spacing12 + 此处 2）、14px/ink2、flex wrap gap6；
+/// b「相关知识点：」700/ink2，知识点 .k 蓝深 600、顿号分隔。
+class _KnowRow extends StatelessWidget {
+  const _KnowRow(this.know);
+
+  final List<String> know;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Tokens.palette(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            '相关知识点：',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: palette.ink2,
+            ),
+          ),
+          for (var i = 0; i < know.length; i++)
+            Text(
+              i < know.length - 1 ? '${know[i]}、' : know[i],
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: palette.blueDeep,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 原站 .ans-think（styles.css:452）：margin-top10（卡片列
+/// spacing12 近似）、12px/600/blue-deep；流式中带 .think-spin
+/// 转圈（13×13、border2 blue-soft2、顶边 blue、spin .8s linear、
+/// 文案前 6px，styles.css:454-456）。
+class _ThinkRow extends StatelessWidget {
+  const _ThinkRow(this.text, {required this.spinning});
+
+  final String text;
+  final bool spinning;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Tokens.palette(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (spinning) ...[
+          const Padding(padding: EdgeInsets.only(top: 1), child: _ThinkSpin()),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: palette.blueDeep,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// .think-spin 转圈：定时步进角度（不用无限 AnimationController，
+/// 免得页面永不 settle）；.8s 一圈 linear。
+class _ThinkSpin extends StatefulWidget {
+  const _ThinkSpin();
+
+  @override
+  State<_ThinkSpin> createState() => _ThinkSpinState();
+}
+
+class _ThinkSpinState extends State<_ThinkSpin> {
+  Timer? _timer;
+  double _turns = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (mounted) setState(() => _turns += 50 / 800);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Tokens.palette(context);
+    return Transform.rotate(
+      angle: _turns * 6.283185307179586,
+      child: CustomPaint(
+        size: const Size.square(13),
+        painter: _SpinPainter(palette.blueSoft2, palette.blue),
+      ),
+    );
+  }
+}
+
+class _SpinPainter extends CustomPainter {
+  const _SpinPainter(this.ring, this.top);
+
+  final Color ring;
+  final Color top;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = ring;
+    canvas.drawArc(rect.deflate(1), 0, 6.283185307179586, false, paint);
+    // border-top-color：顶部四分之一弧
+    paint.color = top;
+    canvas.drawArc(
+      rect.deflate(1),
+      -2.356194490192345,
+      1.5707963267948966,
+      false,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpinPainter old) => old.ring != ring || old.top != top;
+}
+
+/// 原站 .caret（styles.css:502-503）：2px 宽、1.1em 高、blue，
+/// blink .9s steps(2) infinite（50% 处 opacity 0，即半周期亮
+/// 半周期灭）。定时切换而非无限动画控制器，免得页面永不 settle。
+class _Caret extends StatefulWidget {
   const _Caret();
 
   @override
-  Widget build(BuildContext context) =>
-      Container(width: 2, height: 18, color: Tokens.palette(context).blue);
+  State<_Caret> createState() => _CaretState();
+}
+
+class _CaretState extends State<_Caret> {
+  Timer? _timer;
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+      if (mounted) setState(() => _visible = !_visible);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fontSize = Theme.of(context).textTheme.bodyLarge?.fontSize ?? 16;
+    return Opacity(
+      opacity: _visible ? 1 : 0,
+      child: Container(
+        width: 2,
+        height: fontSize * 1.1,
+        color: Tokens.palette(context).blue,
+      ),
+    );
+  }
 }
 
 /// 原站 .cap-btn：gap6、border1.5、bg card、ink2、13px/600、
@@ -912,7 +1101,18 @@ class _ActionsState extends State<_Actions> {
             borderRadius: BorderRadius.circular(6),
             dropdownColor: palette.solid,
             icon: Icon(Icons.arrow_drop_down, size: 16, color: palette.ink2),
-            style: TextStyle(fontSize: 12, color: palette.ink),
+            // DropdownButton 不合并 DefaultTextStyle，style 须自带
+            // 字体与回退链，否则科目中文 tofu（截图实测）。
+            style: TextStyle(
+              fontFamily: 'NotoSansSC',
+              fontFamilyFallback: const [
+                'NotoSansIPA',
+                'LinverseSymbols',
+                'Roboto',
+              ],
+              fontSize: 12,
+              color: palette.ink,
+            ),
             items: [
               for (final subject in ['请选择科目', ..._subjects])
                 DropdownMenuItem(value: subject, child: Text(subject)),

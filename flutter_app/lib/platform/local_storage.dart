@@ -6,8 +6,8 @@ import 'local_storage_memory.dart'
 ///
 /// Web 版直接读写浏览器 localStorage，与原站共用同一批
 /// `linverse.*` 键（账号索引、AI Key/模型名、自定义名等），
-/// 两站同源时数据互通。原生端暂内存实现（进程内共享一份，
-/// 关应用即丢，登记 P1，待接持久化存储）。
+/// 两站同源时数据互通。原生端文件持久化（dart:io JSON 文件，
+/// 见 local_storage_file.dart 的目录选择与保留性说明）。
 abstract interface class LocalStorage {
   String? read(String key);
   void write(String key, String value);

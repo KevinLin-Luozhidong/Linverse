@@ -287,4 +287,18 @@ void main() {
     final phoneSemantics = tester.getSemantics(key('tabbar-tab-tools'));
     expect(phoneSemantics.flagsCollection.isSelected, Tristate.isTrue);
   });
+
+  testWidgets('覆盖层子页不继承黄下划线错误文本样式', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TabOverlay(tab: AppTab.me, child: Text('设置')),
+      ),
+    );
+    await tester.settle();
+    final context = tester.element(find.text('设置'));
+    expect(
+      DefaultTextStyle.of(context).style.decoration,
+      isNot(TextDecoration.underline),
+    );
+  });
 }

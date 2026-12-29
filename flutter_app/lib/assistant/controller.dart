@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../platform/image_attachment.dart';
+import '../platform/local_storage.dart';
 import 'models.dart';
 import 'repository.dart';
 
@@ -23,6 +24,11 @@ class AssistantTurn {
   AssistantMessage? message;
   ReplyState state;
   String? error;
+
+  /// 流式状态文案（原站 streamStatus，Assistant.tsx:666/998/1451）：
+  /// 发送即「正在思考…」，SSE status 事件逐条覆盖，done 后改由
+  /// message.thinkText 显示完成标注。
+  String streamStatus = '正在思考…';
   bool get awaitingImage =>
       request?.attachment != null && _partial.isEmpty && message == null;
   final _partial = StringBuffer();
@@ -42,9 +48,16 @@ class AssistantTurn {
 }
 
 class AssistantController extends ChangeNotifier {
-  AssistantController(this.repository, {this.selection});
+  AssistantController(this.repository, {this.selection, LocalStorage? storage})
+    : _storage = storage ?? createLocalStorage() {
+    // 原站 Assistant.tsx:558/561/617 挂载现读三开关。
+    _deepThinking = _storage.read('linverse.deepThink') == '1';
+    _webSearch = _storage.read('linverse.webSearch') == '1';
+    _useKb = _storage.read('linverse.useKb') != '0';
+  }
 
   final AssistantRepository repository;
+  final LocalStorage _storage;
   final turns = <AssistantTurn>[];
   final ValueNotifier<ModelOption>? selection;
   ModelOption _model = builtInModels.options.first;
@@ -54,9 +67,29 @@ class AssistantController extends ChangeNotifier {
     selection?.value = value;
   }
 
-  bool deepThinking = false;
-  bool webSearch = false;
-  bool useKb = true; // 查课本，原站默认开
+  // 三开关写回本机存储（原站 Assistant.tsx:1259/1269/1276），
+  // 查漏页现读 linverse.deepThink，两页开关状态一致。
+  bool _deepThinking = false;
+  bool get deepThinking => _deepThinking;
+  set deepThinking(bool value) {
+    _deepThinking = value;
+    _storage.write('linverse.deepThink', value ? '1' : '0');
+  }
+
+  bool _webSearch = false;
+  bool get webSearch => _webSearch;
+  set webSearch(bool value) {
+    _webSearch = value;
+    _storage.write('linverse.webSearch', value ? '1' : '0');
+  }
+
+  bool _useKb = true; // 查课本，原站默认开
+  bool get useKb => _useKb;
+  set useKb(bool value) {
+    _useKb = value;
+    _storage.write('linverse.useKb', value ? '1' : '0');
+  }
+
   String? conversationId;
   String? favoriteId;
   int libraryRevision = 0;
@@ -122,6 +155,9 @@ class AssistantController extends ChangeNotifier {
         case AssistantToken():
           turn._partial.write(event.text);
           notifyListeners();
+        case AssistantStatus():
+          turn.streamStatus = event.text;
+          notifyListeners();
         case AssistantError():
           fail(event.failure);
         case AssistantDone():
@@ -144,6 +180,13 @@ class AssistantController extends ChangeNotifier {
             candidates: event.candidates,
             sources: event.sources,
             citationStatus: event.citationStatus,
+            thinkSeconds: event.thinkSeconds,
+            // 原站落消息时 deepThink 取发送时的开关值
+            // （Assistant.tsx:1020/1055），不是 done 字段。
+            deepThink: request.deepThinking,
+            webSearched: event.webSearched,
+            kbUsed: event.kbUsed,
+            fallback: event.fallback,
           );
           turn._partial.clear();
           turn._request = null;

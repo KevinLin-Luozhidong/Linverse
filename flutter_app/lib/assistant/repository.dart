@@ -165,9 +165,10 @@ class _AskFailure implements Exception {
 ///   才暂无 PDF；信息来源按原站 splitWebSources 从正文末尾拆。
 ///
 /// 未接能力（请求模型无对应字段，不静默冒充）：
-/// - historyMsgs 多轮历史、directAnswerTo 语义、status 状态文案、
-///   notice/searchError/thinkSeconds 等 done 附带信息无 UI 通道，
-///   notice 只保留在 [lastNotice] 供集成线取用；
+/// - historyMsgs 多轮历史、directAnswerTo 语义、searchError
+///   无 UI 通道，notice 只保留在 [lastNotice] 供集成线取用；
+///   status 状态文案与 done 的 thinkSeconds/webSearched/kbUsed/
+///   fallback 已贯通到回答卡 .ans-think 行；
 /// - 自填 Key/模型名由生产装配从 SettingsLocal 注入。
 class HttpAssistantRepository extends UnavailableAssistantRepository {
   HttpAssistantRepository({
@@ -848,6 +849,13 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       final candidates = _citations(json['kbCandidates']);
       final status = json['citationStatus'];
       final citationStatus = status is String ? status : null;
+      // done 附带标注（api.ts:94 AskResult）：缺失/类型不对按原站
+      // `r.thinkSeconds || 0`、`!!r.webSearched` 口径落默认值。
+      final think = json['thinkSeconds'];
+      final thinkSeconds = think is num ? think : 0;
+      final webSearched = json['webSearched'] == true;
+      final kbUsed = json['kbUsed'] == true;
+      final fallback = json['fallback'] == true;
       // 信息来源不是后端字段：原站从正文末尾拆（splitWebSources）。
       final sources = splitWebSources(answer)?.sources ?? const <WebSource>[];
       // 正文留底：收藏（本地）/存错题只拿 id 来取，不调服务端
@@ -861,6 +869,11 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         candidates: candidates,
         sources: sources,
         citationStatus: citationStatus,
+        thinkSeconds: thinkSeconds,
+        deepThink: request.deepThinking,
+        webSearched: webSearched,
+        kbUsed: kbUsed,
+        fallback: fallback,
       );
       return AssistantDone(
         conversationId: conversationId,
@@ -871,6 +884,10 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         sources: sources,
         citationStatus: citationStatus,
         typewriter: typewriter,
+        thinkSeconds: thinkSeconds,
+        webSearched: webSearched,
+        kbUsed: kbUsed,
+        fallback: fallback,
       );
     }
 
@@ -981,8 +998,14 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
               text,
               persistent: _persistentMessages.contains(text),
             );
+          case 'status':
+            // 原站 onStatus（api.ts askStream）：状态文案原样上抛，
+            // 显示在回答卡 .ans-think 行（Assistant.tsx:1451）。
+            final text = json['text'];
+            if (text is String && !cancelled && !terminal) {
+              controller.add(AssistantStatus(text));
+            }
           default:
-            // status 等无对应事件：忽略，不编造状态文案。
             break;
         }
       });
@@ -1202,16 +1225,22 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
 /// SSE 分块解析：字节流可任意切分（含多字节 UTF-8 跨块），
 /// 事件以空行分隔，支持 CRLF 与多行 data（按 SSE 规范以 \n 连接）。
 class _SseParser {
-  _SseParser(this.onEvent);
+  _SseParser(this.onEvent) {
+    // 增量解码：汉字跨网络块切开时不打成乱码（原站 TextDecoder
+    // stream:true 同口径）；逐块 convert 会把半个汉字变替换符，
+    // status 文案接线后才暴露。
+    _sink = const Utf8Decoder(allowMalformed: true)
+        .startChunkedConversion(_ChunkSink((text) => _buffer += text));
+  }
 
   final void Function(String event, String data) onEvent;
-  final _decoder = const Utf8Decoder(allowMalformed: true);
+  late final ByteConversionSink _sink;
   var _buffer = '';
   var _event = 'message';
   final _data = <String>[];
 
   void add(List<int> chunk) {
-    _buffer += _decoder.convert(chunk);
+    _sink.add(chunk);
     var index = _buffer.indexOf('\n');
     while (index >= 0) {
       var line = _buffer.substring(0, index);
@@ -1225,7 +1254,7 @@ class _SseParser {
   }
 
   void close() {
-    _buffer += _decoder.convert(const []);
+    _sink.close();
     if (_buffer.isNotEmpty) {
       _line(
         _buffer.endsWith('\r')
@@ -1259,4 +1288,20 @@ class _SseParser {
     _event = 'message';
     _data.clear();
   }
+}
+
+class _ChunkSink extends StringConversionSink {
+  _ChunkSink(this.onText);
+
+  final void Function(String text) onText;
+
+  @override
+  void add(String str) => onText(str);
+
+  @override
+  void addSlice(String str, int start, int end, bool isLast) =>
+      onText(str.substring(start, end));
+
+  @override
+  void close() {}
 }

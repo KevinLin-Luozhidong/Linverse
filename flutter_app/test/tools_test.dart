@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/platform/image_attachment.dart';
+import 'package:linverse_app/platform/local_storage.dart';
+import 'package:linverse_app/tools/tools_home.dart' show DailyQuote;
 import 'package:linverse_app/platform/platform_adapter.dart';
 import 'package:linverse_app/tools/entry_editor.dart';
 import 'package:linverse_app/tools/repository.dart';
@@ -449,5 +451,86 @@ void main() {
     expect(find.text('第二条'), findsNothing);
     expect(find.text('第一条'), findsOneWidget);
     expect(find.text('已删除'), findsOneWidget);
+  });
+
+  testWidgets('每日一句记住当天选择：恢复 linverse.quote、点换写入、过期不认', (tester) async {
+    String jsDate(DateTime d) {
+      const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      return '${weekdays[d.weekday - 1]} ${months[d.month - 1]} ${d.day} ${d.year}';
+    }
+
+    final today = jsDate(DateTime.now());
+    // 当天已选第 0 句：打开即显示它，不按日期取
+    final storage = InMemoryLocalStorage({
+      'linverse.quote': jsonEncode({'date': today, 'i': 0}),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: DailyQuote(localStorage: storage)),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('今天多问一个为什么，明天就少一个盲点'), findsOneWidget);
+
+    // 点一下换一句并写入 linverse.quote（date 今天、i 为新下标）
+    await tester.tap(find.text('今天多问一个为什么，明天就少一个盲点'));
+    await tester.pump();
+    expect(find.text('今天多问一个为什么，明天就少一个盲点'), findsNothing);
+    final saved = jsonDecode(storage.read('linverse.quote')!) as Map;
+    expect(saved['date'], today);
+    expect(saved['i'], isNot(0));
+
+    // 重挂载恢复刚才的选择（同一句）
+    final shown = tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byType(DailyQuote),
+            matching: find.byType(Text),
+          ),
+        )
+        .data;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DailyQuote(key: UniqueKey(), localStorage: storage),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(shown!), findsOneWidget);
+
+    // 过期记录（昨天选的）不认，按日期取
+    final stale = InMemoryLocalStorage({
+      'linverse.quote': jsonEncode({
+        'date': jsDate(DateTime.now().subtract(const Duration(days: 1))),
+        'i': 0,
+      }),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DailyQuote(key: UniqueKey(), localStorage: stale),
+        ),
+      ),
+    );
+    await tester.pump();
+    // 按日期取的下标 = day % 24；除非今天恰好取到第 0 句，否则不是它
+    if (DateTime.now().day % 24 != 0) {
+      expect(find.text('今天多问一个为什么，明天就少一个盲点'), findsNothing);
+    }
   });
 }

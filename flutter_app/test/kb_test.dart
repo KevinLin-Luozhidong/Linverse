@@ -11,6 +11,7 @@ import 'package:linverse_app/kb/recent_store.dart';
 import 'package:linverse_app/kb/repository.dart';
 import 'package:linverse_app/pdf/pdf_page.dart';
 import 'package:linverse_app/pdf/pdf_source.dart';
+import 'package:linverse_app/platform/local_storage.dart';
 
 class FakeKb implements KbRepository {
   FakeKb([this.data = kbCatalog]);
@@ -93,6 +94,11 @@ extension on WidgetTester {
 }
 
 void main() {
+  setUp(() {
+    // 最近阅读已文件持久化，隔离上一轮写下的记录。
+    createLocalStorage().remove('linverse.kb.recent');
+  });
+
   testWidgets('33 本单列书行，无搜索无科目分组', (tester) async {
     expect(kbCatalog.map((book) => book.title).toSet(), hasLength(33));
     await tester.openKb(FakeKb());

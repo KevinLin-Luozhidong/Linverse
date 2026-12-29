@@ -2,22 +2,41 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 
 import '../platform/image_attachment.dart';
 
 /// 头像裁剪：逐项对照原站 frontend/src/Cropper.tsx + styles.css .crop-*。
 /// 在图上拖一下框出要保留的部分，框可拖动移位置，空白处重画；
 /// 框太小（<30）算误触清除；确认后按原图分辨率切出选框。
-/// 原站输出 JPEG 0.92，Flutter SDK 无 JPEG 编码器，裁剪结果输出 PNG
-/// （后端上传白名单含 png，显示无差别，登记 P1）；
-/// 「直接使用原图」交回原文件字节（原站是转 JPEG 后交回）。
+/// 输出与原站一致：确认裁剪与「直接使用原图」都转 JPEG 质量 0.92
+/// （Cropper.tsx:85,123 canvas.toBlob('image/jpeg', 0.92)）；
+/// Flutter SDK 无 JPEG 编码器，用 image 包 encodeJpg(quality: 92)
+/// （该包原本就是 pdfrx_engine 的传递依赖）。
+/// 透明像素先垫黑再编码，与浏览器 canvas 转 JPEG 的呈现一致。
 
 class AvatarCropResult {
   const AvatarCropResult(this.bytes, this.mimeType);
 
   final Uint8List bytes;
   final String mimeType;
+}
+
+/// RGBA 原始像素 → JPEG 字节（质量 92 = 原站 0.92）。
+/// 顶层函数供 compute 在后台 isolate 编码，大图不卡界面。
+Uint8List encodeAvatarJpeg((int, int, Uint8List) args) {
+  final (width, height, rgba) = args;
+  final image = img.Image.fromBytes(
+    width: width,
+    height: height,
+    bytes: rgba.buffer,
+    bytesOffset: rgba.offsetInBytes,
+    numChannels: 4,
+    order: img.ChannelOrder.rgba,
+  );
+  return img.encodeJpg(image, quality: 92);
 }
 
 class AvatarCropPage extends StatefulWidget {
@@ -66,7 +85,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
       });
     } catch (_) {
       // 原站图片加载失败时 ready 一直为 false：不能画框，
-      // 「直接使用原图」仍可点（canvas 转不出图则无事发生）。
+      // 「直接使用原图」点了也无事发生（canvas 转不出图）。
       if (mounted) setState(() => _ready = false);
     } finally {
       codec?.dispose();
@@ -123,45 +142,77 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
     _baseSel = null;
   }
 
+  /// 把原图某区域按目标尺寸画到黑底上并编码 JPEG 0.92 交回
+  /// （原站 canvas drawImage + toBlob('image/jpeg', 0.92)）。
+  Future<void> _exportJpeg(Rect src, int width, int height) async {
+    final image = _decoded;
+    if (image == null) return;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    // 透明像素垫黑，与浏览器 canvas 转 JPEG 一致
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Paint()..color = Colors.black,
+    );
+    canvas.drawImageRect(
+      image,
+      src,
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Paint()..filterQuality = FilterQuality.high,
+    );
+    final picture = recorder.endRecording();
+    try {
+      final rendered = await picture.toImage(width, height);
+      try {
+        final data = await rendered.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        if (data == null) return;
+        final jpeg = await compute(encodeAvatarJpeg, (
+          width,
+          height,
+          Uint8List.sublistView(data),
+        ));
+        if (!mounted) return;
+        Navigator.pop(context, AvatarCropResult(jpeg, 'image/jpeg'));
+      } finally {
+        rendered.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
   Future<void> _confirm(Size box) async {
-    final img = _decoded;
     final natural = _natural;
     final sel = _sel;
-    if (img == null || natural == null || sel == null) return;
+    if (_decoded == null || natural == null || sel == null) return;
     if (sel.width < 30 || sel.height < 30) return;
     // 显示尺寸 → 原图尺寸的换算比（原站 kx/ky）
     final kx = natural.width / box.width;
     final ky = natural.height / box.height;
-    final width = math.max(1, (sel.width * kx).round());
-    final height = math.max(1, (sel.height * ky).round());
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder).drawImageRect(
-      img,
+    await _exportJpeg(
       Rect.fromLTWH(
         sel.left * kx,
         sel.top * ky,
         sel.width * kx,
         sel.height * ky,
       ),
-      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      Paint()..filterQuality = FilterQuality.high,
+      math.max(1, (sel.width * kx).round()),
+      math.max(1, (sel.height * ky).round()),
     );
-    final picture = recorder.endRecording();
-    try {
-      final cropped = await picture.toImage(width, height);
-      try {
-        final data = await cropped.toByteData(format: ui.ImageByteFormat.png);
-        if (data == null || !mounted) return;
-        Navigator.pop(
-          context,
-          AvatarCropResult(Uint8List.sublistView(data), 'image/png'),
-        );
-      } finally {
-        cropped.dispose();
-      }
-    } finally {
-      picture.dispose();
-    }
+  }
+
+  /// 直接使用原图：整图按原图分辨率转 JPEG 交回（Cropper.tsx:119-123）；
+  /// 图片没解码出来时无事发生（原站 canvas 转不出图、onDone 不触发）。
+  Future<void> _useOriginal() async {
+    final natural = _natural;
+    if (_decoded == null || natural == null) return;
+    await _exportJpeg(
+      Rect.fromLTWH(0, 0, natural.width, natural.height),
+      natural.width.round(),
+      natural.height.round(),
+    );
   }
 
   @override
@@ -304,13 +355,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
               children: [
                 _miniBtn('取消', () => Navigator.pop(context)),
                 const SizedBox(width: 10),
-                _btn(
-                  '直接使用原图',
-                  () => Navigator.pop(
-                    context,
-                    AvatarCropResult(widget.image.bytes, widget.image.mimeType),
-                  ),
-                ),
+                _btn('直接使用原图', _useOriginal),
                 const SizedBox(width: 10),
                 _btn(
                   '确认裁剪',

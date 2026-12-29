@@ -822,7 +822,16 @@ class _DictionaryPageState extends State<DictionaryPage> {
                   children: [
                     Text(
                       phoneticText,
-                      style: TextStyle(fontSize: 14, color: colors.ink2),
+                      // 音标 IPA 字符主字体 NotoSansSC 没有，必须走 NotoSansIPA 子集
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: colors.ink2,
+                        fontFamily: 'NotoSansIPA',
+                        fontFamilyFallback: const [
+                          'NotoSansSC',
+                          'LinverseSymbols',
+                        ],
+                      ),
                     ),
                     if (showPlay) ...[
                       const SizedBox(width: 8),
@@ -1176,7 +1185,13 @@ class _DictionaryPageState extends State<DictionaryPage> {
                 child: Text(
                   '/$phonetic/',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: colors.ink2),
+                  // 音标 IPA 字符主字体 NotoSansSC 没有，必须走 NotoSansIPA 子集
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: colors.ink2,
+                    fontFamily: 'NotoSansIPA',
+                    fontFamilyFallback: const ['NotoSansSC', 'LinverseSymbols'],
+                  ),
                 ),
               ),
             if (revealed)

@@ -164,6 +164,9 @@ void main() {
     expect(result.candidates.single.loc, '第五章 · 细胞呼吸 · 第90页');
     expect(result.citationStatus, 'verified');
     expect(result.typewriter, isFalse);
+    // status 事件原样上抛（原站 onStatus），done 标注字段贯通。
+    expect(events.whereType<AssistantStatus>().map((e) => e.text), ['正在回答…']);
+    expect(result.thinkSeconds, 1.2);
     expect(result.sources.map((e) => e.url), [
       'https://example.com/a',
       'https://example.com/b',

@@ -103,12 +103,26 @@ class ProfilePage extends StatefulWidget {
     this.platform = const PlatformAdapter(),
     this.localStorage,
     this.onMeViewChanged,
+    this.active = true,
+    this.settingsNonce = 0,
   });
 
   final ProfileRepository repository;
 
   /// 'settings' / 'report' 直达二级页，其余为个人中心主页。
   final String? view;
+
+  /// 个人中心主页当前是否可见（原站 Profile 的 active prop：
+  /// tab==='me' && meView==='profile'）。原站三视图常驻挂载只显隐，
+  /// Profile/Report 从不重挂载；本页同理常驻，active 由假变真时
+  /// 原地刷新资料/统计/密码状态（不清空已有统计，刷新失败保留旧值
+  /// 只弹 toast，与原站 stats 在时错误块不出现的呈现一致）。
+  final bool active;
+
+  /// 设置重置计数（原站 App.tsx settingsKey）：外壳每次点「设置」
+  /// 递增，本页只把设置子页重置回初级菜单并重读设置数据，
+  /// 不整页重挂载（统计/打卡/草稿状态不丢）。
+  final int settingsNonce;
   final AuthRepository? authRepository;
   final bool desktop;
   final ProfilePreferences? preferences;
@@ -421,16 +435,44 @@ class _ProfilePageState extends State<ProfilePage>
   void didUpdateWidget(ProfilePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.view != widget.view) {
-      _meView = switch (widget.view) {
+      final target = switch (widget.view) {
         'settings' => _MeView.settings,
         'report' => _MeView.report,
         _ => _MeView.profile,
       };
+      // 页内切换会经 onMeViewChanged 同步回外壳再以 view 回传，
+      // 那时 _meView 已经是 target，是回声不是外部导航，不重置子页
+      // （点名字直达个人资料子页不能被回声打回初级菜单）。
+      if (target != _meView) {
+        _meView = target;
+        if (target == _MeView.settings) _resetSettings();
+      }
+    }
+    // 外壳点「设置」永远回初级菜单（原站 settingsKey 重挂载 Settings，
+    // 这里只重置设置子页 + 重读设置，不整页重挂载丢统计状态）。
+    if (oldWidget.settingsNonce != widget.settingsNonce &&
+        _meView == _MeView.settings) {
+      _resetSettings();
+    }
+    // 回到个人中心主页时原地刷新（原站 active 变 true 重拉密码状态；
+    // 统计/资料一并原地刷新但不清空，失败保留旧值）。
+    if (!oldWidget.active && widget.active && _started) {
+      unawaited(_load(settings: false));
     }
     if (oldWidget.repository != widget.repository ||
         oldWidget.authRepository != widget.authRepository) {
       _load(reload: true);
     }
+  }
+
+  /// 设置子页重置回初级菜单并重读设置数据（原站 Settings 重挂载的
+  /// 等价行为，范围只限设置本身）。
+  void _resetSettings() {
+    _sub = _SetView.menu;
+    _leaving = null;
+    _subDragX = 0;
+    _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
+    unawaited(_loadSettings());
   }
 
   @override
@@ -486,7 +528,12 @@ class _ProfilePageState extends State<ProfilePage>
     return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _load({bool reload = false}) async {
+  /// [reload] 为真时先清空统计走骨架屏（重试/换仓库，原站 reloadKey
+  /// effect 先 setStats(null)）；为假时原地刷新，旧统计保留到新数据
+  /// 回来、失败也不清（原站 stats 在时错误块不出现）。
+  /// [settings] 为假时不重读设置数据（active 刷新只刷资料/统计，
+  /// 免得覆盖设置页未保存的外观/AI 字段；设置重读走 _resetSettings）。
+  Future<void> _load({bool reload = false, bool settings = true}) async {
     final auth = widget.authRepository;
     if (auth != null && await auth.currentAccount() == null) {
       if (!mounted) return;
@@ -500,7 +547,7 @@ class _ProfilePageState extends State<ProfilePage>
         _statsError = null;
         _checkinDone = false;
       });
-      unawaited(_loadSettings());
+      if (settings) unawaited(_loadSettings());
       return;
     }
     if (!mounted) return;
@@ -511,7 +558,7 @@ class _ProfilePageState extends State<ProfilePage>
         _statsError = null;
       }
     });
-    unawaited(_loadSettings());
+    if (settings) unawaited(_loadSettings());
     final source = _statsSource;
     // 资料与统计独立请求（原站 getStats/listProfiles 各自成败互不影响）
     unawaited(

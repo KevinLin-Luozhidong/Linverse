@@ -5,10 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/auth/repository.dart' as auth;
+import 'package:linverse_app/platform/local_storage.dart';
 import 'package:linverse_app/profile/profile_page.dart'
     show
         ProfileAccountState,
         ProfileBadge,
+        ProfilePage,
         ProfileStats,
         ProfileStatsRepository;
 import 'package:linverse_app/profile/repository.dart';
@@ -403,7 +405,7 @@ void main() {
     expect(find.text('已退出'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.settle();
-    // 回到设置子页，再退回主页；切标签重挂载后按未登录呈现
+    // 回到设置子页，再退回主页；常驻不重挂载，active 刷新后按未登录呈现
     await tester.tapBack();
     await tester.tapBack();
     await tester.selectLabel('学习工具');
@@ -438,7 +440,7 @@ void main() {
       await tester.selectLabel('保存修改');
       await tester.binding.handlePopRoute();
       await tester.settle();
-      // 切标签重挂载刷新资料，再回到个人资料子页
+      // 退回主页 + 切标签回来各原地刷新一次资料，再回到个人资料子页
       await tester.tapBack();
       await tester.tapBack();
       await tester.selectLabel('学习工具');
@@ -450,10 +452,11 @@ void main() {
     await tester.selectLabel('设置');
     await tester.selectLabel('个人资料');
     await edit('修改用户名', ['student2', 'studyMore']);
-    expect(repository.calls, 2);
+    // 初始 1 次 + 退回主页刷新 1 次 + 切标签回来刷新 1 次（不重挂载）
+    expect(repository.calls, 3);
     expect(repository.session!.account!.username, 'student2');
     await edit('换绑邮箱', ['studyMore', '123456', 'new@example.org', '654321']);
-    expect(repository.calls, 3);
+    expect(repository.calls, 5);
     expect(repository.session!.account!.email, 'new@example.org');
   });
 
@@ -503,9 +506,9 @@ void main() {
     expect(Theme.of(context()).brightness, Brightness.light);
   });
 
-  testWidgets('账号设置返回后统计刷新失败走错误态，重试恢复', (tester) async {
+  testWidgets('账号设置返回后统计刷新失败保留旧统计，切标签再刷新恢复', (tester) async {
     final repository = FakeProfileRepository(
-      failOnCall: 4, // 助手/个人中心先调三次
+      failOnCall: 5, // 助手/初始/退回主页等先调四次，切标签回来第 5 次失败
       favorites: favorites,
     );
     await tester.openProfile(repository, width: 390);
@@ -515,15 +518,17 @@ void main() {
     await tester.settle();
     await tester.tapBack();
     await tester.tapBack();
-    // 切标签重挂载触发统计刷新（第 3 次失败）
+    // 切标签回来原地刷新统计（第 5 次失败）：不重挂载、不清空，
+    // 旧统计保留、只弹 toast（原站 stats 在时错误块不出现）
     await tester.selectLabel('学习工具');
     await tester.selectLabel('个人中心');
-    expect(repository.statsCalls, 4);
-    expect(find.textContaining('加载失败：'), findsOneWidget);
-    expect(find.text('如果是账号问题，先去恢复账号再重试'), findsOneWidget);
-    expect(find.text('连续打卡'), findsNothing);
-    await tester.selectLabel('重试');
     expect(repository.statsCalls, 5);
+    expect(find.text('连续打卡'), findsOneWidget);
+    expect(find.text('如果是账号问题，先去恢复账号再重试'), findsNothing);
+    // 再切一次标签回来刷新成功，统计照常
+    await tester.selectLabel('学习工具');
+    await tester.selectLabel('个人中心');
+    expect(repository.statsCalls, 6);
     expect(find.text('连续打卡'), findsOneWidget);
   });
 
@@ -538,5 +543,54 @@ void main() {
     expect(find.text('小林'), findsWidgets);
     expect(find.text('连续打卡'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets('settingsNonce 只重置设置子页，active 原地刷新不丢统计', (tester) async {
+    final repository = FakeProfileRepository();
+    final storage = InMemoryLocalStorage({'linverse.profileId': '1001'});
+    Widget page({
+      String view = 'settings',
+      bool active = false,
+      int settingsNonce = 0,
+    }) => MaterialApp(
+      home: Scaffold(
+        body: ProfilePage(
+          repository: repository,
+          desktop: false,
+          view: view,
+          active: active,
+          settingsNonce: settingsNonce,
+          localStorage: storage,
+        ),
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(390, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page());
+    await tester.settle();
+    expect(repository.statsCalls, 1);
+    // 进外观子页
+    await tester.selectLabel('外观');
+    expect(find.text('深色'), findsWidgets);
+    // 外壳再点「设置」（settingsNonce 递增）：只回初级菜单，
+    // 不整页重挂载、统计不重拉
+    await tester.pumpWidget(page(settingsNonce: 1));
+    await tester.settle();
+    expect(find.text('外观'), findsWidgets);
+    expect(find.text('深色'), findsNothing);
+    expect(repository.statsCalls, 1);
+    // 切回主页（active 假→真）：原地刷新统计，旧统计不闪骨架
+    await tester.pumpWidget(
+      page(view: 'profile', active: false, settingsNonce: 1),
+    );
+    await tester.settle();
+    expect(find.text('连续打卡'), findsOneWidget);
+    expect(repository.statsCalls, 1);
+    await tester.pumpWidget(
+      page(view: 'profile', active: true, settingsNonce: 1),
+    );
+    await tester.settle();
+    expect(repository.statsCalls, 2);
+    expect(find.text('连续打卡'), findsOneWidget);
   });
 }
