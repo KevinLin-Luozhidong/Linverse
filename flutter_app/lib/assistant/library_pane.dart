@@ -25,60 +25,85 @@ class _LibraryPaneState extends State<LibraryPane> {
   bool favorites = false;
   bool managing = false;
   bool busy = false;
-  String? error;
+  // 原站 favs 只在打开收藏 tab 时加载（Assistant.tsx useEffect
+  // drawerOpen && drawerTab==='fav'）：没进过收藏 tab 不显示计数。
+  bool favVisited = false;
+  bool batchConfirm = false;
+  bool batchBusy = false;
+  String? deletingId;
   final selected = <String>{};
-  int favCount = 0;
   String? openFavId;
-  late Future<List<LibraryItem>> items;
+  // 原站 convs/favs 初始为空数组，加载失败静默保留旧列表
+  // （reloadConvs .catch(() => {})）：抽屉无转圈/错误/重新读取，
+  // 没数据时就是原站空态。
+  List<LibraryItem> convs = const [];
+  List<LibraryItem> favs = const [];
   late int revision;
+  int _loadSeq = 0;
 
-  String get label => favorites ? '收藏' : '会话';
   AssistantController get chat => widget.chat;
 
   @override
   void initState() {
     super.initState();
-    load();
+    revision = chat.libraryRevision;
+    refresh();
   }
 
   @override
   void didUpdateWidget(LibraryPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chat != chat) {
-      load();
+      favorites = false;
+      managing = false;
+      favVisited = false;
+      batchConfirm = false;
+      batchBusy = false;
+      deletingId = null;
+      selected.clear();
+      openFavId = null;
+      convs = const [];
+      favs = const [];
+      revision = chat.libraryRevision;
+      refresh();
     } else if (revision != chat.libraryRevision) {
-      refreshItems();
+      revision = chat.libraryRevision;
+      refresh();
     }
   }
 
-  void refreshItems() {
-    revision = chat.libraryRevision;
-    items = Future.sync(
-      favorites ? chat.repository.favorites : chat.repository.conversations,
+  // 只刷新当前 tab（原站收藏 tab 时 convs 变化不刷 favs、反之亦然，
+  // 切 tab 时再拉）；失败静默保留旧列表，不清管理/勾选状态。
+  void refresh() {
+    final seq = ++_loadSeq;
+    final fav = favorites;
+    final Future<List<LibraryItem>> future = Future.sync(
+      fav ? chat.repository.favorites : chat.repository.conversations,
     );
-  }
-
-  void load() {
-    refreshItems();
-    chat.repository.favorites().then((favs) {
-      if (mounted) setState(() => favCount = favs.length);
+    future.then((data) {
+      if (!mounted || seq != _loadSeq) {
+        return;
+      }
+      setState(() {
+        if (fav) {
+          favs = data;
+        } else {
+          convs = data;
+        }
+      });
     }, onError: (_) {});
-    error = null;
-    managing = false;
-    selected.clear();
   }
 
-  Future<void> run(
+  // 忙态不展示自创进度条；失败静默（原站抽屉内无错误提示，
+  // 提示走抽屉外 toast），返回是否成功供调用方决定状态去留。
+  Future<bool> run(
     Future<void> Function() action, {
     bool opening = false,
   }) async {
     if (busy || chat.switching) {
-      return;
+      return false;
     }
-    setState(() {
-      busy = true;
-      error = null;
-    });
+    setState(() => busy = true);
     try {
       await action();
       if (mounted) {
@@ -86,13 +111,12 @@ class _LibraryPaneState extends State<LibraryPane> {
           widget.onOpened();
           widget.onClose?.call();
         } else {
-          setState(load);
+          refresh();
         }
       }
-    } catch (exception) {
-      if (mounted) {
-        setState(() => error = AssistantFailure.describe(exception));
-      }
+      return true;
+    } catch (_) {
+      return false;
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -100,30 +124,59 @@ class _LibraryPaneState extends State<LibraryPane> {
     }
   }
 
-  Future<void> delete(Set<String> ids) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text('删除 ${ids.length} 条$label？'),
-        content: Text(favorites ? '只移除收藏，不删除原会话。' : '删除后无法恢复这些会话。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('确认删除'),
-          ),
-        ],
-      ),
-    );
-    if (mounted && confirm == true) {
-      await run(() => chat.delete(ids, favorites: favorites));
+  // 批量删除两步确认（原站 batchDel）：删除所选 → 确认删除 n 个 →
+  // 删除中…；成功退出管理模式，失败保留勾选与确认态可重试。
+  Future<void> batchDelete() async {
+    if (selected.isEmpty || batchBusy) {
+      return;
+    }
+    if (!batchConfirm) {
+      setState(() => batchConfirm = true);
+      return;
+    }
+    setState(() => batchBusy = true);
+    final ids = Set.of(selected);
+    final ok = await run(() => chat.delete(ids, favorites: false));
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      batchBusy = false;
+      if (ok) {
+        convs = convs.where((c) => !ids.contains(c.id)).toList();
+        selected.clear();
+        batchConfirm = false;
+        managing = false;
+      }
+    });
+  }
+
+  // 单行删除两步确认（原站 delConv）：垃圾桶原地变红色「确认删除」，
+  // 再点才真删；失败保留确认按钮。
+  Future<void> deleteOne(String id) async {
+    if (deletingId != id) {
+      setState(() => deletingId = id);
+      return;
+    }
+    final ok = await run(() => chat.delete({id}, favorites: false));
+    if (mounted && ok) {
+      setState(() {
+        deletingId = null;
+        convs = convs.where((c) => c.id != id).toList();
+      });
+    }
+  }
+
+  // 取消收藏原站 unFav 一点即删、无确认。
+  Future<void> unFav(String id) async {
+    final ok = await run(() => chat.delete({id}, favorites: true));
+    if (mounted && ok) {
+      setState(() => favs = favs.where((f) => f.id != id).toList());
     }
   }
 
   void toggle(String id) => setState(() {
+    batchConfirm = false;
     if (!selected.remove(id)) {
       selected.add(id);
     }
@@ -134,9 +187,7 @@ class _LibraryPaneState extends State<LibraryPane> {
   Widget entry(LibraryItem item) {
     final colors = Tokens.palette(context);
     final current = favorites ? chat.favoriteId : chat.conversationId;
-    final active = managing
-        ? selected.contains(item.id)
-        : current == item.id;
+    final active = managing ? selected.contains(item.id) : current == item.id;
     if (favorites && item is AssistantFavorite) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -165,10 +216,10 @@ class _LibraryPaneState extends State<LibraryPane> {
                 const SizedBox(height: 6),
                 Text(
                   item.message.answer,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.65,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.65,
                     color: colors.ink2,
                   ),
                 ),
@@ -177,7 +228,7 @@ class _LibraryPaneState extends State<LibraryPane> {
               _miniBtn(
                 '取消收藏',
                 color: Tokens.red,
-                onTap: busy ? null : () => delete({item.id}),
+                onTap: busy ? null : () => unFav(item.id),
               ),
             ],
           ),
@@ -188,10 +239,10 @@ class _LibraryPaneState extends State<LibraryPane> {
       color: active ? colors.blueSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(Tokens.radiusSm),
       child: InkWell(
-        onTap: busy
-            ? null
-            : managing
+        onTap: managing
             ? () => toggle(item.id)
+            : busy
+            ? null
             : () => run(() => chat.open(item), opening: true),
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
         child: Padding(
@@ -206,7 +257,7 @@ class _LibraryPaneState extends State<LibraryPane> {
                   child: Checkbox(
                     value: selected.contains(item.id),
                     activeColor: colors.blue,
-                    onChanged: busy ? null : (_) => toggle(item.id),
+                    onChanged: (_) => toggle(item.id),
                   ),
                 ),
               Expanded(
@@ -219,44 +270,51 @@ class _LibraryPaneState extends State<LibraryPane> {
               ),
               if (item is ConversationSummary)
                 Tooltip(
-                  message: item.starred ? '取消星标' : '星标',
+                  message: item.starred ? '取消收藏会话' : '收藏会话',
                   child: InkWell(
-                  onTap: busy
-                      ? null
-                      : () => run(
-                          () => chat.repository.setStarred(
-                            item.id,
-                            !item.starred,
+                    onTap: busy
+                        ? null
+                        : () => run(
+                            () => chat.repository.setStarred(
+                              item.id,
+                              !item.starred,
+                            ),
                           ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Text(
+                        item.starred ? '★' : '☆',
+                        style: TextStyle(
+                          fontSize: 18,
+                          height: 1,
+                          color: item.starred ? colors.blue : colors.ink3,
                         ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Text(
-                      item.starred ? '★' : '☆',
-                      style: TextStyle(
-                        fontSize: 18,
-                        height: 1,
-                        color: item.starred ? colors.blue : colors.ink3,
                       ),
                     ),
                   ),
-                  ),
                 ),
               if (!managing)
-                Tooltip(
-                  message: '删除会话',
-                  child: InkWell(
-                  onTap: busy ? null : () => delete({item.id}),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.delete_outline,
-                      size: 18,
-                      color: colors.ink3,
+                if (deletingId == item.id)
+                  _miniBtn(
+                    '确认删除',
+                    color: Tokens.red,
+                    onTap: busy ? null : () => deleteOne(item.id),
+                  )
+                else
+                  Tooltip(
+                    message: '删除会话',
+                    child: InkWell(
+                      onTap: busy ? null : () => deleteOne(item.id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: colors.ink3,
+                        ),
+                      ),
                     ),
                   ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -291,27 +349,10 @@ class _LibraryPaneState extends State<LibraryPane> {
     );
   }
 
-  Widget list(BuildContext context, AsyncSnapshot<List<LibraryItem>> snapshot) {
+  // 加载中/失败都照原站：列表为空就是原站空态，无转圈/重新读取。
+  Widget list(BuildContext context) {
     final colors = Tokens.palette(context);
-    if (snapshot.connectionState != ConnectionState.done) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (snapshot.hasError) {
-      return Center(
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              Text(AssistantFailure.describe(snapshot.error!)),
-              TextButton(
-                onPressed: () => setState(refreshItems),
-                child: const Text('重新读取'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    final data = snapshot.requireData;
+    final data = favorites ? favs : convs;
     if (data.isEmpty) {
       return Center(
         child: Text(
@@ -322,9 +363,62 @@ class _LibraryPaneState extends State<LibraryPane> {
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(8),
+      // .drawer-list padding 8；管理栏在列表上方时与首行间隔
+      // .drawer-manage-bar margin-bottom 6。
+      padding: EdgeInsets.fromLTRB(8, managing && !favorites ? 6 : 8, 8, 8),
       itemCount: data.length,
       itemBuilder: (context, index) => entry(data[index]),
+    );
+  }
+
+  // .drawer-manage-bar：全选/取消全选 + 已选 n 个 + 删除所选两步确认。
+  Widget manageBar(BuildContext context) {
+    final colors = Tokens.palette(context);
+    final allSelected = selected.length == convs.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: colors.blueSoft,
+          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        ),
+        child: Row(
+          spacing: 10,
+          children: [
+            _miniBtn(
+              allSelected ? '取消全选' : '全选',
+              onTap: () => setState(() {
+                batchConfirm = false;
+                if (allSelected) {
+                  selected.clear();
+                } else {
+                  selected
+                    ..clear()
+                    ..addAll(convs.map((c) => c.id));
+                }
+              }),
+            ),
+            Flexible(
+              child: Text(
+                '已选 ${selected.length} 个',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: colors.ink3),
+              ),
+            ),
+            _miniBtn(
+              batchBusy
+                  ? '删除中…'
+                  : batchConfirm
+                  ? '确认删除 ${selected.length} 个'
+                  : '删除所选',
+              color: Tokens.red,
+              onTap: selected.isEmpty || batchBusy ? null : batchDelete,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -340,12 +434,17 @@ class _LibraryPaneState extends State<LibraryPane> {
           elevation: on ? 1 : 0,
           shadowColor: const Color.fromRGBO(0, 0, 0, .08),
           child: InkWell(
-            onTap: busy || on
+            onTap: on
                 ? null
-                : () => setState(() {
-                    favorites = value;
-                    load();
-                  }),
+                : () {
+                    setState(() {
+                      favorites = value;
+                      if (value) {
+                        favVisited = true;
+                      }
+                    });
+                    refresh();
+                  },
             borderRadius: BorderRadius.circular(11),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -415,10 +514,21 @@ class _LibraryPaneState extends State<LibraryPane> {
                     ),
                     child: Row(
                       spacing: 2,
-                      children: [segBtn('会话', false), segBtn(favCount > 0 ? '我的收藏 · $favCount' : '我的收藏', true)],
+                      children: [
+                        segBtn('会话', false),
+                        // 原站 favs.length > 0 才带计数，且 favs 进过
+                        // 收藏 tab 后才有值。
+                        segBtn(
+                          favVisited && favs.isNotEmpty
+                              ? '我的收藏 · ${favs.length}'
+                              : '我的收藏',
+                          true,
+                        ),
+                      ],
                     ),
                   ),
-                  if (!favorites)
+                  // 原站 drawerTab==='conv' && convs.length > 0 才显示。
+                  if (!favorites && convs.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Row(
@@ -426,12 +536,11 @@ class _LibraryPaneState extends State<LibraryPane> {
                         children: [
                           _miniBtn(
                             managing ? '完成' : '管理',
-                            onTap: busy
-                                ? null
-                                : () => setState(() {
-                                    selected.clear();
-                                    managing = !managing;
-                                  }),
+                            onTap: () => setState(() {
+                              managing = !managing;
+                              selected.clear();
+                              batchConfirm = false;
+                            }),
                           ),
                         ],
                       ),
@@ -439,43 +548,8 @@ class _LibraryPaneState extends State<LibraryPane> {
                 ],
               ),
             ),
-            if (managing && !favorites)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.blueSoft,
-                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
-                  ),
-                  child: Row(
-                    spacing: 10,
-                    children: [
-                      _miniBtn(
-                        '删除所选（${selected.length}）',
-                        color: Tokens.red,
-                        onTap: busy || selected.isEmpty
-                            ? null
-                            : () => delete(Set.of(selected)),
-                      ),
-                      Text(
-                        '已选 ${selected.length} 个',
-                        style: TextStyle(fontSize: 13, color: colors.ink3),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (busy) const LinearProgressIndicator(),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(error!, style: const TextStyle(color: Tokens.red)),
-              ),
-            Expanded(child: FutureBuilder(future: items, builder: list)),
+            if (managing && !favorites) manageBar(context),
+            Expanded(child: list(context)),
           ],
         ),
       ),

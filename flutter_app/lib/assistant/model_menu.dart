@@ -11,8 +11,8 @@ import 'models.dart';
 /// --bg 全不透明（GlassTier.menu）；行 padding 10/12/10/10、圆角10、
 /// 15px、gap10，选中蓝粗体+左侧✓15；组标题 12px/700 ink3
 /// padding 8/12/4；功能行图标15+文案，开启右侧✓（不是开关）；
-/// 查课本默认开。个人模型右侧小字原站是供应商名，Flutter 数据暂只有
-/// 供应商名本身，省略不重复（P1 登记）。
+/// 查课本默认开。个人模型主名=有效模型名、右侧小字=供应商名
+/// （marginLeft:auto 右对齐），照原站 renderModelRow。
 class ModelMenu extends StatefulWidget {
   const ModelMenu({super.key, required this.chat, required this.personal});
 
@@ -102,7 +102,7 @@ class _ModelMenuState extends State<ModelMenu> {
         ),
       ),
     );
-    Widget modelRow(ModelOption option, String? hint) {
+    Widget modelRow(ModelOption option) {
       final on = chat.model == option;
       return row(
         on: on,
@@ -114,14 +114,20 @@ class _ModelMenuState extends State<ModelMenu> {
           spacing: 10,
           children: [
             if (on) Icon(Icons.check, size: 15, color: colors.blueDeep),
-            Text(option.name, maxLines: 1),
-            if (hint != null) ...[
+            Expanded(
+              child: Text(
+                option.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (option.hint != null) ...[
               const SizedBox(width: 14),
               Text(
-                hint,
+                option.hint!,
                 style: TextStyle(
                   fontSize: 12,
-                  color: colors.ink.withValues(alpha: .55),
+                  color: (on ? colors.blueDeep : colors.ink).withValues(alpha: .55),
                   fontWeight: FontWeight.normal,
                   fontFamilyFallback: const ['NotoSansSC'],
                 ),
@@ -147,12 +153,56 @@ class _ModelMenuState extends State<ModelMenu> {
         spacing: 10,
         children: [
           Icon(icon, size: 15, color: on ? colors.blueDeep : colors.ink),
-          Text(text),
+          Expanded(child: Text(text)),
           const SizedBox(width: 14),
           if (on) Icon(Icons.check, size: 15, color: colors.blueDeep),
         ],
       ),
     );
+
+    // 原站 width:max-content（min150/max320）：按最长行实测算宽，
+    // hint/check 靠 Expanded 右对齐（marginLeft:auto）。
+    final scaler = MediaQuery.textScalerOf(context);
+    double textW(String s, double size, [FontWeight w = FontWeight.normal]) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: s,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: w,
+            fontFamilyFallback: const ['NotoSansSC'],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      return painter.width;
+    }
+
+    double modelW(ModelOption o) =>
+        22 +
+        (chat.model == o ? 25 : 0) +
+        textW(
+          o.name,
+          15,
+          chat.model == o ? FontWeight.w700 : FontWeight.normal,
+        ) +
+        (o.hint == null ? 0 : 14 + textW(o.hint!, 12));
+    final widths = <double>[
+      for (final o in builtInModels.options) modelW(o),
+      for (final o in personal.data ?? const <ModelOption>[]) modelW(o),
+      22 + 25 + textW('深度思考', 15) + (chat.deepThinking ? 29 : 0),
+      22 + 25 + textW('联网搜索', 15) + (chat.webSearch ? 29 : 0),
+      22 + 25 + textW('查课本', 15) + (chat.useKb ? 29 : 0),
+    ];
+    final vw = MediaQuery.sizeOf(context).width;
+    final maxW = vw - 32 > 320 ? 320.0 : vw - 32;
+    // TextPainter 与 CanvasKit 实际排版有偏差（截图实测低估约 15%，
+    // 模型名会被省略号截断），加余量对齐原站 max-content 宽度。
+    final menuW = (widths.reduce((a, b) => a > b ? a : b) * 1.18 + 8)
+        .clamp(150.0, maxW)
+        .toDouble();
 
     return Stack(
       children: [
@@ -174,58 +224,52 @@ class _ModelMenuState extends State<ModelMenu> {
             child: GlassSurface(
               tier: GlassTier.menu,
               padding: const EdgeInsets.all(6),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 150, maxWidth: 320),
-                child: IntrinsicWidth(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      label('内置'),
-                      for (final option in builtInModels.options)
-                        modelRow(
-                          option,
-                          option.id == 'gpt' ? '不用填 Key · 默认' : '不用填 Key',
+              child: SizedBox(
+                width: menuW,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    label('内置'),
+                    for (final option in builtInModels.options)
+                      modelRow(option),
+                    divider(),
+                    label('我的模型'),
+                    if ((personal.data ?? const []).isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+                        child: Text(
+                          personal.hasError
+                              ? AssistantFailure.describe(personal.error!)
+                              : personal.hasData
+                              ? '还没有添加模型'
+                              : '正在读取…',
+                          style: TextStyle(fontSize: 15, color: colors.ink),
                         ),
-                      divider(),
-                      label('我的模型'),
-                      if ((personal.data ?? const []).isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-                          child: Text(
-                            personal.hasError
-                                ? AssistantFailure.describe(personal.error!)
-                                : personal.hasData
-                                ? '还没有添加模型'
-                                : '正在读取…',
-                            style: TextStyle(fontSize: 15, color: colors.ink),
-                          ),
-                        )
-                      else
-                        for (final option in personal.data!)
-                          modelRow(option, null),
-                      divider(),
-                      label('功能'),
-                      featureRow(
-                        Icons.auto_awesome_outlined,
-                        '深度思考',
-                        chat.deepThinking,
-                        (v) => chat.deepThinking = v,
-                      ),
-                      featureRow(
-                        Icons.search,
-                        '联网搜索',
-                        chat.webSearch,
-                        (v) => chat.webSearch = v,
-                      ),
-                      featureRow(
-                        Icons.menu_book_outlined,
-                        '查课本',
-                        chat.useKb,
-                        (v) => chat.useKb = v,
-                      ),
-                    ],
-                  ),
+                      )
+                    else
+                      for (final option in personal.data!) modelRow(option),
+                    divider(),
+                    label('功能'),
+                    featureRow(
+                      Icons.auto_awesome_outlined,
+                      '深度思考',
+                      chat.deepThinking,
+                      (v) => chat.deepThinking = v,
+                    ),
+                    featureRow(
+                      Icons.search,
+                      '联网搜索',
+                      chat.webSearch,
+                      (v) => chat.webSearch = v,
+                    ),
+                    featureRow(
+                      Icons.menu_book_outlined,
+                      '查课本',
+                      chat.useKb,
+                      (v) => chat.useKb = v,
+                    ),
+                  ],
                 ),
               ),
             ),

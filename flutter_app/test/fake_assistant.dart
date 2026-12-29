@@ -33,7 +33,7 @@ class FakeAssistant extends UnavailableAssistantRepository {
 
   @override
   Future<List<ModelOption>> myModels() async => const [
-    (id: 'mine', name: '自选模型'),
+    (id: 'mine', name: '自选模型', hint: null),
   ];
 
   @override

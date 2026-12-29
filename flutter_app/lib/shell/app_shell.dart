@@ -9,6 +9,7 @@ import '../platform/platform_adapter.dart';
 import '../profile/preferences.dart';
 import '../profile/profile_page.dart';
 import '../profile/repository.dart';
+import '../tools/repository.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../tools/tools_home.dart';
@@ -36,6 +37,7 @@ class AppShell extends StatelessWidget {
     this.initialItem,
     required this.recentTitles,
     this.assistantRepository = const UnavailableAssistantRepository(),
+    this.toolsRepository = const UnavailableToolsRepository(),
     this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
   });
@@ -49,6 +51,7 @@ class AppShell extends StatelessWidget {
   final LibraryItem? initialItem;
   final List<String> recentTitles;
   final AssistantRepository assistantRepository;
+  final ToolsRepository toolsRepository;
   final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
 
@@ -104,6 +107,27 @@ class AppShell extends StatelessWidget {
           );
     if (tab == AppTab.assistant) {
       return AssistantPage(
+        // 错题条生产接线（原站 getStats/listMistakes）：未掌握数走统计，
+        // 点条取最多 5 道未掌握拼原站出题问题。
+        unmasteredLoader: profileRepository is ProfileStatsRepository
+            ? () async {
+                final stats =
+                    await (profileRepository as ProfileStatsRepository)
+                        .loadStats();
+                final n = stats.mistakeCount - stats.masteredMistakeCount;
+                return n < 0 ? 0 : n;
+              }
+            : null,
+        quizLoader: () async {
+          final all = await toolsRepository.mistakes();
+          final un = all.where((m) => !m.mastered).take(5).toList();
+          if (un.isEmpty) return null;
+          final lines = [
+            for (var i = 0; i < un.length; i++)
+              '${i + 1}. 【${un[i].subject}】${un[i].question.trim().isEmpty ? '图片题，见错题本' : un[i].question.trim().substring(0, un[i].question.trim().length > 60 ? 60 : un[i].question.trim().length)}',
+          ];
+          return '请根据下面这几道我还没掌握的错题出题考我，一次出一道，等我答完再讲对错：\n${lines.join('\n')}';
+        },
         model: model,
         initialItem: initialItem,
         explanationTopic: explanationTopic,

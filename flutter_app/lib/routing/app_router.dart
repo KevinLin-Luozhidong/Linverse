@@ -57,7 +57,12 @@ abstract final class AppRouter {
     };
     return switch (tab) {
       'tools' when tools.contains(query['tool']) => query['tool']!,
-      'me' when const {'report', 'settings', 'favorites'}.contains(query['view']) =>
+      'me'
+          when const {
+            'report',
+            'settings',
+            'favorites',
+          }.contains(query['view']) =>
         query['view']!,
       'assistant' when query['brief'] == '1' => 'briefing',
       'assistant' || 'tools' || 'me' || 'diagnosis' => tab,
@@ -170,10 +175,7 @@ abstract final class AppRouter {
           tab: AppTab.tools,
           child: Column(
             children: [
-              SafeArea(
-                bottom: false,
-                child: ToolsWorkspaceBar(active: target),
-              ),
+              SafeArea(bottom: false, child: ToolsWorkspaceBar(active: target)),
               Expanded(
                 child: target == 'dict'
                     ? DictionaryPage(repository: dictionaryRepository)
@@ -248,6 +250,7 @@ abstract final class AppRouter {
             _ => null,
           },
           assistantRepository: assistantRepository,
+          toolsRepository: toolsRepository,
           platform: platform,
         ),
       },

@@ -72,7 +72,7 @@ HttpAssistantRepository _repo(
 
 AssistantRequest _request({
   String question = '什么是光合作用？',
-  ModelOption model = (id: 'zhipu', name: '智谱'),
+  ModelOption model = (id: 'zhipu', name: '智谱', hint: '不用填 Key'),
   String? conversationId,
   bool deepThinking = false,
   bool webSearch = false,

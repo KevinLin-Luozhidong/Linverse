@@ -225,7 +225,8 @@ void main() {
       ),
     );
     await tester.settle();
-    expect(find.textContaining('会话加载失败'), findsOneWidget);
+    // 原站加载失败静默（无自创横幅），仍可继续提问。
+    expect(find.textContaining('会话加载失败'), findsNothing);
     chat.reject = false;
     await tester.enterText(find.byType(TextField), '重新提问');
     await tester.pump();

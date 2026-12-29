@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
@@ -83,11 +85,18 @@ void main() {
     expect(field.maxLines, greaterThan(1));
     expect(find.text('demand 的音标是什么'), findsOneWidget);
     expect(find.text(AssistantFailure.unavailable.message), findsOneWidget);
-    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
     expect(find.text('收藏'), findsNothing);
     await tester.icon('打开会话栏');
-    expect(find.text('重新读取'), findsOneWidget);
-    expect(find.text('还没有会话'), findsNothing);
+    // 抽屉加载失败照原站静默空态，无重新读取/转圈；无会话不显示管理，
+    // 没进过收藏 tab 不显示收藏计数。
+    expect(find.text('重新读取'), findsNothing);
+    expect(find.text('还没有会话，开始第一次提问吧'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(LibraryPane), matching: find.text('管理')),
+      findsNothing,
+    );
+    expect(find.text('我的收藏'), findsOneWidget);
     await tester.inPane('＋ 新会话');
     expect(find.byType(LibraryPane), findsOneWidget);
     await tester.tapAt(const Offset(380, 400));
@@ -157,7 +166,7 @@ void main() {
     expect(find.byTooltip('发送'), findsOneWidget);
   });
 
-  testWidgets('流式增量、停止、迟到 token、失败重试与最终回答', (tester) async {
+  testWidgets('流式增量、直接回答跳过、失败无重试与最终回答', (tester) async {
     await tester.start(repository: fake);
     await tester.ask('原问题');
     expect(find.text('正在回答…'), findsOneWidget);
@@ -167,33 +176,24 @@ void main() {
     fake.streams.single.add(const AssistantToken('乙'));
     await tester.pump();
     expect(find.text('甲乙'), findsOneWidget);
-    await tester.icon('停止');
-    expect(fake.cancellations, 1);
-    fake.streams.single.add(const AssistantToken('丙'));
-    await tester.pump();
-    expect(find.text('甲乙'), findsOneWidget);
-    expect(find.text('已停止接收回答。'), findsOneWidget);
-    expect(find.text('存错题'), findsNothing);
-    await tester.label('重试');
-    fake.streams.last.add(const AssistantError(AssistantFailure.interrupted));
+    // 直接回答只在流式中出现，点跳过后收起。
+    await tester.label('直接回答');
+    expect(find.text('直接回答'), findsNothing);
+    fake.streams.single.add(const AssistantError(AssistantFailure.interrupted));
     await tester.pumpAndSettle();
     expect(find.text('原问题'), findsOneWidget);
     expect(find.text('回答中断了，请重试。'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), '下一条草稿');
-    await tester.label('重试');
-    expect(fake.requests, everyElement(same(fake.requests.first)));
-    expect(fake.requests, hasLength(3));
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('存入错题本'), findsNothing);
+    await tester.ask('原问题');
     fake.streams.last.add(const AssistantToken('新回答'));
     fake.streams.last.add(done);
     await tester.pumpAndSettle();
-    expect(find.text('原问题'), findsOneWidget);
+    expect(find.text('原问题'), findsNWidgets(2));
     expect(find.text('新回答'), findsOneWidget);
-    expect(find.text('下一条草稿'), findsOneWidget);
-    expect(find.text('重试'), findsNothing);
-    expect(find.byTooltip('停止'), findsNothing);
+    expect(find.text('直接回答'), findsNothing);
   });
-
-  testWidgets('窄屏符号键盘可切组、光标插入、删除、清空及开合', (tester) async {
+  testWidgets('窄屏符号键盘八组切组、模板插入、退格及开合', (tester) async {
     await tester.start(width: 320);
     final field = find.byType(TextField);
     final input = tester.widget<TextField>(field).controller!;
@@ -206,23 +206,26 @@ void main() {
     expect(tester.takeException(), isNull);
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
+    // 原站 8 组：√ 在「分数根号」组，插入 \\sqrt{} 且光标落 {} 内。
+    await tester.label('分数根号');
     await tester.label('√');
-    expect(input.text, 'a√b');
+    expect(input.text, r'a\sqrt{}b');
+    expect(input.selection.baseOffset, 7);
     await tester.label('希腊');
     await tester.label('α');
-    expect(input.text, 'a√αb');
-    await tester.icon('删除');
-    expect(input.text, 'a√b');
-    await tester.icon('关闭符号键盘');
+    expect(input.text, r'a\sqrt{α}b');
+    await tester.tapTarget(find.bySemanticsLabel('退格'));
+    expect(input.text, r'a\sqrt{}b');
+    expect(find.text('清空'), findsNothing);
+    await tester.tapTarget(find.bySemanticsLabel('收起符号盘'));
     expect(find.text('希腊'), findsNothing);
     await tester.icon('符号键盘');
-    await tester.label('清空');
-    expect(input.text, isEmpty);
+    expect(find.text('数字'), findsOneWidget);
     await tester.icon('符号键盘');
-    expect(find.text('清空'), findsNothing);
+    expect(find.text('数字'), findsNothing);
   });
 
-  testWidgets('点击已核验引用：无 PDF 显示详情，有 PDF 按书页偏移打开并可关闭', (tester) async {
+  testWidgets('点击引用：无 PDF 就地展开详情，有 PDF 按书页偏移打开并可关闭', (tester) async {
     await tester.start(repository: fake);
     await tester.ask('查原文');
     fake.streams.single.add(
@@ -231,30 +234,37 @@ void main() {
         messageId: 'answer',
         text: '回答',
         citations: [
-          VerifiedCitation(book: '物理', page: 3, excerpt: '物理原文'),
+          VerifiedCitation(book: '物理', page: 3, excerpt: '第二章 · 牛顿定律 · 第 3 页'),
           VerifiedCitation(
             book: '数学',
             page: 52,
-            excerpt: '数学原文',
+            excerpt: '第一章 · 集合 · 第 52 页',
             pdf: PdfBook(offset: 9),
           ),
         ],
       ),
     );
     await tester.pumpAndSettle();
-    await tester.label('物理原文');
+    expect(find.text('参考课本'), findsOneWidget);
+    expect(find.text('已核验'), findsNothing);
+    expect(find.text('暂无 PDF'), findsOneWidget);
+    await tester.label('物理');
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('引用详情'), findsOneWidget);
-    expect(find.textContaining('物理 · 第 3 页\n\n物理原文'), findsOneWidget);
+    expect(find.text('该书暂无原书 PDF'), findsOneWidget);
+    expect(find.text('书名：物理'), findsOneWidget);
+    expect(find.text('章节：第二章'), findsOneWidget);
+    expect(find.text('节：牛顿定律'), findsOneWidget);
+    expect(find.text('页码：第3页'), findsOneWidget);
     expect(find.byType(PdfPage), findsNothing);
     await tester.label('关闭');
-    await tester.label('数学原文');
+    await tester.label('数学');
     expect(tester.widget<PdfPage>(find.byType(PdfPage)).initialPage, 61);
     expect(find.text('课本打不开：加载失败'), findsOneWidget);
     await tester.tapTarget(find.bySemanticsLabel('关闭'));
-    expect(find.text('数学原文'), findsOneWidget);
+    expect(find.text('数学'), findsOneWidget);
   });
-
-  testWidgets('原样保留正文，已核验课本、折叠候选、联网来源分区', (tester) async {
+  testWidgets('原样保留正文，参考课本、折叠候选、联网来源分区', (tester) async {
     await tester.start(repository: fake, dark: true);
     await tester.ask('公式');
     const raw =
@@ -265,56 +275,72 @@ void main() {
         conversationId: 'one',
         messageId: 'answer',
         text: raw,
-        citations: [VerifiedCitation(book: '数学必修一', page: 52, excerpt: '课本原文')],
-        candidates: [(title: '相近章节', excerpt: '仅供核验')],
+        citations: [
+          VerifiedCitation(
+            book: '数学必修一',
+            page: 52,
+            excerpt: '第一章 · 集合 · 第 52 页',
+          ),
+        ],
+        candidates: [(title: '物理必修一', excerpt: '第二章 · 牛顿定律 · 第 3 页')],
         sources: [(title: '资料站', url: 'https://example.invalid/lesson')],
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text(raw), findsOneWidget);
     expect(find.text('参考课本'), findsOneWidget);
-    expect(find.text('已核验'), findsOneWidget);
-    expect(find.text('数学必修一 · 第 52 页'), findsOneWidget);
-    expect(find.text('课本原文'), findsOneWidget);
-    expect(find.text('仅供核验'), findsNothing);
+    expect(find.text('已核验'), findsNothing);
+    expect(find.text('数学必修一'), findsOneWidget);
+    expect(find.text('第一章 · 集合 · 第52页'), findsOneWidget);
+    expect(find.text('物理必修一'), findsNothing);
     expect(find.text('信息来源'), findsOneWidget);
     expect(find.text('https://example.invalid/lesson'), findsOneWidget);
-    await tester.label('未确认候选（1）');
-    expect(find.text('仅供核验'), findsOneWidget);
+    await tester.label('检索候选材料（未确认引用）');
+    expect(find.text('物理必修一'), findsOneWidget);
+    expect(find.text('第二章 · 牛顿定律 · 第3页'), findsOneWidget);
     await tester.label('复制');
-    expect(find.text('复制功能尚未接入。'), findsOneWidget);
+    expect(find.text('复制失败'), findsOneWidget);
     await tester.label('分享');
-    expect(find.text('分享功能尚未接入。'), findsOneWidget);
+    expect(find.text('分享失败'), findsOneWidget);
   });
-
-  testWidgets('操作经平台与仓库，失败不假报，直接回答携带原回答 ID', (tester) async {
+  testWidgets('操作经平台与仓库，失败不假报，科目选择与收藏 toggle', (tester) async {
     final platform = FakePlatform();
     await tester.start(repository: fake, platform: platform);
     await tester.ask('原题');
     fake.streams.single.add(const AssistantToken('原回答'));
+    await tester.pump();
+    expect(find.text('直接回答'), findsOneWidget);
     fake.streams.single.add(done);
     await tester.pumpAndSettle();
+    expect(find.text('直接回答'), findsNothing);
     await tester.label('复制');
+    expect(find.text('已复制'), findsOneWidget);
     await tester.label('分享');
     expect(platform.copied, '原回答');
     expect(platform.shared, '原回答');
     fake.reject = true;
     await tester.label('收藏');
-    expect(find.text('收藏没成功，请稍后重试。'), findsOneWidget);
+    expect(find.text('收藏失败'), findsOneWidget);
     expect(fake.saved, isNull);
     fake.reject = false;
     await tester.label('收藏');
-    await tester.label('存错题');
+    expect(find.text('已收藏'), findsWidgets);
+    // 未选科目不存入错题本，toast 请先选择科目。
+    await tester.label('存入错题本');
+    expect(find.text('请先选择科目'), findsOneWidget);
+    expect(fake.mistake, isNull);
+    await tester.label('请选择科目');
+    await tester.tap(find.text('数学').last);
+    await tester.pumpAndSettle();
+    await tester.label('存入错题本');
     expect(fake.saved, ('one', 'answer'));
     expect(fake.mistake, ('one', 'answer'));
-    await tester.label('直接回答');
-    expect(fake.requests.last.directAnswerTo, 'answer');
-    expect(fake.requests.last.question, '原题');
-    expect(fake.requests.last.conversationId, 'one');
-    await tester.icon('停止');
-    expect(fake.cancellations, 2);
+    expect(find.text('已存入错题本'), findsOneWidget);
+    await tester.tap(find.text('已收藏').first);
+    await tester.pumpAndSettle();
+    expect(find.text('已取消收藏'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
   });
-
   testWidgets('流式完成刷新会话列表时保留管理模式和批量选择', (tester) async {
     fake.sessions.addAll(const [
       ConversationSummary('two', '力学'),
@@ -331,8 +357,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新会话'), findsOneWidget);
     expect(find.text('完成'), findsOneWidget);
-    await tester.inPane('删除所选（2）');
-    await tester.label('确认删除');
+    expect(find.text('已选 2 个'), findsOneWidget);
+    await tester.inPane('删除所选');
+    expect(fake.deletions, isEmpty);
+    await tester.inPane('确认删除 2 个');
     expect(fake.deletions.single, {'two', 'three'});
   });
 
@@ -343,9 +371,9 @@ void main() {
     ]);
     await tester.start(repository: fake);
     await tester.icon('打开会话栏');
-    await tester.tapTarget(find.byTooltip('星标').first);
+    await tester.tapTarget(find.byTooltip('收藏会话').first);
     expect(fake.sessions.first.starred, isTrue);
-    expect(find.byTooltip('取消星标'), findsOneWidget);
+    expect(find.byTooltip('取消收藏会话'), findsOneWidget);
     await tester.inPane('力学');
     expect(find.text('历史回答'), findsOneWidget);
     await tester.icon('打开会话栏');
@@ -354,21 +382,46 @@ void main() {
     await tester.ask('新的问题');
     expect(fake.requests.single.conversationId, 'new');
     await tester.icon('打开会话栏');
+    // 单删两步：垃圾桶原地变红色「确认删除」，再点才真删，无弹窗。
     await tester.tapTarget(find.byTooltip('删除会话').first);
-    await tester.label('取消');
+    expect(find.text('确认删除'), findsOneWidget);
     expect(fake.deletions, isEmpty);
-    await tester.tapTarget(find.byTooltip('删除会话').first);
-    await tester.label('确认删除');
+    await tester.inPane('确认删除');
     expect(fake.deletions.single, {'new'});
     expect(fake.cancellations, 1);
     await tester.inPane('管理');
-    await tester.inPane('力学');
-    await tester.inPane('英语');
-    await tester.inPane('删除所选（2）');
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.text('已选 0 个'), findsOneWidget);
+    await tester.inPane('删除所选');
     expect(fake.deletions, hasLength(1));
-    await tester.label('确认删除');
+    await tester.inPane('全选');
+    expect(find.text('取消全选'), findsOneWidget);
+    expect(find.text('已选 2 个'), findsOneWidget);
+    await tester.inPane('取消全选');
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.text('已选 0 个'), findsOneWidget);
+    await tester.inPane('全选');
+    await tester.inPane('删除所选');
+    expect(find.text('确认删除 2 个'), findsOneWidget);
+    expect(fake.deletions, hasLength(1));
+    // 勾选变化重置批量确认态，回到「删除所选」。
+    await tester.inPane('英语');
+    expect(find.text('删除所选'), findsOneWidget);
+    expect(find.text('已选 1 个'), findsOneWidget);
+    await tester.inPane('英语');
+    await tester.inPane('删除所选');
+    final deleting = Completer<void>();
+    fake.deletionDelay = deleting.future;
+    await tester.inPane('确认删除 2 个');
+    expect(find.text('删除中…'), findsOneWidget);
+    deleting.complete();
+    await tester.pumpAndSettle();
     expect(fake.deletions.last, {'one', 'two'});
     expect(find.text('还没有会话，开始第一次提问吧'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(LibraryPane), matching: find.text('管理')),
+      findsNothing,
+    );
   });
 
   testWidgets('收藏可查看，删除失败保留，批量删除不删原会话', (tester) async {
@@ -389,19 +442,45 @@ void main() {
     ]);
     await tester.start(repository: fake);
     await tester.icon('打开会话栏');
+    // 没进过收藏 tab 不带计数（原站 favs 懒加载），进过后才带 · n；
+    // 收藏 tab 不显示管理按钮。
+    expect(find.text('我的收藏'), findsOneWidget);
+    expect(find.text('我的收藏 · 2'), findsNothing);
+    await tester.inPane('我的收藏');
+    expect(find.text('我的收藏 · 2'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(LibraryPane), matching: find.text('管理')),
+      findsNothing,
+    );
+    // 切回会话 tab 后计数保留（进过收藏 tab）。
+    await tester.inPane('会话');
+    expect(find.text('我的收藏 · 2'), findsOneWidget);
+    expect(find.text('力学'), findsOneWidget);
     await tester.inPane('我的收藏 · 2');
     await tester.inPane('收藏一');
     expect(find.text('历史回答'), findsOneWidget);
+    // 取消收藏一点即删、无确认；失败静默保留卡片。
     fake.reject = true;
-    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
-    await tester.label('确认删除');
-    expect(find.text(AssistantFailure.failed.message), findsOneWidget);
+    await tester.tapTarget(
+      find
+          .descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏'))
+          .first,
+    );
+    expect(find.text(AssistantFailure.failed.message), findsNothing);
+    expect(find.text('收藏一'), findsOneWidget);
     expect(fake.removedFavorites, isEmpty);
     fake.reject = false;
-    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
-    await tester.label('确认删除');
-    await tester.tapTarget(find.descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏')).first);
-    await tester.label('确认删除');
+    await tester.tapTarget(
+      find
+          .descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏'))
+          .first,
+    );
+    expect(find.text('我的收藏 · 1'), findsOneWidget);
+    await tester.tapTarget(
+      find
+          .descendant(of: find.byType(LibraryPane), matching: find.text('取消收藏'))
+          .first,
+    );
     expect(fake.removedFavorites, [
       {'first'},
       {'second'},
@@ -424,6 +503,7 @@ void main() {
       find.descendant(of: find.byType(AnswerCard), matching: find.text('收藏')),
     );
     expect(find.text('收藏的回答'), findsOneWidget);
+    expect(find.text('我的收藏 · 1'), findsOneWidget);
     await tester.icon('收起会话栏');
     expect(find.byType(LibraryPane), findsNothing);
     expect(find.text('历史问题'), findsOneWidget);

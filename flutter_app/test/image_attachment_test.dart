@@ -294,7 +294,9 @@ void main() {
     await pick(tester);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('题目.png'), findsOneWidget);
+    // 原站预览只有缩略图+×，不显示文件名。
+    expect(find.text('题目.png'), findsNothing);
+    expect(find.byType(ImageThumbnail), findsOneWidget);
     await tester.tap(find.byTooltip('移除图片'));
     await tester.pumpAndSettle();
     expect(find.byType(ImageThumbnail), findsNothing);
@@ -304,7 +306,7 @@ void main() {
     expect(repository.requests.single.attachment, isNull);
   });
 
-  testWidgets('选区与原图随问题发送，上传防重，失败保留并原样重试', (tester) async {
+  testWidgets('选区与原图随问题发送，上传防重，失败保留无重试按钮', (tester) async {
     await tester.pumpWidget(
       LinverseApp(assistantRepository: repository, platform: PhotoPicker()),
     );
@@ -323,27 +325,16 @@ void main() {
     expect(request.attachment!.bytes, png);
     expect(request.attachment!.crop!.size.aspectRatio, closeTo(4 / 3, .001));
     expect(find.text('图片上传中…'), findsOneWidget);
-    expect(find.byTooltip('发送'), findsNothing);
+    // 原站流式中发送键常驻禁用（无停止键）。
+    expect(find.byTooltip('发送'), findsOneWidget);
     repository.streams.single.add(
       const AssistantError(AssistantFailure.unavailable),
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('图片发送失败'), findsOneWidget);
     expect(find.byType(ImageThumbnail), findsOneWidget);
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    expect(repository.requests, [request, request]);
-    repository.streams.last.add(const AssistantToken('回答'));
-    await tester.pumpAndSettle();
-    expect(find.text('图片上传中…'), findsNothing);
-    repository.streams.last.add(
-      const AssistantDone(conversationId: 'one', messageId: 'first'),
-    );
-    await tester.pumpAndSettle();
-    final thumbnail = tester.widget<ImageThumbnail>(
-      find.byType(ImageThumbnail),
-    );
-    expect(thumbnail.image, same(request.attachment!.preview));
-    expect(thumbnail.image.buffer, isNot(request.attachment!.bytes.buffer));
+    // 原站失败无重试按钮（文案说点重试但没按钮，照抄不自创）。
+    expect(find.text('重试'), findsNothing);
+    expect(repository.requests, [request]);
   });
 }

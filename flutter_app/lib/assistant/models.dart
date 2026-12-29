@@ -42,12 +42,18 @@ class VerifiedCitation {
 
 typedef UnverifiedCandidate = ({String title, String excerpt});
 typedef WebSource = ({String title, String url});
-typedef ModelOption = ({String id, String name});
+
+/// name=菜单主名（有效模型名，如 deepseek-flash），hint=右侧小字
+/// （供应商名/不用填 Key），照原站 renderModelRow。
+typedef ModelOption = ({String id, String name, String? hint});
 typedef ModelGroup = ({String label, List<ModelOption> options});
 
 const ModelGroup builtInModels = (
   label: '内置模型',
-  options: [(id: 'gpt', name: 'GPT'), (id: 'zhipu', name: '智谱')],
+  options: [
+    (id: 'gpt', name: 'GPT', hint: '不用填 Key · 默认'),
+    (id: 'zhipu', name: '智谱', hint: '不用填 Key'),
+  ],
 );
 
 class AssistantMessage {

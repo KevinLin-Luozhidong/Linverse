@@ -181,16 +181,18 @@ void main() {
   test('我的模型四行，自定义名按接口地址推断/本地优先', () async {
     fake.reply({'aiEndpoint': 'https://open.bigmodel.cn/api/paas/v4'});
     var models = await repo.myModels();
-    expect(models.map((m) => (m.id, m.name)), [
-      ('deepseek', 'DeepSeek'),
-      ('gemini', 'Gemini'),
-      ('openai', 'OpenAI'),
-      ('custom', '智谱'),
+    // 主名=有效模型名建议值，hint=供应商小字（原站 renderModelRow）。
+    expect(models.map((m) => (m.id, m.name, m.hint)), [
+      ('deepseek', 'deepseek-flash', 'DeepSeek'),
+      ('gemini', 'gemini-2.0-flash', 'Gemini'),
+      ('openai', 'gpt-4o-mini', 'OpenAI'),
+      ('custom', '智谱', '智谱'),
     ]);
 
     local.values['linverse.customName'] = '我的智谱';
     models = await repo.myModels();
     expect(models.last.name, '我的智谱');
+    expect(models.last.hint, '我的智谱');
   });
 
   test('未登录会话接口如实 unavailable', () async {

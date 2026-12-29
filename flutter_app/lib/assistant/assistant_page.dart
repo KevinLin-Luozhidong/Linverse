@@ -32,6 +32,8 @@ class AssistantPage extends StatefulWidget {
     this.initialItem,
     this.unmasteredCount = 0,
     this.onQuiz,
+    this.unmasteredLoader,
+    this.quizLoader,
     this.bottomNavigationBar,
   });
 
@@ -44,6 +46,11 @@ class AssistantPage extends StatefulWidget {
   final LibraryItem? initialItem;
   final int unmasteredCount;
   final VoidCallback? onQuiz;
+
+  /// 生产接线（原站 getStats/listMistakes）：空会话时刷新未掌握数，
+  /// 点错题条取最多 5 道未掌握拼出题问题；返回 null=没有未掌握。
+  final Future<int> Function()? unmasteredLoader;
+  final Future<String?> Function()? quizLoader;
   final Widget? bottomNavigationBar;
 
   @override
@@ -65,6 +72,8 @@ class _AssistantPageState extends State<AssistantPage> {
   String? imageError;
   bool historyFailed = false;
   bool picking = false;
+  int? loadedUnmastered;
+  bool quizBusy = false;
   int draftId = 0;
 
   void clearDraft() {
@@ -122,6 +131,7 @@ class _AssistantPageState extends State<AssistantPage> {
       input.text = topic.startsWith('请按教材讲解知识点：') ? topic : '请讲讲$topic';
     }
     connect();
+    refreshUnmastered();
     if (widget.initialItem case final item?) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
@@ -174,16 +184,51 @@ class _AssistantPageState extends State<AssistantPage> {
       });
     }
     setState(() => lastTurn = next);
+    if (chat.turns.isEmpty) refreshUnmastered();
+  }
+
+  void refreshUnmastered() {
+    final loader = widget.unmasteredLoader;
+    if (loader == null) return;
+    loader().then((count) {
+      if (mounted) setState(() => loadedUnmastered = count < 0 ? 0 : count);
+    }, onError: (_) {});
+  }
+
+  Future<void> startQuiz() async {
+    final loader = widget.quizLoader;
+    if (loader == null || quizBusy || chat.streaming || chat.switching) {
+      return;
+    }
+    setState(() => quizBusy = true);
+    try {
+      final question = await loader();
+      if (!mounted) return;
+      if (question == null) {
+        setState(() => loadedUnmastered = 0);
+        return;
+      }
+      chat.send(question);
+      setState(() => symbols = false);
+      clearDraft();
+    } catch (_) {
+      // 原站 toast「取错题失败」；新站无 toast 体系，静默不编自创文案。
+    } finally {
+      if (mounted) setState(() => quizBusy = false);
+    }
   }
 
   void send() {
     if (picking ||
-        input.text.trim().isEmpty ||
+        (input.text.trim().isEmpty && attachment == null) ||
         chat.switching ||
         chat.streaming) {
       return;
     }
-    chat.send(input.text, attachment: attachment);
+    chat.send(
+      input.text.trim().isEmpty ? '请讲讲这张图里的题目' : input.text,
+      attachment: attachment,
+    );
     setState(() => symbols = false);
     clearDraft();
     FocusScope.of(context).unfocus();
@@ -199,7 +244,6 @@ class _AssistantPageState extends State<AssistantPage> {
             child: Row(
               spacing: 10,
               children: [
-                if (ModalRoute.canPopOf(context) == true) const BackButton(),
                 IconButton(
                   style: IconButton.styleFrom(
                     fixedSize: const Size.square(40),
@@ -248,9 +292,6 @@ class _AssistantPageState extends State<AssistantPage> {
           },
         ),
         BriefingPage.strip(repository: widget.briefingRepository),
-        if (chat.switching) const LinearProgressIndicator(),
-        if (chat.favoriteId != null)
-          Text('来自收藏 · 继续提问将新建会话', style: TextStyle(color: colors.ink2)),
         Expanded(child: LayoutBuilder(builder: chatBody)),
       ],
     );
@@ -262,10 +303,11 @@ class _AssistantPageState extends State<AssistantPage> {
         Expanded(
           child: chat.turns.isEmpty
               ? _Welcome(
-                  historyFailed: historyFailed,
-                  unmasteredCount: widget.unmasteredCount,
-                  onQuiz: chat.switching || chat.streaming
+                  unmasteredCount: loadedUnmastered ?? widget.unmasteredCount,
+                  onQuiz: chat.switching || chat.streaming || quizBusy
                       ? null
+                      : widget.quizLoader != null
+                      ? startQuiz
                       : widget.onQuiz,
                   suggest: (question) {
                     // 快捷卡走普通发送链路；忙时保留草稿，服务不可用时由消息展示重试。
@@ -405,13 +447,11 @@ class _Sparkle extends CustomPainter {
 
 class _Welcome extends StatelessWidget {
   const _Welcome({
-    required this.historyFailed,
     required this.suggest,
     required this.unmasteredCount,
     required this.onQuiz,
   });
 
-  final bool historyFailed;
   final ValueChanged<String> suggest;
   final int unmasteredCount;
   final VoidCallback? onQuiz;
@@ -484,6 +524,7 @@ class _Welcome extends StatelessWidget {
                     Expanded(
                       child: Text(
                         item.label,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           color: colors.ink,
                           fontSize: 14,
@@ -584,48 +625,43 @@ class _Welcome extends StatelessWidget {
               ),
               if (unmasteredCount > 0) ...[
                 const SizedBox(height: 18),
-                Material(
-                  color: const Color.fromRGBO(37, 99, 235, .08),
-                  borderRadius: BorderRadius.circular(Tokens.radius),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: onQuiz,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(Tokens.radius),
-                        border: Border.all(
-                          color: const Color.fromRGBO(37, 99, 235, .25),
+                Opacity(
+                  opacity: onQuiz == null ? .6 : 1,
+                  child: Material(
+                    color: const Color.fromRGBO(37, 99, 235, .08),
+                    borderRadius: BorderRadius.circular(Tokens.radius),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onQuiz,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(Tokens.radius),
+                          border: Border.all(
+                            color: const Color.fromRGBO(37, 99, 235, .25),
+                          ),
                         ),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          Icon(Icons.adjust, size: 16, color: colors.blue),
-                          Expanded(
-                            child: Text(
-                              '你有 $unmasteredCount 道未掌握错题，要让 AI 出题考你吗？',
-                              style: TextStyle(
-                                color: colors.blue,
-                                fontSize: 14,
-                                height: 1.6,
+                        padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            Icon(Icons.adjust, size: 16, color: colors.blue),
+                            Expanded(
+                              child: Text(
+                                '你有 $unmasteredCount 道未掌握错题，要让 AI 出题考你吗？',
+                                style: TextStyle(
+                                  color: colors.blue,
+                                  fontSize: 14,
+                                  height: 1.6,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ],
-              if (historyFailed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: Text(
-                    '会话加载失败，请从会话栏重试，或直接开始新会话。',
-                    style: TextStyle(fontSize: 12, color: colors.ink2),
-                  ),
-                ),
             ],
           ),
         ),
@@ -680,31 +716,35 @@ class _Composer extends StatelessWidget {
               child: Text(error, style: const TextStyle(color: Tokens.red)),
             ),
           if (attachment case final image?)
-            Row(
-              spacing: 8,
-              children: [
-                if (image.preview case final preview?)
-                  ImageThumbnail(image: preview),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        image.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (image.preview case final preview?)
+                    ImageThumbnail(image: preview)
+                  else
+                    const Icon(Icons.image_outlined, size: 56),
+                  Positioned(
+                    top: -8,
+                    right: -8,
+                    child: IconButton(
+                      tooltip: '移除图片',
+                      onPressed: remove,
+                      icon: const Icon(Icons.close, size: 16),
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size.square(24),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: EdgeInsets.zero,
+                        backgroundColor: colors.card,
+                        side: BorderSide(color: colors.line),
                       ),
-                      Text(image.crop == null ? '原图' : '原图 + 选区（未裁剪）'),
-                    ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: '移除图片',
-                  onPressed: remove,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
+                ],
+              ),
             ),
+          if (symbols) SymbolKeyboard(input: input, close: toggle),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             spacing: 10,
@@ -768,7 +808,8 @@ class _Composer extends StatelessWidget {
                                         LogicalKeyboardKey.enter &&
                                     !HardwareKeyboard.instance.isShiftPressed &&
                                     send != null &&
-                                    input.text.trim().isNotEmpty) {
+                                    (input.text.trim().isNotEmpty ||
+                                        attachment != null)) {
                                   send!();
                                   return KeyEventResult.handled;
                                 }
@@ -776,12 +817,9 @@ class _Composer extends StatelessWidget {
                               },
                               child: TextField(
                                 controller: input,
-                                readOnly:
-                                    symbols || chat.streaming || chat.switching,
-                                showCursor: symbols ? true : null,
-                                onTap: symbols ? toggle : null,
+                                readOnly: chat.streaming || chat.switching,
                                 minLines: 1,
-                                maxLines: symbols ? 2 : 4,
+                                maxLines: 4,
                                 style: TextStyle(
                                   fontSize: 16,
                                   height: 1.25,
@@ -801,35 +839,30 @@ class _Composer extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (chat.streaming)
-                            IconButton(
-                              style: round,
-                              tooltip: '停止',
-                              onPressed: chat.stop,
-                              icon: const Icon(Icons.stop_rounded, size: 18),
-                            )
-                          else
-                            ValueListenableBuilder(
-                              valueListenable: input,
-                              builder: (context, value, child) {
-                                final action =
-                                    chat.switching || value.text.trim().isEmpty
-                                    ? null
-                                    : send;
-                                return Opacity(
-                                  opacity: action == null ? .35 : 1,
-                                  child: IconButton(
-                                    style: round,
-                                    tooltip: '发送',
-                                    onPressed: action,
-                                    icon: const Icon(
-                                      Icons.send_outlined,
-                                      size: 18,
-                                    ),
+                          ValueListenableBuilder(
+                            valueListenable: input,
+                            builder: (context, value, child) {
+                              final action =
+                                  chat.streaming ||
+                                      chat.switching ||
+                                      (value.text.trim().isEmpty &&
+                                          attachment == null)
+                                  ? null
+                                  : send;
+                              return Opacity(
+                                opacity: action == null ? .35 : 1,
+                                child: IconButton(
+                                  style: round,
+                                  tooltip: '发送',
+                                  onPressed: action,
+                                  icon: const Icon(
+                                    Icons.send_outlined,
+                                    size: 18,
                                   ),
-                                );
-                              },
-                            ),
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -838,7 +871,6 @@ class _Composer extends StatelessWidget {
               ),
             ],
           ),
-          if (symbols) SymbolKeyboard(input: input, close: toggle),
         ],
       ),
     );

@@ -367,7 +367,7 @@ void main() {
     await tester.selectLabel('大');
     expect(MediaQuery.textScalerOf(context()).scale(10), closeTo(11.5, 0.01));
     expect(repository.calls, 1);
-    expect(repository.statsCalls, 1);
+    expect(repository.statsCalls, 2); // 含助手页错题条一次
     await tester.tapBack();
     await tester.tapBack();
     await tester.selectLabel('学习工具');
@@ -382,7 +382,7 @@ void main() {
 
   testWidgets('账号设置返回后统计刷新失败走错误态，重试恢复', (tester) async {
     final repository = FakeProfileRepository(
-      failOnCall: 2,
+      failOnCall: 3, // 助手页先调一次
       favorites: favorites,
     );
     await tester.openProfile(repository, width: 390);
@@ -392,23 +392,23 @@ void main() {
     await tester.settle();
     await tester.tapBack();
     await tester.tapBack();
-    expect(repository.statsCalls, 2);
+    expect(repository.statsCalls, 3);
     expect(find.textContaining('加载失败：'), findsOneWidget);
     expect(find.text('如果是账号问题，先去恢复账号再重试'), findsOneWidget);
     expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
-    expect(repository.statsCalls, 3);
+    expect(repository.statsCalls, 4);
     expect(find.text('连续打卡'), findsOneWidget);
   });
 
   testWidgets('统计加载失败不伪装空态，重试恢复', (tester) async {
-    final repository = FakeProfileRepository(failOnCall: 1);
+    final repository = FakeProfileRepository(failOnCall: 2); // 助手页先调一次
     await tester.openProfile(repository, width: 390);
     expect(find.textContaining('加载失败：'), findsOneWidget);
     expect(find.text('先打卡'), findsOneWidget);
     expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
-    expect(repository.statsCalls, 2);
+    expect(repository.statsCalls, 3);
     expect(find.text('小林'), findsWidgets);
     expect(find.text('连续打卡'), findsOneWidget);
     expect(find.text('重试'), findsNothing);

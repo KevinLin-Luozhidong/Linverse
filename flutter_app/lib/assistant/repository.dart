@@ -356,8 +356,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       if (decoded is! List) return [];
       return [
         for (final row in decoded)
-          if (row is Map)
-            row.map((key, value) => MapEntry('$key', value)),
+          if (row is Map) row.map((key, value) => MapEntry('$key', value)),
       ];
     } on FormatException {
       return [];
@@ -484,6 +483,24 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     return '自定义';
   }
 
+  /// 原站 linverse.aiModelsByProfile：{profileId: {provider: modelName}}，
+  /// Web 版读同一键与原站共享；读不到按空（走建议值）。
+  Future<Map<String, String>> _storedModelNames() async {
+    try {
+      final pid = await _pid();
+      final raw = await localStore.read('linverse.aiModelsByProfile');
+      final decoded = raw == null ? null : jsonDecode(raw);
+      final mine = decoded is Map ? decoded[pid] : null;
+      if (mine is! Map) return const {};
+      return {
+        for (final e in mine.entries)
+          if (e.value is String) e.key.toString(): e.value as String,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
   @override
   Future<List<ModelOption>> myModels() async {
     // 没接 JSON 客户端（测试构造）如实 unavailable，不编列表。
@@ -503,11 +520,37 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       }
       customName = _deriveCustomName(endpoint);
     }
+    // 主名=有效模型名（api.ts getAiModel：存的模型名， 没存用建议值），
+    // 右侧小字=供应商 label，照原站 renderModelRow。
+    final stored = await _storedModelNames();
+    String effective(String id, String prefill) {
+      final v = stored[id]?.trim() ?? '';
+      if (v.isEmpty) return prefill;
+      // 别家模型名串到本供应商名下是脏数据，照原站自愈回建议值。
+      final family = switch (v.toLowerCase()) {
+        final s when s.startsWith('glm-') => 'custom',
+        final s when s.startsWith('deepseek-') => 'deepseek',
+        final s when s.startsWith('gemini-') => 'gemini',
+        final s when RegExp(r'^(gpt-|chatgpt-|o1|o3|o4)(-|$)').hasMatch(s) =>
+          'openai',
+        _ => null,
+      };
+      return id != 'custom' && family != null && family != id ? prefill : v;
+    }
+
     return [
-      (id: 'deepseek', name: 'DeepSeek'),
-      (id: 'gemini', name: 'Gemini'),
-      (id: 'openai', name: 'OpenAI'),
-      (id: 'custom', name: customName),
+      (
+        id: 'deepseek',
+        name: effective('deepseek', 'deepseek-flash'),
+        hint: 'DeepSeek',
+      ),
+      (
+        id: 'gemini',
+        name: effective('gemini', 'gemini-2.0-flash'),
+        hint: 'Gemini',
+      ),
+      (id: 'openai', name: effective('openai', 'gpt-4o-mini'), hint: 'OpenAI'),
+      (id: 'custom', name: effective('custom', customName), hint: customName),
     ];
   }
 

@@ -88,7 +88,7 @@ void main() {
         .ask(
           const AssistantRequest(
             question: 'hi',
-            model: (id: 'zhipu', name: '智谱'),
+            model: (id: 'zhipu', name: '智谱', hint: '不用填 Key'),
           ),
         )
         .toList();
@@ -123,7 +123,7 @@ void main() {
         .ask(
           const AssistantRequest(
             question: '什么是光合作用？',
-            model: (id: 'zhipu', name: '智谱'),
+            model: (id: 'zhipu', name: '智谱', hint: '不用填 Key'),
           ),
         )
         .toList();
@@ -143,7 +143,7 @@ void main() {
         .ask(
           const AssistantRequest(
             question: 'hi',
-            model: (id: 'zhipu', name: '智谱'),
+            model: (id: 'zhipu', name: '智谱', hint: '不用填 Key'),
           ),
         )
         .toList();
