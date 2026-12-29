@@ -206,13 +206,17 @@ abstract final class AppRouter {
             repository: profileRepository,
           ),
         ),
-        'briefing' => BriefingPage(
-          repository: briefingRepository,
-          platform: platform,
-          initial: switch (settings.arguments) {
-            final BriefingEntry entry => entry,
-            _ => null,
-          },
+        // 原站 brief-overlay 只盖聊天区，底部导航仍在（P-60 基线）；桌面无底栏
+        'briefing' => TabOverlay(
+          tab: AppTab.assistant,
+          child: BriefingPage(
+            repository: briefingRepository,
+            platform: platform,
+            initial: switch (settings.arguments) {
+              final BriefingEntry entry => entry,
+              _ => null,
+            },
+          ),
         ),
         'diagnosis' => TabOverlay(
           tab: AppTab.tools,

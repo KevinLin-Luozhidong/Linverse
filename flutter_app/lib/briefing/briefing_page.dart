@@ -18,6 +18,10 @@ class BriefingRequests {
   final BriefingRepository _repository;
   late final news = Future.sync(_repository.latestBriefing);
   late final board = Future.sync(_repository.latestShantouBoard);
+
+  // 原站覆盖层关掉不卸载（briefVisited），板块筛选保留；展开状态不保留。
+  // 横幅入口复用同一 requests，筛选记在这里即可跨开合保留。
+  String sec = 'all';
 }
 
 typedef BriefingEntry = ({BriefingRequests requests, bool boardFirst});
@@ -146,6 +150,8 @@ class _BriefingPageState extends State<BriefingPage> {
                               active: !selected,
                               platform: widget.platform,
                               onToast: _toast,
+                              sec: requests.sec,
+                              onSecChanged: (value) => requests.sec = value,
                             ),
                             ShantouView(
                               city,
@@ -371,20 +377,29 @@ class _NewsView extends StatefulWidget {
     required this.active,
     required this.platform,
     required this.onToast,
+    required this.sec,
+    required this.onSecChanged,
   });
   final DailyBriefing? issue;
   final bool loading;
   final bool active;
   final PlatformAdapter platform;
   final void Function(String) onToast;
+  final String sec;
+  final void Function(String) onSecChanged;
 
   @override
   State<_NewsView> createState() => _NewsViewState();
 }
 
 class _NewsViewState extends State<_NewsView> {
-  String sec = 'all';
+  late String sec = widget.sec;
   final expanded = <String>{};
+
+  void _setSec(String value) {
+    setState(() => sec = value);
+    widget.onSecChanged(value);
+  }
 
   @override
   void didUpdateWidget(_NewsView oldWidget) {
@@ -424,10 +439,14 @@ class _NewsViewState extends State<_NewsView> {
             key: '${section.name}-$index',
           ),
     ];
-    // .brief-page padding 12px 16px 32px
+    // .brief-page padding 12px 16px 32px；手机/平板底栏浮在覆盖层上，
+    // 列表底部再让出底栏高，末尾提示能滚到底栏上方（原站滚动区止于底栏）
+    final tabInset = MediaQuery.sizeOf(context).width < Tokens.desktop
+        ? Tokens.tabHeight
+        : 0.0;
     return ListView(
       key: const PageStorageKey('briefing'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 32 + tabInset),
       children: [
         // .brief-top margin 2px 2px 14px
         Padding(
@@ -470,18 +489,13 @@ class _NewsViewState extends State<_NewsView> {
           child: Row(
             spacing: 8,
             children: [
-              _chip(
-                context,
-                '全部',
-                sec == 'all',
-                () => setState(() => sec = 'all'),
-              ),
+              _chip(context, '全部', sec == 'all', () => _setSec('all')),
               for (final section in issue.sections)
                 _chip(
                   context,
                   section.name,
                   sec == section.name,
-                  () => setState(() => sec = section.name),
+                  () => _setSec(section.name),
                 ),
             ],
           ),

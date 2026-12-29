@@ -116,7 +116,10 @@ class _AssistantPageState extends State<AssistantPage> {
   void initState() {
     super.initState();
     final topic = widget.explanationTopic;
-    if (topic != null) input.text = '请讲讲$topic';
+    // 查漏补缺传来的是原站 askGpt 完整问题，原样预填；裸知识点才加前缀。
+    if (topic != null) {
+      input.text = topic.startsWith('请按教材讲解知识点：') ? topic : '请讲讲$topic';
+    }
     connect();
     if (widget.initialItem case final item?) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {

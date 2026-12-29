@@ -11,22 +11,29 @@ import 'repository.dart';
 /// 查漏补缺：逐项对照原站 frontend/src/pages/Diagnosis.tsx 与 styles.css
 /// .diag-*（2223-2348）。选学科 → 12 题整卷作答 → 提交判分 → 薄弱点。
 ///
-/// 现 repository 只提供学科名与选择题（无书目/知识点数/历史/教材页码），
-/// 缺数据的原站区块（上次记录、范围 chips、学科 meta、薄弱点教材信息）
-/// 不编造、不渲染，登记在返工清单 P1；未接入走原站空态 E-24。
+/// repository 数据模型已与原站 Diag* 对齐（subjects/books、history、
+/// start 按书、submit 判分、weakPoints 教材信息）；无数据不编造，
+/// 未接入走原站空态 E-24。「看教材第 N 页」需宿主注入 onOpenTextbook
+/// （PDF 查看器不在本页），未注入时不渲染该按钮，登记 P1。
 class DiagnosisPage extends StatefulWidget {
   const DiagnosisPage({
     super.key,
     this.repository = const UnavailableDiagnosisRepository(),
     required this.modelName,
     required this.onExplain,
+    this.onOpenTextbook,
   });
 
   final DiagnosisRepository repository;
 
   /// 「让 X 讲讲」的 X：每次 build 现读，模型切换后跟着变，不写死。
   final String modelName;
+
+  /// 「让 X 讲讲」预填的完整问题（原站 askGpt 长句，含教材页码）。
   final ValueChanged<String> onExplain;
+
+  /// 「看教材第 N 页」/先修链接：宿主打开 PDF 查看器；未注入不渲染按钮。
+  final void Function(String book, int page)? onOpenTextbook;
 
   @override
   State<DiagnosisPage> createState() => _DiagnosisPageState();
@@ -55,21 +62,35 @@ LinearGradient _grad135(List<Color> colors) => LinearGradient(
 
 class _DiagnosisPageState extends State<DiagnosisPage> {
   _Phase phase = _Phase.pick;
-  List<String> subjects = const [];
+  List<DiagSubject> subjects = const [];
+  List<DiagHistoryItem> history = const [];
   String selSubject = '';
+  String? selBook; // null = 全科
   bool loading = true;
   String? loadError;
   bool unavailable = false;
   DiagnosisPaper? paper;
-  Map<int, int> answers = {};
-  Map<int, int> submittedAnswers = {};
+  Map<String, String> answers = {};
+  Map<String, String> submittedAnswers = {};
+  DiagSubmitResult? result;
   bool busy = false;
   String? toast;
   int _loadToken = 0;
   Timer? _toastTimer;
   final _scroll = ScrollController();
 
-  int get answeredCount => answers.length;
+  int get answeredCount =>
+      paper?.questions
+          .where((q) => (answers[q.questionId] ?? '').trim().isNotEmpty)
+          .length ??
+      0;
+
+  DiagSubject? get cur {
+    for (final s in subjects) {
+      if (s.subject == selSubject) return s;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -99,12 +120,22 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
       loadError = null;
       unavailable = false;
     });
+    // 原站 diagHistory 独立拉取、失败静默（.catch(() => {}))，不挡选科。
+    widget.repository
+        .history()
+        .then((h) {
+          if (mounted && token == _loadToken) setState(() => history = h);
+        })
+        .catchError((_) {});
     try {
       final r = await widget.repository.subjects();
       if (!mounted || token != _loadToken) return;
       setState(() {
         subjects = r;
-        if (!r.contains(selSubject)) selSubject = r.firstOrNull ?? '';
+        if (!r.any((s) => s.subject == selSubject)) {
+          selSubject = r.firstOrNull?.subject ?? '';
+          selBook = null;
+        }
         loading = false;
       });
     } on DiagnosisUnavailable {
@@ -136,13 +167,14 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     if (selSubject.isEmpty || busy) return;
     setState(() => busy = true);
     try {
-      final q = await widget.repository.load(selSubject);
+      final q = await widget.repository.start(selSubject, selBook);
       if (!q.valid) throw const FormatException('抽题失败，请重试');
       if (!mounted) return;
       setState(() {
         paper = q;
         answers = {};
         submittedAnswers = {};
+        result = null;
         phase = _Phase.quiz;
         busy = false;
       });
@@ -156,12 +188,43 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     }
   }
 
-  void _submit() {
-    if (paper == null || busy) return;
+  Future<void> _submit() async {
+    final quiz = paper;
+    if (quiz == null || busy) return;
+    // 提交快照：结果页按实际判分的那份答案回显（原站 submittedAnswers）。
+    final snapshot = {...answers};
     setState(() {
-      submittedAnswers = {...answers};
-      phase = _Phase.result;
+      submittedAnswers = snapshot;
+      busy = true;
     });
+    try {
+      final r = await widget.repository.submit(quiz.subject, quiz.book, [
+        for (final q in quiz.questions)
+          DiagAnswer(
+            questionId: q.questionId,
+            answer: snapshot[q.questionId] ?? '',
+          ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        result = r;
+        phase = _Phase.result;
+        busy = false;
+      });
+      _scrollToTop();
+      widget.repository
+          .history()
+          .then((h) {
+            if (mounted) setState(() => history = h);
+          })
+          .catchError((_) {});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      _showToast(
+        e is DiagnosisUnavailable ? '提交失败，请重试' : _message(e, '提交失败，请重试'),
+      );
+    }
   }
 
   void _scrollToTop() {
@@ -174,6 +237,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
       paper = null;
       answers = {};
       submittedAnswers = {};
+      result = null;
     });
     _loadPick();
     _scrollToTop();
@@ -468,10 +532,51 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     ),
   );
 
+  /// .diag-last：上次记录条（pick 态顶部，加载/失败时原站也照样显示）。
+  Widget? _lastBar(GlassPalette colors) {
+    final last = history.firstOrNull;
+    if (last == null) return null;
+    final weak = last.weakPointNames;
+    final t = last.createdAt;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final text =
+        '上次查漏补缺：${last.subject}${last.book != null ? ' · ${last.book}' : ''}，'
+        '答对 ${last.correct}/${last.total}'
+        '${weak.isNotEmpty ? '，薄弱：${weak.take(3).join('、')}${weak.length > 3 ? ' 等 ${weak.length} 个' : ''}' : ''}'
+        '（${t.month}/${t.day} ${two(t.hour)}:${two(t.minute)}）';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+      decoration: BoxDecoration(
+        color: _blueSoft(colors),
+        border: Border.all(color: colors.line),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _Icon(_IconKind.clock, size: 15, color: colors.ink2),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 13, height: 1.6, color: colors.ink2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _pick(GlassPalette colors) {
-    if (loading) return [const _Spin()];
+    final lastBar = _lastBar(colors);
+    if (loading) return [?lastBar, const _Spin()];
     if (loadError != null) {
       return [
+        ?lastBar,
         _Empty(
           colors: colors,
           text: '题库加载失败：$loadError',
@@ -480,7 +585,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
       ];
     }
     if (subjects.isEmpty) {
-      return [_Empty(colors: colors, text: '题库还没入库，稍后再来')];
+      return [?lastBar, _Empty(colors: colors, text: '题库还没入库，稍后再来')];
     }
     final cols = MediaQuery.sizeOf(context).width >= 720 ? 3 : 2;
     final rows = <Widget>[];
@@ -500,12 +605,57 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         ),
       );
     }
+    final current = cur;
     return [
+      ?lastBar,
       Column(spacing: 12, children: rows),
+      if (current != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '范围',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: colors.ink,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _BookChip(
+                    colors: colors,
+                    label:
+                        '全科（${current.totalPoints} 点 / ${current.totalQuestions} 题）',
+                    active: selBook == null,
+                    onTap: () => setState(() => selBook = null),
+                  ),
+                  for (final b in current.books)
+                    _BookChip(
+                      colors: colors,
+                      label:
+                          '${b.book.replaceFirst(RegExp(r'^人教A?版高中'), '')}（${b.points} 点）',
+                      active: selBook == b.book,
+                      onTap: () => setState(() => selBook = b.book),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       Padding(
         padding: const EdgeInsets.only(top: 20),
         child: _Btn(
-          label: busy ? '抽题中…' : '开始查漏补缺（$selSubject · 全科，12 题）',
+          label: busy
+              ? '抽题中…'
+              : '开始查漏补缺（$selSubject${selBook != null ? ' · 按书' : ' · 全科'}，12 题）',
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           onTap: busy || selSubject.isEmpty ? null : _start,
         ),
@@ -513,7 +663,8 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     ];
   }
 
-  Widget _subjectCard(GlassPalette colors, String subject) {
+  Widget _subjectCard(GlassPalette colors, DiagSubject info) {
+    final subject = info.subject;
     final active = subject == selSubject;
     return PressScale(
       scale: .97,
@@ -522,7 +673,10 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         selected: active,
         label: subject,
         child: GestureDetector(
-          onTap: () => setState(() => selSubject = subject),
+          onTap: () => setState(() {
+            selSubject = subject;
+            selBook = null;
+          }),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             curve: _ease,
@@ -567,6 +721,10 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                     color: colors.ink,
                   ),
                 ),
+                Text(
+                  '${info.totalPoints} 个知识点 · ${info.totalQuestions} 道题',
+                  style: TextStyle(fontSize: 12, color: colors.ink2),
+                ),
               ],
             ),
           ),
@@ -586,7 +744,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
           children: [
             Expanded(
               child: Text(
-                '$selSubject · 全科',
+                '${exam.subject}${exam.book != null ? ' · ${exam.book}' : ' · 全科'}',
                 style: TextStyle(fontSize: 13, color: colors.ink2),
               ),
             ),
@@ -625,17 +783,25 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
           i,
           q,
           extra: [
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                spacing: 8,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (j, option) in q.options.indexed)
-                    _choice(colors, i, j, option),
-                ],
+            if (q.type == DiagQuestionType.choice && q.choices != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(
+                  spacing: 8,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [for (final c in q.choices!) _choice(colors, q, c)],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: _NumericInput(
+                  colors: colors,
+                  enabled: !busy,
+                  initial: answers[q.questionId] ?? '',
+                  onChanged: (v) => setState(() => answers[q.questionId] = v),
+                ),
               ),
-            ),
           ],
         ),
       Padding(
@@ -656,7 +822,9 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
             ),
             Expanded(
               child: _Btn(
-                label: answeredCount < total
+                label: busy
+                    ? '判分中…'
+                    : answeredCount < total
                     ? '提交（还有 ${total - answeredCount} 题没答）'
                     : '提交判分',
                 padding: const EdgeInsets.symmetric(
@@ -720,7 +888,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
               ),
               Expanded(
                 child: Text(
-                  q.topic,
+                  q.pointName,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -730,7 +898,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
               ),
               verdict ??
                   Text(
-                    '选择题',
+                    q.type == DiagQuestionType.choice ? '选择题' : '填空题',
                     style: TextStyle(fontSize: 12, color: colors.ink3),
                   ),
             ],
@@ -745,13 +913,15 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     ),
   );
 
-  Widget _choice(GlassPalette colors, int question, int option, String text) {
-    final active = answers[question] == option;
+  Widget _choice(GlassPalette colors, DiagnosisQuestion q, DiagChoice c) {
+    final active = answers[q.questionId] == c.key;
     return Semantics(
       button: true,
       selected: active,
       child: GestureDetector(
-        onTap: busy ? null : () => setState(() => answers[question] = option),
+        onTap: busy
+            ? null
+            : () => setState(() => answers[q.questionId] = c.key),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           curve: _ease,
@@ -779,7 +949,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 ),
                 alignment: Alignment.center,
                 child: Text(
-                  String.fromCharCode(65 + option),
+                  c.key,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -789,7 +959,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
               ),
               Expanded(
                 child: AnswerBody(
-                  text,
+                  c.text,
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.6,
@@ -804,28 +974,124 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     );
   }
 
+  void _askExplain(DiagWeakPoint w) {
+    // 原站 askGpt 预填长句（含教材页码），不只传知识点名。
+    final where = w.page != null ? '（《${w.book}》第${w.page}页）' : '（《${w.book}》）';
+    widget.onExplain(
+      '请按教材讲解知识点：${w.name}$where。我刚做查漏补缺题没答对，请讲清概念、易错点，再出一道类似的练习题让我试试。',
+    );
+  }
+
+  Widget _weakCard(GlassPalette colors, DiagWeakPoint w) {
+    final metaStyle = TextStyle(fontSize: 13, height: 1.6, color: colors.ink2);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border.all(color: colors.line),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      ),
+      foregroundDecoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: Tokens.red, width: 5)),
+        borderRadius: BorderRadius.all(Radius.circular(Tokens.radiusSm)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            w.name,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: colors.ink,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              '《${w.book}》${w.chapter.isNotEmpty ? ' · ${w.chapter}' : ''}'
+              '${w.page != null ? ' · 第 ${w.page} 页' : ' · 页码待核'}',
+              style: metaStyle,
+            ),
+          ),
+          if (w.prerequisites.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('先修也要看看：', style: metaStyle),
+                  for (final (pi, pre) in w.prerequisites.indexed) ...[
+                    if (pi > 0) Text('、', style: metaStyle),
+                    if (pre.page != null && widget.onOpenTextbook != null)
+                      GestureDetector(
+                        onTap: () =>
+                            widget.onOpenTextbook!(pre.book, pre.page!),
+                        child: Text(
+                          '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
+                          style: metaStyle.copyWith(
+                            color: colors.blueDeep,
+                            decoration: TextDecoration.underline,
+                            decorationColor: colors.blueDeep,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        '${pre.name}${pre.page != null ? (pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）') : (pre.book != w.book ? '（《${pre.book}》）' : '')}',
+                        style: metaStyle,
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (w.page != null && widget.onOpenTextbook != null)
+                  _MiniBtn(
+                    colors: colors,
+                    icon: _IconKind.book,
+                    label: '看教材第 ${w.page} 页',
+                    onTap: () => widget.onOpenTextbook!(w.book, w.page!),
+                  ),
+                _MiniBtn(
+                  colors: colors,
+                  label: '让 ${widget.modelName} 讲讲',
+                  onTap: () => _askExplain(w),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _result(GlassPalette colors) {
     final exam = paper!;
-    final total = exam.questions.length;
-    bool correct(int i) =>
-        submittedAnswers[i] == exam.questions[i].correctIndex;
-    final correctCount = [
-      for (var i = 0; i < total; i++)
-        if (correct(i)) i,
-    ].length;
-    final weak = <String>[];
-    for (var i = 0; i < total; i++) {
-      final topic = exam.questions[i].topic;
-      if (!correct(i) && !weak.contains(topic)) weak.add(topic);
-    }
+    final res = result!;
     final reviewStyle = TextStyle(fontSize: 14, height: 1.7, color: colors.ink);
+    String choiceText(DiagnosisQuestion q, String key) {
+      if (q.type == DiagQuestionType.choice && q.choices != null) {
+        for (final c in q.choices!) {
+          if (c.key == key) return c.text;
+        }
+      }
+      return key;
+    }
+
     return [
       Container(
         margin: const EdgeInsets.only(bottom: 18),
         padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 18),
         decoration: BoxDecoration(
           gradient: _grad135(
-            _subjectGradients[selSubject] ?? _subjectGradients['数学']!,
+            _subjectGradients[exam.subject] ?? _subjectGradients['数学']!,
           ),
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
         ),
@@ -834,7 +1100,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
           children: [
             Text.rich(
               TextSpan(
-                text: '$correctCount',
+                text: '${res.correct}',
                 style: const TextStyle(
                   fontSize: 52,
                   fontWeight: FontWeight.w800,
@@ -843,7 +1109,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 ),
                 children: [
                   TextSpan(
-                    text: '/$total',
+                    text: '/${res.total}',
                     style: TextStyle(
                       fontSize: 24,
                       color: Colors.white.withValues(alpha: .75),
@@ -854,8 +1120,8 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
             ),
             Expanded(
               child: Text(
-                '$selSubject · 全科查漏补缺完成'
-                '${weak.isEmpty ? '，全对，这一块很扎实' : '，${weak.length} 个知识点要补'}',
+                '${exam.subject}${exam.book != null ? ' · ${exam.book}' : ' · 全科'}查漏补缺完成'
+                '${res.weakPoints.isEmpty ? '，全对，这一块很扎实' : '，${res.weakPoints.length} 个知识点要补'}',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -867,82 +1133,73 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
           ],
         ),
       ),
-      if (weak.isNotEmpty) ...[
+      if (res.weakPoints.isNotEmpty) ...[
         _section(colors, '薄弱知识点（先补这些）', top: 2),
-        for (final topic in weak)
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-            decoration: BoxDecoration(
-              color: colors.card,
-              border: Border.all(color: colors.line),
-              borderRadius: BorderRadius.circular(Tokens.radiusSm),
-            ),
-            foregroundDecoration: const BoxDecoration(
-              border: Border(left: BorderSide(color: Tokens.red, width: 5)),
-              borderRadius: BorderRadius.all(Radius.circular(Tokens.radiusSm)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  topic,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: colors.ink,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: _MiniBtn(
-                    colors: colors,
-                    label: '让 ${widget.modelName} 讲讲',
-                    onTap: () => widget.onExplain(topic),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        for (final w in res.weakPoints) _weakCard(colors, w),
       ],
-      _section(colors, '逐题结果', top: weak.isEmpty ? 2 : 10),
+      _section(colors, '逐题结果', top: res.weakPoints.isEmpty ? 2 : 10),
       for (final (i, q) in exam.questions.indexed)
-        _questionCard(
-          colors,
-          i,
-          q,
-          leftBar: correct(i) ? Tokens.green : Tokens.red,
-          verdict: Text(
-            correct(i) ? '答对' : '答错',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: correct(i) ? Tokens.green : Tokens.red,
-            ),
-          ),
-          extra: [
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('你的答案：', style: reviewStyle),
-                  if (submittedAnswers[i] == null)
-                    Text('（没答）', style: reviewStyle)
-                  else
-                    AnswerBody(
-                      q.options[submittedAnswers[i]!],
-                      style: reviewStyle,
-                    ),
-                  if (!correct(i)) ...[
-                    Text('　正确答案：', style: reviewStyle),
-                    AnswerBody(q.options[q.correctIndex], style: reviewStyle),
-                  ],
-                ],
+        if (res.results.where((x) => x.questionId == q.questionId).firstOrNull
+            case final r?)
+          _questionCard(
+            colors,
+            i,
+            q,
+            leftBar: r.correct ? Tokens.green : Tokens.red,
+            verdict: Text(
+              r.correct ? '答对' : '答错',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: r.correct ? Tokens.green : Tokens.red,
               ),
             ),
-          ],
-        ),
+            extra: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('你的答案：', style: reviewStyle),
+                    if ((submittedAnswers[q.questionId] ?? '').isEmpty)
+                      Text('（没答）', style: reviewStyle)
+                    else
+                      AnswerBody(
+                        choiceText(q, submittedAnswers[q.questionId]!),
+                        style: reviewStyle,
+                      ),
+                    if (!r.correct) ...[
+                      Text('　正确答案：', style: reviewStyle),
+                      AnswerBody(
+                        choiceText(q, r.correctAnswer),
+                        style: reviewStyle,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (r.explanation.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _blueSoft(colors),
+                    borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                  ),
+                  child: AnswerBody(
+                    r.explanation,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.75,
+                      color: colors.ink,
+                    ),
+                  ),
+                ),
+            ],
+          ),
       Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Row(
@@ -959,6 +1216,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 onTap: () {
                   setState(() => phase = _Phase.pick);
                   _loadPick();
+                  _scrollToTop();
                 },
               ),
             ),
@@ -995,6 +1253,134 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
       colors.blue.withValues(alpha: colors == Tokens.dark ? .14 : .12);
   Color _blueSoft2(GlassPalette colors) =>
       colors.blue.withValues(alpha: colors == Tokens.dark ? .26 : .20);
+}
+
+/// .mini-chip（范围）：border1.5 line、card 底、ink2、r18、
+/// padding 7/14/7/12、13px/600；active 蓝边+blue-deep+blue-soft；按下 .94。
+class _BookChip extends StatelessWidget {
+  const _BookChip({
+    required this.colors,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final GlassPalette colors;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return PressScale(
+      scale: .94,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: _ease,
+            padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
+            decoration: BoxDecoration(
+              color: active
+                  ? colors.blue.withValues(alpha: dark ? .14 : .12)
+                  : colors.card,
+              border: Border.all(
+                color: active ? colors.blue : colors.line,
+                width: 1.5,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: active ? colors.blueDeep : colors.ink2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// .input.diag-numeric：border1.5 line、r12、card 底、padding 11/13、
+/// 16px；focus 蓝边。占位「输入答案（如 3、0.5、1/2）」。
+class _NumericInput extends StatefulWidget {
+  const _NumericInput({
+    required this.colors,
+    required this.enabled,
+    required this.initial,
+    required this.onChanged,
+  });
+
+  final GlassPalette colors;
+  final bool enabled;
+  final String initial;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_NumericInput> createState() => _NumericInputState();
+}
+
+class _NumericInputState extends State<_NumericInput> {
+  late final _controller = TextEditingController(text: widget.initial);
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: _ease,
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border.all(
+          color: _focus.hasFocus ? colors.blue : colors.line,
+          width: 1.5,
+        ),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      ),
+      child: TextField(
+        controller: _controller,
+        focusNode: _focus,
+        enabled: widget.enabled,
+        autocorrect: false,
+        enableSuggestions: false,
+        style: TextStyle(fontSize: 16, color: colors.ink),
+        decoration: InputDecoration(
+          isDense: true,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 11,
+            horizontal: 13,
+          ),
+          hintText: '输入答案（如 3、0.5、1/2）',
+          hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+        ),
+        onChanged: widget.onChanged,
+      ),
+    );
+  }
 }
 
 /// .btn / .btn-ghost：r12、16px/600、按下 scale(.96)、禁用 opacity .5。
@@ -1060,11 +1446,13 @@ class _MiniBtn extends StatelessWidget {
     required this.colors,
     required this.label,
     required this.onTap,
+    this.icon = _IconKind.sparkle,
   });
 
   final GlassPalette colors;
   final String label;
   final VoidCallback onTap;
+  final _IconKind icon;
 
   @override
   Widget build(BuildContext context) => PressScale(
@@ -1085,7 +1473,7 @@ class _MiniBtn extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 5,
             children: [
-              _Icon(_IconKind.sparkle, size: 14, color: colors.blueDeep),
+              _Icon(icon, size: 14, color: colors.blueDeep),
               Text(
                 label,
                 style: TextStyle(
@@ -1209,7 +1597,7 @@ class _SpinPainter extends CustomPainter {
       old.track != track || old.head != head;
 }
 
-enum _IconKind { back, target, sparkle }
+enum _IconKind { back, target, sparkle, clock, book }
 
 /// components.tsx 线条图标（24 视图、描边 2px 不随尺寸缩放、圆头圆角）。
 class _Icon extends StatelessWidget {
@@ -1253,6 +1641,34 @@ class _IconPainter extends CustomPainter {
         canvas.drawCircle(p(12, 12), 8.5 * s, stroke);
         canvas.drawCircle(p(12, 12), 5 * s, stroke);
         canvas.drawCircle(p(12, 12), 1.5 * s, Paint()..color = color);
+      case _IconKind.clock: // circle r8.5 + M12 7.5V12l3 2
+        canvas.drawCircle(p(12, 12), 8.5 * s, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(p(12, 7.5).dx, p(12, 7.5).dy)
+            ..lineTo(p(12, 12).dx, p(12, 12).dy)
+            ..lineTo(p(15, 14).dx, p(15, 14).dy),
+          stroke,
+        );
+      case _IconKind.book: // M5 5.5A1.5 1.5 0 0 1 6.5 4H19v15H6.5A1.5 1.5 0 0 0 5 20.5V5.5Z + M5 18.5A1.5 1.5 0 0 1 6.5 17H19
+        canvas.drawPath(
+          Path()
+            ..moveTo(p(5, 5.5).dx, p(5, 5.5).dy)
+            ..arcToPoint(p(6.5, 4), radius: Radius.circular(1.5 * s))
+            ..lineTo(p(19, 4).dx, p(19, 4).dy)
+            ..lineTo(p(19, 19).dx, p(19, 19).dy)
+            ..lineTo(p(6.5, 19).dx, p(6.5, 19).dy)
+            ..arcToPoint(p(5, 20.5), radius: Radius.circular(1.5 * s))
+            ..close(),
+          stroke,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(p(5, 18.5).dx, p(5, 18.5).dy)
+            ..arcToPoint(p(6.5, 17), radius: Radius.circular(1.5 * s))
+            ..lineTo(p(19, 17).dx, p(19, 17).dy),
+          stroke,
+        );
       case _IconKind.sparkle:
         for (final (a, b) in [
           ((12.0, 3.0), (12.0, 7.0)),

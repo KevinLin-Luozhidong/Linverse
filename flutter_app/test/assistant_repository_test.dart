@@ -1,0 +1,377 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/assistant/models.dart';
+import 'package:linverse_app/assistant/repository.dart';
+import 'package:linverse_app/platform/image_attachment.dart';
+
+// C 线：HttpAssistantRepository 对原站 /api/ask 协议的契约测试。
+// 传输层用假实现注入，只验仓储的请求体/SSE 解析/回落/失败分类，
+// 不代表真实网络联调（真实传输由集成线按平台注入）。
+
+typedef _Handler = AssistantHttpCall Function(AssistantHttpRequest request);
+
+class _FakeTransport {
+  _FakeTransport(this.handlers);
+
+  final List<_Handler> handlers;
+  final requests = <AssistantHttpRequest>[];
+  var aborts = 0;
+
+  AssistantHttpCall call(AssistantHttpRequest request) {
+    requests.add(request);
+    final handler = handlers.removeAt(0);
+    final inner = handler(request);
+    return AssistantHttpCall(
+      response: inner.response,
+      abort: () {
+        aborts++;
+        inner.abort();
+      },
+    );
+  }
+
+  Map<String, Object?> jsonBody(int index) =>
+      (jsonDecode(utf8.decode(requests[index].body)) as Map)
+          .cast<String, Object?>();
+}
+
+AssistantHttpCall _respond(int status, List<List<int>> chunks) =>
+    AssistantHttpCall(
+      response: Future.value(
+        AssistantHttpResponse(
+          statusCode: status,
+          body: Stream.fromIterable(chunks),
+        ),
+      ),
+      abort: () {},
+    );
+
+AssistantHttpCall _sse(String text, {int status = 200}) =>
+    _respond(status, [utf8.encode(text)]);
+
+AssistantHttpCall _json(int status, Object body) =>
+    _respond(status, [utf8.encode(jsonEncode(body))]);
+
+String _event(String type, Object data) =>
+    'event: $type\ndata: ${jsonEncode(data)}\n\n';
+
+HttpAssistantRepository _repo(
+  _FakeTransport transport, {
+  String? profile = 'profile-1',
+  Duration timeout = const Duration(seconds: 5),
+}) => HttpAssistantRepository(
+  transport: transport.call,
+  profileId: () => profile,
+  baseUrl: 'https://example.test/',
+  headers: () => {'x-profile-id': 'profile-1', 'x-profile-token': 'tok'},
+  timeout: timeout,
+);
+
+AssistantRequest _request({
+  String question = '什么是光合作用？',
+  ModelOption model = (id: 'zhipu', name: '智谱'),
+  String? conversationId,
+  bool deepThinking = false,
+  bool webSearch = false,
+  ImageAttachment? attachment,
+}) => AssistantRequest(
+  question: question,
+  model: model,
+  conversationId: conversationId,
+  deepThinking: deepThinking,
+  webSearch: webSearch,
+  attachment: attachment,
+);
+
+void main() {
+  test('流式成功：SSE 分块/UTF-8 跨块/CRLF/partial 增量，done 映射引用', () async {
+    final done = {
+      'answer': '光合作用是植物制造有机物的过程。',
+      'thinkSeconds': 1.2,
+      'conversationId': 'conv-1',
+      'model': 'builtin',
+      'notice': 'GPT 暂时用不了，这题用智谱回答',
+      'kbRefs': [
+        {
+          'book': '生物学必修1',
+          'chapter': '第五章',
+          'section': '光合作用',
+          'page_start': 97,
+          'page_end': 99,
+        },
+        {
+          'book': '生物学必修1',
+          'chapter': '第五章',
+          'section': '光合作用',
+          'page_start': 97,
+          'page_end': 99,
+        },
+      ],
+      'kbCandidates': [
+        {
+          'book': '生物学必修1',
+          'chapter': '第五章',
+          'section': '细胞呼吸',
+          'page_start': 90,
+          'page_end': 90,
+        },
+      ],
+    };
+    final sse =
+        ': keepalive\r\n'
+        'event: status\r\ndata: {"text":"正在回答…"}\r\n\r\n'
+        '${_event('token', {'text': '光合作用是'})}'
+        '${_event('partial', {'text': '光合作用是植物制造'})}'
+        'event: done\ndata: ${jsonEncode(done)}\n\n';
+    final bytes = utf8.encode(sse);
+    // 在多字节汉字中间切一刀，验 UTF-8 跨块拼接。
+    final cut = bytes.indexOf(0xE5) + 1;
+    final transport = _FakeTransport([
+      (_) => _respond(200, [bytes.sublist(0, cut), bytes.sublist(cut)]),
+    ]);
+    final repo = _repo(transport);
+
+    final events = await repo
+        .ask(_request(conversationId: 'conv-1', deepThinking: true))
+        .toList();
+
+    expect(events.whereType<AssistantToken>().map((e) => e.text), [
+      '光合作用是',
+      '植物制造',
+    ]);
+    final result = events.whereType<AssistantDone>().single;
+    expect(result.text, '光合作用是植物制造有机物的过程。');
+    expect(result.conversationId, 'conv-1');
+    expect(result.messageId, startsWith('local:conv-1:'));
+    expect(result.citations, hasLength(1));
+    expect(result.citations.single.book, '生物学必修1');
+    expect(result.citations.single.page, 97);
+    expect(result.citations.single.excerpt, '第五章 · 光合作用 · 第 97–99 页');
+    expect(result.candidates.single.title, '生物学必修1');
+    expect(repo.lastNotice, 'GPT 暂时用不了，这题用智谱回答');
+
+    final sent = transport.jsonBody(0);
+    expect(
+      transport.requests.single.uri.toString(),
+      'https://example.test/api/ask',
+    );
+    expect(transport.requests.single.headers['x-profile-token'], 'tok');
+    expect(sent['profileId'], 'profile-1');
+    expect(sent['conversationId'], 'conv-1');
+    expect(sent['model'], 'builtin');
+    expect(sent['deepThink'], true);
+    expect(sent['webSearch'], false);
+    expect(sent['useKb'], true);
+    expect(sent['stream'], true);
+    expect(sent.containsKey('aiKey'), isFalse);
+  });
+
+  test('partial 覆盖与 reset 后停发 Token，done 全文纠正', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(
+        '${_event('token', {'text': '旧说法'})}'
+        '${_event('partial', {'text': '新说法全文'})}'
+        '${_event('token', {'text': '继续'})}'
+        '${_event('done', {'answer': '新说法全文继续。', 'conversationId': 'c2'})}',
+      ),
+    ]);
+    final events = await _repo(transport).ask(_request()).toList();
+    expect(events.whereType<AssistantToken>().map((e) => e.text), ['旧说法']);
+    expect(events.whereType<AssistantDone>().single.text, '新说法全文继续。');
+  });
+
+  test('常驻提示不回落，保留原站文案供诊断', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(_event('error', {'message': '内置额度已用完，在设置里填自己的 Key 就可以继续提问'})),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo.ask(_request()).toList();
+    expect(events.single, isA<AssistantError>());
+    expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(repo.lastErrorMessage, '内置额度已用完，在设置里填自己的 Key 就可以继续提问');
+    expect(transport.requests, hasLength(1));
+  });
+
+  test('未收词流式失败回落整段 ask 一次', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(_event('error', {'message': '流式回答失败'})),
+      (_) => _json(200, {'answer': '整段回答。', 'conversationId': 'c3'}),
+    ]);
+    final events = await _repo(transport).ask(_request()).toList();
+    expect(events.whereType<AssistantDone>().single.text, '整段回答。');
+    expect(transport.requests, hasLength(2));
+    expect(transport.jsonBody(1).containsKey('stream'), isFalse);
+  });
+
+  test('已收词后断流报中断不回落', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(_event('token', {'text': '答到一半'})),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo.ask(_request()).toList();
+    expect(events.whereType<AssistantToken>().single.text, '答到一半');
+    expect(
+      (events.last as AssistantError).failure,
+      AssistantFailure.interrupted,
+    );
+    expect(repo.lastErrorMessage, '回答中断了，只收到一部分，再问一次试试');
+    expect(transport.requests, hasLength(1));
+  });
+
+  test('401 密码失效不回落', () async {
+    final transport = _FakeTransport([
+      (_) => _json(401, {'error': 'need_site_password'}),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo.ask(_request()).toList();
+    expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(repo.lastErrorMessage, '请输入访问密码');
+    expect(transport.requests, hasLength(1));
+  });
+
+  test('HTTP 500 回落后仍失败，透传服务端 message 到诊断', () async {
+    final transport = _FakeTransport([
+      (_) => _json(500, {'error': 'server_error', 'message': '服务开小差了'}),
+      (_) => _json(500, {'error': 'server_error', 'message': '服务开小差了'}),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo.ask(_request()).toList();
+    expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(repo.lastErrorMessage, '服务开小差了');
+    expect(transport.requests, hasLength(2));
+  });
+
+  test('网络层失败未收词回落成功', () async {
+    final transport = _FakeTransport([
+      (_) => AssistantHttpCall(
+        response: Future.error(StateError('socket closed')),
+        abort: () {},
+      ),
+      (_) => _json(200, {'answer': '连上了。', 'conversationId': 'c4'}),
+    ]);
+    final events = await _repo(transport).ask(_request()).toList();
+    expect(events.whereType<AssistantDone>().single.text, '连上了。');
+  });
+
+  test('profileId 缺失不发请求', () async {
+    final transport = _FakeTransport([]);
+    final repo = _repo(transport, profile: null);
+    final events = await repo.ask(_request()).toList();
+    expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(repo.lastErrorMessage, 'profileId 必填');
+    expect(transport.requests, isEmpty);
+  });
+
+  test('图片先上传再提问，只发图时用原站默认问句', () async {
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final attachment = ImageAttachment.fromFile((
+      name: '题目.png',
+      bytes: Uint8List.fromList(png),
+    ));
+    final transport = _FakeTransport([
+      (_) => _json(200, {'url': 'https://files.test/q.png'}),
+      (_) =>
+          _sse(_event('done', {'answer': '图里是函数题。', 'conversationId': 'c5'})),
+    ]);
+    final events = await _repo(transport)
+        .ask(_request(question: ' ', attachment: attachment))
+        .toList();
+    expect(events.whereType<AssistantDone>().single.text, '图里是函数题。');
+    expect(transport.requests.first.uri.path, '/api/upload');
+    expect(
+      transport.requests.first.headers['Content-Type'],
+      startsWith('multipart/form-data; boundary='),
+    );
+    expect(
+      utf8.decode(transport.requests.first.body, allowMalformed: true),
+      contains('name="file"; filename="题目.png"'),
+    );
+    final sent = transport.jsonBody(1);
+    expect(sent['question'], '请讲讲这张图里的题目');
+    expect(sent['imageUrl'], 'https://files.test/q.png');
+    // 带图时后端自动切智谱，模型字段仍按所选行发送。
+    expect(sent['model'], 'builtin');
+  });
+
+  test('上传失败不提问，走原站文案', () async {
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final attachment = ImageAttachment.fromFile((
+      name: '题目.png',
+      bytes: Uint8List.fromList(png),
+    ));
+    final transport = _FakeTransport([
+      (_) => _json(500, {'error': 'x'}),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo
+        .ask(_request(question: '看图', attachment: attachment))
+        .toList();
+    expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(repo.lastErrorMessage, '图片上传失败');
+    expect(transport.requests, hasLength(1));
+  });
+
+  test('取消订阅真 abort 且不回落', () async {
+    final body = StreamController<List<int>>();
+    final transport = _FakeTransport([
+      (_) => AssistantHttpCall(
+        response: Future.value(
+          AssistantHttpResponse(statusCode: 200, body: body.stream),
+        ),
+        abort: () {},
+      ),
+    ]);
+    final repo = _repo(transport);
+    final sub = repo.ask(_request()).listen((_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await sub.cancel();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(transport.aborts, greaterThanOrEqualTo(1));
+    expect(transport.requests, hasLength(1));
+    await body.close();
+  });
+
+  test('流式超时 abort 后回落整段', () async {
+    final transport = _FakeTransport([
+      (_) => AssistantHttpCall(
+        response: Completer<AssistantHttpResponse>().future,
+        abort: () {},
+      ),
+      (_) => _json(200, {'answer': '超时后整段回答。', 'conversationId': 'c6'}),
+    ]);
+    final repo = _repo(transport, timeout: const Duration(milliseconds: 50));
+    final events = await repo.ask(_request()).toList();
+    expect(events.whereType<AssistantDone>().single.text, '超时后整段回答。');
+    expect(transport.aborts, greaterThanOrEqualTo(1));
+  });
+
+  test('done 空正文报中断不伪造成功', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(_event('done', {'answer': '  ', 'conversationId': 'c7'})),
+    ]);
+    final repo = _repo(transport);
+    final events = await repo.ask(_request()).toList();
+    expect(
+      (events.single as AssistantError).failure,
+      AssistantFailure.interrupted,
+    );
+    expect(repo.lastErrorMessage, '刚才没收到回答，点重试');
+    expect(transport.requests, hasLength(1));
+  });
+
+  test('其余接口仍 unavailable，不编假数据', () async {
+    final repo = _repo(_FakeTransport([]));
+    await expectLater(
+      repo.conversations(),
+      throwsA(AssistantFailure.unavailable),
+    );
+    await expectLater(repo.myModels(), throwsA(AssistantFailure.unavailable));
+  });
+}

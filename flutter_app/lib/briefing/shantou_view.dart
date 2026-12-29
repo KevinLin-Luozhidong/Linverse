@@ -306,9 +306,26 @@ class _ShantouViewState extends State<ShantouView> {
               children: [
                 SingleChildScrollView(
                   key: const PageStorageKey('shantou'),
+                  // 底栏浮在覆盖层上（原站滚动区止于底栏），底部让出底栏高
                   padding: narrow
-                      ? const EdgeInsets.fromLTRB(10, 10, 10, 36)
-                      : const EdgeInsets.fromLTRB(14, 12, 14, 40),
+                      ? EdgeInsets.fromLTRB(
+                          10,
+                          10,
+                          10,
+                          36 +
+                              (constraints.maxWidth < Tokens.desktop
+                                  ? Tokens.tabHeight
+                                  : 0),
+                        )
+                      : EdgeInsets.fromLTRB(
+                          14,
+                          12,
+                          14,
+                          40 +
+                              (constraints.maxWidth < Tokens.desktop
+                                  ? Tokens.tabHeight
+                                  : 0),
+                        ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: narrow ? 12 : 14,

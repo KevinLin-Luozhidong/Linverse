@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'api/api_client.dart';
+import 'api/http_api_client.dart';
+import 'assistant/http_transport.dart';
 import 'assistant/models.dart';
 import 'assistant/repository.dart';
 import 'auth/repository.dart';
@@ -15,7 +20,93 @@ import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
 import 'tools/repository.dart';
 
+/// 生产装配（集成线）：四仓储共用同一个 [CachedProfileSessionStore]；
+/// 账号/统计/查漏共用同一个 [HttpApiClient]，助手走独立流式传输
+/// 但共享同一会话快照。
+/// - client 的 headersProvider 每次请求从 store 现读
+///   x-profile-id/x-profile-token，登录/登出立刻生效不缓存旧头；
+/// - 查漏走 client.request（同一传输、同一鉴权头）；
+/// - 助手 profileId/headers 取 store 的同步快照（main 启动先
+///   [prime] 预热），流式传输走平台真实实现（Web fetch
+///   ReadableStream + abort，原生 dart:io）。
+/// 新账号邮箱规格（邮箱+验证码登录、验邮注册、欢迎信、找回密码）
+/// 现有后端不存在，HttpAuthRepository 对应方法如实 unavailable，
+/// 不编假流程。站点密码门（need_site_password）暂无 UI，
+/// 只以错误文案呈现，登记待做。
+class ProductionWiring {
+  ProductionWiring._({
+    required this.store,
+    required this.client,
+    required this.authRepository,
+    required this.profileRepository,
+    required this.diagnosisRepository,
+    required this.assistantRepository,
+  });
+
+  final CachedProfileSessionStore store;
+  final HttpApiClient client;
+  final HttpAuthRepository authRepository;
+  final HttpProfileRepository profileRepository;
+  final HttpDiagnosisRepository diagnosisRepository;
+  final HttpAssistantRepository assistantRepository;
+
+  /// 预热会话快照，让助手仓储同步回调一开始就拿到已登录账号。
+  Future<void> prime() => store.refresh();
+
+  LinverseApp app({String? initialRoute}) => LinverseApp(
+    initialRoute: initialRoute,
+    repository: authRepository,
+    profileRepository: profileRepository,
+    diagnosisRepository: diagnosisRepository,
+    assistantRepository: assistantRepository,
+  );
+}
+
+ProductionWiring createProductionWiring({
+  ProfileSessionStore? sessionStore,
+  HttpTransport? transport,
+  AssistantHttpTransport? assistantTransport,
+  ApiConfig config = const ApiConfig(),
+}) {
+  final store = CachedProfileSessionStore(
+    sessionStore ?? createProfileSessionStore(),
+  );
+  final client = HttpApiClient(
+    config: config,
+    transport: transport,
+    headersProvider: () => profileAuthHeaders(store),
+  );
+  // 助手仓储自己拼 `$baseUrl/api/ask`，base 不许带尾斜杠或 /api 后缀
+  // （HttpApiClient 两种都容忍，这里归一到站点根）。
+  final assistantBase = config.baseUrl
+      .replaceFirst(RegExp(r'/+$'), '')
+      .replaceFirst(RegExp(r'/api$'), '');
+  return ProductionWiring._(
+    store: store,
+    client: client,
+    authRepository: HttpAuthRepository(client, sessionStore: store),
+    profileRepository: HttpProfileRepository(client, sessionStore: store),
+    diagnosisRepository: HttpDiagnosisRepository(transport: client.request),
+    assistantRepository: HttpAssistantRepository(
+      transport: assistantTransport ?? createAssistantHttpTransport(),
+      profileId: () => store.profileId,
+      headers: () => store.authHeaders,
+      baseUrl: assistantBase,
+    ),
+  );
+}
+
 class LinverseApp extends StatefulWidget {
+  /// 生产默认入口：四仓储接真实后端（共用 store/client）。
+  /// 测试/预览仍可用默认构造注入假仓储或 Unavailable。
+  factory LinverseApp.production({String? initialRoute}) {
+    final wiring = createProductionWiring();
+    // 工厂不能 await：先触发预热（本地读通常微任务级完成），
+    // main 入口则 await prime() 后再 runApp，两条路都不漏。
+    unawaited(wiring.prime().then((_) {}, onError: (_) {}));
+    return wiring.app(initialRoute: initialRoute);
+  }
+
   const LinverseApp({
     super.key,
     this.initialRoute,

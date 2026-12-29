@@ -244,4 +244,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('星空'), findsOneWidget);
   });
+
+  testWidgets('直达早报覆盖层保留底部导航（原站 brief-overlay 只盖聊天区）', (tester) async {
+    final fake = FakeBriefing();
+    await tester.pumpWidget(
+      LinverseApp(
+        briefingRepository: fake,
+        initialRoute: '/?tab=assistant&brief=1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('晨读精选'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('AI助手'), findsOneWidget);
+    expect(find.text('学习工具'), findsOneWidget);
+    expect(find.text('个人中心'), findsOneWidget);
+  });
+
+  testWidgets('关掉再进保留板块筛选、展开清掉（原站覆盖层不卸载）', (tester) async {
+    final fake = FakeBriefing();
+    await tester.pumpWidget(LinverseApp(briefingRepository: fake));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('每日早报 · 3月2日'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, '科学'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('星空'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('每日早报 · 3月2日'));
+    await tester.pumpAndSettle();
+    // 筛选还停在科学（文化条目不在），展开已清（变回点开看全文）
+    expect(find.text('读书'), findsNothing);
+    expect(find.text('星空'), findsOneWidget);
+    expect(find.text('收起'), findsNothing);
+    expect(find.text('点开看全文'), findsOneWidget);
+  });
+
+  testWidgets('切到看板再切回，展开清掉、筛选保留', (tester) async {
+    final fake = FakeBriefing();
+    await tester.pumpWidget(MaterialApp(home: BriefingPage(repository: fake)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('星空'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsOneWidget);
+    await tester.tap(find.text('汕头看板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('早报'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsNothing);
+    expect(find.text('今日头条 · 科学'), findsOneWidget);
+  });
 }
