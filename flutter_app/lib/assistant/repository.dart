@@ -782,7 +782,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         throw _AskFailure(
           code == 'need_site_password'
               ? '请输入访问密码'
-              : (json?['message'] as String?) ?? '账号验证失败，请用账号 ID 加密码重新登录',
+              : (json?['message'] as String?) ?? '账号验证失败，请重新登录',
           auth: true,
         );
       }

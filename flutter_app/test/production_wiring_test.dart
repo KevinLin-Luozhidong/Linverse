@@ -30,7 +30,27 @@ class _FakeTransport implements HttpTransport {
     requests.add((method: method, uri: uri, headers: headers));
     final path = uri.path;
     final Object data = switch (path) {
-      '/api/profiles/login' => {'id': 7, 'name': '学习者', 'authToken': 'tok-7'},
+      '/api/email-auth/login/password' => {
+        'account': {
+          'username': 'Alice_1',
+          'email': 'a@example.com',
+          'nickname': '学习者',
+        },
+        'sessionToken': 'tok-account',
+      },
+      '/api/email-auth/me' => {
+        'account': {
+          'username': 'Alice_1',
+          'email': 'a@example.com',
+          'nickname': '学习者',
+        },
+      },
+      '/api/email-auth/logout' => {'message': '已退出登录', 'requiresLogin': true},
+      '/api/profiles' when method == 'POST' => {
+        'id': 7,
+        'name': '学习者',
+        'authToken': 'tok-7',
+      },
       '/api/profiles' => [
         {'id': 7, 'name': '学习者', 'avatar_url': null},
       ],
@@ -62,6 +82,7 @@ void main() {
     final assistantRequests = <AssistantHttpRequest>[];
     final wiring = createProductionWiring(
       sessionStore: InMemoryProfileSessionStore(),
+      accountSessionStore: InMemoryProfileSessionStore(),
       transport: transport,
       assistantTransport: (request) {
         assistantRequests.add(request);
@@ -97,11 +118,11 @@ void main() {
 
     await wiring.authRepository.loginWithPassword((
       kind: IdentifierKind.username,
-      identifier: '7',
+      identifier: 'Alice_1',
       password: 'secret123',
       remember: false,
     ));
-    // 登录写进共用 store，同步快照立刻可见。
+    // 邮箱登录后开通数据会话写进共用 store，同步快照立刻可见。
     expect(wiring.store.profileId, '7');
     expect(wiring.store.authHeaders, {
       'x-profile-id': '7',
@@ -156,6 +177,7 @@ void main() {
     await inner.write('7', 'tok-7');
     final wiring = createProductionWiring(
       sessionStore: inner,
+      accountSessionStore: InMemoryProfileSessionStore(),
       transport: _FakeTransport(),
       assistantTransport: (_) => throw StateError('不应发请求'),
     );

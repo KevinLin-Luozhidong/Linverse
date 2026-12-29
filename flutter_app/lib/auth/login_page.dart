@@ -7,7 +7,11 @@ import 'repository.dart';
 import 'validation.dart';
 
 class LoginPage extends AuthPage {
-  const LoginPage({super.key, super.repository});
+  const LoginPage({super.key, super.repository, this.onLoggedIn});
+
+  /// 站点门未登录屏里登录成功后的回调（进主界面）；
+  /// 普通路由下为空，登录成功清栈进助手页。
+  final VoidCallback? onLoggedIn;
   @override
   State<LoginPage> createState() => _LoginState();
 }
@@ -63,7 +67,12 @@ class _LoginState extends AuthState<LoginPage> {
             )),
       (_) {
         clearSecrets();
-        Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false);
+        final onLoggedIn = widget.onLoggedIn;
+        if (onLoggedIn != null) {
+          onLoggedIn();
+        } else {
+          Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false);
+        }
       },
       login: true,
     );

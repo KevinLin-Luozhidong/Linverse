@@ -32,10 +32,8 @@ AppTab parseTab(String? value) => switch (value) {
 };
 
 abstract final class AppRouter {
-  // /login、/register、/recover、/account 是用户已拍板的新账号
-  // 邮箱未来规格（后端尚不存在，方法如实 unavailable），本批
-  // 站点门按原站实现但不删这些路由；生产入口先过站点门，
-  // 门后直达这些路径仍可达，待邮箱后端落地再定入口顺序。
+  // /login、/register、/recover、/account 是正常邮箱账号系统；
+  // 生产入口先过站点门，未登录时门后显示登录页（内嵌导航）。
   static const authPaths = {'/login', '/register', '/recover', '/account'};
   static const tools = {'mistakes', 'notes', 'dict', 'kb', 'diagnosis'};
 

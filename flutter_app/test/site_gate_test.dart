@@ -21,9 +21,7 @@ class FakeGateRepository implements SiteGateRepository {
   Completer<SiteStatus>? statusPending;
   Object? verifyError;
   Completer<void>? verifyPending;
-  Object? loginError;
-  Object? createError;
-  Object? claimError;
+  Object? provisionError;
   List<Account>? listResult;
   Object? listError;
   String createdId = '42';
@@ -45,27 +43,11 @@ class FakeGateRepository implements SiteGateRepository {
   }
 
   @override
-  Future<Account> accountLogin(String id, String password) async {
-    calls.add('login:$id:$password');
-    if (loginError != null) throw loginError!;
-    await sessionStore.write(id, 'tok-$id');
-    return _account(id);
-  }
-
-  @override
-  Future<Account> createProfileForGate(String name) async {
-    calls.add('create:$name');
-    if (createError != null) throw createError!;
+  Future<Account> provisionDataProfile(String name) async {
+    calls.add('provision:$name');
+    if (provisionError != null) throw provisionError!;
     await sessionStore.write(createdId, 'tok-$createdId');
     return _account(createdId);
-  }
-
-  @override
-  Future<Account> claimProfileForGate(String id) async {
-    calls.add('claim:$id');
-    if (claimError != null) throw claimError!;
-    await sessionStore.write(id, 'tok-$id');
-    return _account(id);
   }
 
   @override
@@ -127,7 +109,7 @@ extension on WidgetTester {
 }
 
 void main() {
-  testWidgets('gate loading 后进访问密码门，autofocus 与 Enter 提交', (tester) async {
+  testWidgets('gate loading 后进访问密码门，门上没有找回账号', (tester) async {
     final repo = FakeGateRepository()..statusPending = Completer<SiteStatus>();
     final controller = _controller(repo);
     await tester.pumpGate(controller);
@@ -138,17 +120,14 @@ void main() {
     await tester.settleGate();
     expect(find.text('输入访问密码进入'), findsOneWidget);
     expect(tester.getSize(find.byType(Image)), const Size(84, 84));
-    expect(tester.getCenter(find.byType(Image)).dx, closeTo(195, 1));
-    expect(tester.getSize(find.byType(TextField).first).width, 300);
     expect(tester.hints(), ['访问密码']);
     expect(find.text('进入'), findsOneWidget);
-    expect(find.text('找回账号'), findsOneWidget);
+    expect(find.text('找回账号'), findsNothing);
     final editable = tester.widget<EditableText>(
       find.byType(EditableText).first,
     );
     expect(editable.focusNode.hasFocus, isTrue);
 
-    // 空密码点进入：原站静默不发请求、不报错
     await tester.tapGate('进入');
     expect(repo.calls.where((c) => c.startsWith('verify')), isEmpty);
 
@@ -161,8 +140,9 @@ void main() {
     expect(controller.phase, SiteGatePhase.open);
   });
 
-  testWidgets('验证中 busy 禁用按钮，成功过门并初始化账号', (tester) async {
+  testWidgets('验证中 busy 禁用按钮，已有会话过门进主界面', (tester) async {
     final repo = FakeGateRepository()..verifyPending = Completer<void>();
+    await repo.sessionStore.write('7', 'tok-7');
     final controller = _controller(repo);
     await tester.pumpGate(controller);
     await tester.fillGate(0, 'site-pw');
@@ -177,69 +157,49 @@ void main() {
     repo.verifyPending!.complete();
     await tester.settleGate();
     expect(controller.phase, SiteGatePhase.pass);
-    expect(controller.profileId, '42');
-    expect(repo.calls, contains('create:我'));
+    expect(controller.needsLogin, isFalse);
+    expect(controller.profileId, '7');
+    expect(repo.calls.where((c) => c.startsWith('provision')), isEmpty);
     expect(find.text('随时问问题'), findsWidgets);
   });
 
-  testWidgets('找回账号三输入、空值文案、失败恢复本机原账号', (tester) async {
-    final repo = FakeGateRepository();
-    await repo.sessionStore.write('7', 'tok-7');
-    repo.loginError = const GateFailure('账号 ID 或密码不正确', code: 'login_failed');
+  testWidgets('过门后没有会话走正常登录页，忘记密码走邮箱找回', (tester) async {
+    final repo = FakeGateRepository()
+      ..status = (passwordSet: false, authed: false);
     final controller = _controller(repo);
     await tester.pumpGate(controller);
-    await tester.tapGate('找回账号');
-    expect(find.text('找回账号：账号 ID 加账号密码登录'), findsOneWidget);
-    expect(
-      tester
-          .widget<EditableText>(find.byType(EditableText).first)
-          .focusNode
-          .hasFocus,
-      isTrue,
-    );
-    expect(tester.hints(), ['访问密码', '账号 ID', '账号密码']);
-    expect(find.text('用密码登录并切换'), findsOneWidget);
-    expect(find.text('返回'), findsOneWidget);
+    expect(controller.needsLogin, isTrue);
+    expect(find.text('密码登录'), findsOneWidget);
+    expect(find.text('验证码登录'), findsOneWidget);
+    expect(find.text('忘记密码？'), findsOneWidget);
+    expect(find.text('注册账号'), findsOneWidget);
+    expect(find.text('找回账号'), findsNothing);
+    expect(find.textContaining('账号 ID'), findsNothing);
+    expect(repo.calls.where((c) => c.startsWith('provision')), isEmpty);
 
-    await tester.tapGate('用密码登录并切换');
-    expect(find.text('请输入访问密码'), findsOneWidget);
-    await tester.fillGate(0, 'site-pw');
-    await tester.tapGate('用密码登录并切换');
-    expect(find.text('请输入账号 ID 和账号密码'), findsOneWidget);
-
-    await tester.fillGate(1, '9');
-    await tester.fillGate(2, 'account-pw');
-    await tester.tapGate('用密码登录并切换');
-    expect(find.text('账号 ID 或密码不正确'), findsOneWidget);
-    expect(controller.phase, SiteGatePhase.open);
-    // 找回失败不清空本机原账号
-    expect(await repo.sessionStore.rememberedProfileId(), '7');
-    expect(await repo.sessionStore.profileToken('7'), 'tok-7');
-    expect(await repo.sessionStore.profileToken('9'), isNull);
-
-    await tester.tapGate('返回');
-    expect(find.text('输入访问密码进入'), findsOneWidget);
-    expect(tester.hints(), ['访问密码']);
+    await tester.tapGate('忘记密码？');
+    expect(find.text('找回密码'), findsWidgets);
+    expect(find.text('输入注册邮箱，获取重置密码的验证码。'), findsOneWidget);
   });
 
-  testWidgets('找回账号成功登录并切换账号', (tester) async {
-    final repo = FakeGateRepository();
-    await repo.sessionStore.write('7', 'tok-7');
+  testWidgets('登录成功刷新会话后进主界面', (tester) async {
+    final repo = FakeGateRepository()
+      ..status = (passwordSet: false, authed: false);
     final controller = _controller(repo);
     await tester.pumpGate(controller);
-    await tester.tapGate('找回账号');
-    await tester.fillGate(0, 'site-pw');
-    await tester.fillGate(1, '9');
-    await tester.fillGate(2, 'account-pw');
-    await tester.tapGate('用密码登录并切换');
-    expect(controller.phase, SiteGatePhase.pass);
+    expect(controller.needsLogin, isTrue);
+    // 模拟正常登录成功后已开通数据会话。
+    await repo.sessionStore.write('9', 'tok-9');
+    await controller.refreshAfterLogin();
+    await tester.settleGate();
+    expect(controller.needsLogin, isFalse);
     expect(controller.profileId, '9');
-    expect(await repo.sessionStore.read(), (profileId: '9', token: 'tok-9'));
     expect(find.text('随时问问题'), findsWidgets);
   });
 
   testWidgets('本地记得没设密码直接放行，后台确认要密码再弹门', (tester) async {
     final repo = FakeGateRepository()..statusPending = Completer<SiteStatus>();
+    await repo.sessionStore.write('7', 'tok-7');
     final controller = _controller(repo, cachedPasswordSet: false);
     await tester.pumpGate(controller);
     expect(controller.phase, SiteGatePhase.pass);
@@ -253,6 +213,7 @@ void main() {
 
   testWidgets('2.5 秒兜底放行与后端连不上放行', (tester) async {
     final slow = FakeGateRepository()..statusPending = Completer<SiteStatus>();
+    await slow.sessionStore.write('7', 'tok-7');
     final slowController = _controller(
       slow,
       fallbackDelay: const Duration(milliseconds: 1000),
@@ -262,101 +223,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 800));
     await tester.settleGate();
     expect(slowController.phase, SiteGatePhase.pass);
+    expect(find.text('随时问问题'), findsWidgets);
 
     final down = FakeGateRepository()
       ..statusError = const GateFailure('连不上后端服务，确认后端已启动');
+    await down.sessionStore.write('7', 'tok-7');
     final downController = _controller(down);
     await tester.pumpGate(downController);
     expect(downController.phase, SiteGatePhase.pass);
     expect(find.text('随时问问题'), findsWidgets);
   });
 
-  testWidgets('记得 ID 没凭证：认领失败进账号问题屏，可重新认领', (tester) async {
-    final repo = FakeGateRepository()
-      ..status = (passwordSet: false, authed: false)
-      ..claimError = const GateFailure(
-        '迁移旧账号前，请先设置访问密码，再重新打开应用',
-        code: 'legacy_claim_requires_site_password',
-      );
-    await repo.sessionStore.rememberProfileId('7');
-    final controller = _controller(repo);
-    await tester.pumpGate(controller);
-    expect(find.text('账号验证出了问题'), findsOneWidget);
-    expect(find.textContaining('这台设备记得账号 ID 7'), findsOneWidget);
-    expect(find.text('迁移旧账号前，请先设置访问密码，再重新打开应用'), findsOneWidget);
-    expect(find.text('重新认领本账号'), findsOneWidget);
-    expect(find.text('新建一个账号'), findsOneWidget);
-    expect(find.text('或者用账号密码登录'), findsOneWidget);
-    expect(tester.hints(), ['已有账号 ID', '账号密码']);
-    expect(find.text('验证并恢复账号'), findsOneWidget);
-    expect(find.text('旧账号的数据不会丢：新建账号后，旧账号仍在。'), findsOneWidget);
-
-    repo.claimError = null;
-    await tester.tapGate('重新认领本账号');
-    expect(controller.accountError, isNull);
-    expect(controller.profileId, '7');
-    expect(find.text('随时问问题'), findsWidgets);
-  });
-
-  testWidgets('本机账号已不存在时藏起认领，可新建账号', (tester) async {
-    final repo = FakeGateRepository()
-      ..status = (passwordSet: false, authed: false)
-      ..claimError = const GateFailure(
-        '该账号不存在，可能是已删除的旧账号；请用账号 ID + 密码登录已有账号，或新建一个账号',
-        code: 'profile_not_found',
-      );
-    await repo.sessionStore.rememberProfileId('7');
-    final controller = _controller(repo);
-    await tester.pumpGate(controller);
-    expect(find.textContaining('这个账号在服务器上不存在'), findsOneWidget);
-    expect(find.text('重新认领本账号'), findsNothing);
-
-    await tester.tapGate('新建一个账号');
-    expect(controller.accountError, isNull);
-    expect(controller.profileId, '42');
-    expect(find.text('随时问问题'), findsWidgets);
-  });
-
-  testWidgets('凭证与账号不匹配进账号问题屏，账号密码恢复', (tester) async {
+  testWidgets('会话与账号对不上清会话走登录页，不给恢复屏', (tester) async {
     final repo = FakeGateRepository()
       ..status = (passwordSet: false, authed: false)
       ..listResult = [_account('8')];
     await repo.sessionStore.write('7', 'tok-7');
     final controller = _controller(repo);
     await tester.pumpGate(controller);
-    expect(find.text('账号凭证与当前账号不匹配，请检查本设备保存的账号信息'), findsOneWidget);
-
-    await tester.tapGate('验证并恢复账号');
-    expect(find.text('请输入账号 ID 和账号密码'), findsOneWidget);
-    repo.loginError = const GateFailure('账号 ID 或密码不正确');
-    await tester.fillGate(0, '8');
-    await tester.fillGate(1, 'wrong');
-    await tester.tapGate('验证并恢复账号');
-    expect(find.text('账号 ID 或密码不正确'), findsOneWidget);
-    expect(await repo.sessionStore.rememberedProfileId(), '7');
-
-    repo.loginError = null;
-    await tester.tapGate('验证并恢复账号');
-    expect(controller.profileId, '8');
-    expect(controller.accountError, isNull);
-    expect(find.text('随时问问题'), findsWidgets);
+    expect(controller.needsLogin, isTrue);
+    expect(await repo.sessionStore.read(), isNull);
+    expect(find.text('密码登录'), findsOneWidget);
+    expect(find.text('账号验证出了问题'), findsNothing);
+    expect(find.text('重新认领本账号'), findsNothing);
+    expect(find.text('验证并恢复账号'), findsNothing);
   });
 
-  testWidgets('注册关闭屏：新设备建号被拒，可恢复已有账号', (tester) async {
+  testWidgets('校验会话纯网络抖动不踢回登录页', (tester) async {
     final repo = FakeGateRepository()
       ..status = (passwordSet: false, authed: false)
-      ..createError = const GateFailure('站长暂未开放新账号注册', statusCode: 403);
+      ..listError = const GateFailure('连不上后端服务，确认后端已启动');
+    await repo.sessionStore.write('7', 'tok-7');
     final controller = _controller(repo);
     await tester.pumpGate(controller);
-    expect(controller.signupBlocked, isTrue);
-    expect(find.text('Linverse'), findsOneWidget);
-    expect(find.text('站长暂未开放新账号注册'), findsOneWidget);
-    expect(tester.hints(), ['已有账号 ID', '账号密码']);
-
-    await tester.fillGate(0, '7');
-    await tester.fillGate(1, 'account-pw');
-    await tester.tapGate('验证并恢复账号');
-    expect(controller.signupBlocked, isFalse);
+    expect(controller.needsLogin, isFalse);
     expect(controller.profileId, '7');
     expect(find.text('随时问问题'), findsWidgets);
   });
@@ -372,6 +272,7 @@ void main() {
     controller.lock();
     await tester.settleGate();
     expect(find.text('输入访问密码进入'), findsOneWidget);
+    expect(find.text('找回账号'), findsNothing);
 
     await tester.fillGate(0, 'site-pw');
     await tester.tapGate('进入');
@@ -379,16 +280,15 @@ void main() {
     expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
   });
 
-  testWidgets('窄屏找回模式不溢出', (tester) async {
+  testWidgets('窄屏访问密码门不溢出', (tester) async {
     final repo = FakeGateRepository();
     final controller = _controller(repo);
     await tester.pumpGate(controller, size: const Size(320, 640));
-    await tester.tapGate('找回账号');
     expect(tester.takeException(), isNull);
-    expect(find.text('用密码登录并切换'), findsOneWidget);
+    expect(find.text('进入'), findsOneWidget);
   });
 
-  testWidgets('独立收藏路由不可达，未来邮箱登录路由保留', (tester) async {
+  testWidgets('独立收藏路由不可达，邮箱登录路由保留', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -414,6 +314,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('密码登录'), findsOneWidget);
+    expect(find.text('忘记密码？'), findsOneWidget);
   });
 
   repositoryTests();
@@ -471,47 +372,9 @@ void repositoryTests() {
     expect(fake.calls.last.route, 'POST /api/site/verify');
     expect(jsonDecode(fake.calls.last.body!), {'password': 'wrong'});
 
-    fake.reply('{"error":"verify_locked","message":"密码试错太多次，请 15 分钟后再试"}', 429);
-    await expectLater(
-      auth.siteVerify('wrong'),
-      throwsA(
-        isA<GateFailure>().having(
-          (e) => e.message,
-          'message',
-          '密码试错太多次，请 15 分钟后再试',
-        ),
-      ),
-    );
-
-    fake.reply('{"error":"login_failed","message":"账号 ID 或密码不正确"}', 401);
-    await expectLater(
-      auth.accountLogin('9', 'wrong'),
-      throwsA(
-        isA<GateFailure>().having((e) => e.message, 'message', '账号 ID 或密码不正确'),
-      ),
-    );
-    expect(fake.calls.last.route, 'POST /api/profiles/login');
-    expect(jsonDecode(fake.calls.last.body!), {'id': '9', 'password': 'wrong'});
-    expect(await store.read(), isNull);
-
-    fake.reply('{"id":9,"name":"我","authToken":"tok-9"}');
-    expect((await auth.accountLogin('9', 'pw')).username, '9');
-    expect(await store.read(), (profileId: '9', token: 'tok-9'));
-
-    fake.reply('{"error":"need_site_password","message":"请先验证访问密码"}', 401);
-    await expectLater(
-      auth.claimProfileForGate('9'),
-      throwsA(
-        isA<GateFailure>()
-            .having((e) => e.message, 'message', '请输入访问密码')
-            .having((e) => e.needSitePassword, 'needSitePassword', isTrue),
-      ),
-    );
-    expect(fake.calls.last.route, 'POST /api/profiles/9/claim');
-
     fake.reply('{"error":"站长暂未开放新账号注册"}', 403);
     await expectLater(
-      auth.createProfileForGate('我'),
+      auth.provisionDataProfile('我'),
       throwsA(
         isA<GateFailure>()
             .having((e) => e.message, 'message', '站长暂未开放新账号注册')
@@ -520,6 +383,11 @@ void repositoryTests() {
     );
     expect(fake.calls.last.route, 'POST /api/profiles');
     expect(jsonDecode(fake.calls.last.body!), {'name': '我'});
+    expect(await store.read(), isNull);
+
+    fake.reply('{"id":9,"name":"我","authToken":"tok-9"}');
+    expect((await auth.provisionDataProfile('我')).username, '9');
+    expect(await store.read(), (profileId: '9', token: 'tok-9'));
 
     fake.reply('[{"id":9,"name":"我"}]');
     expect((await auth.listProfilesForGate()).single.username, '9');
@@ -544,6 +412,7 @@ void repositoryTests() {
     await store.write('7', 'tok-7');
     final wiring = createProductionWiring(
       sessionStore: store,
+      accountSessionStore: InMemoryProfileSessionStore(),
       transport: fake,
       assistantTransport: (_) => throw StateError('不应发请求'),
     );

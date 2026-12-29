@@ -124,18 +124,9 @@ class HttpProfileRepository
   @override
   Future<ProfileAccountState> loadAccountState() async {
     final profile = await _profile();
-    final id = profile['id'].toString();
-    bool? passwordSet;
-    try {
-      final status = await client.get('/profiles/$id/password-status');
-      if (status case {'passwordSet': final bool value}) passwordSet = value;
-    } on ApiError {
-      // 仅隐藏密码提示，不丢弃已取到的头像和 ID。
-    }
     return ProfileAccountState(
-      id: id,
+      id: profile['id'].toString(),
       avatarUrl: profile['avatar_url'],
-      passwordSet: passwordSet,
     );
   }
 
@@ -181,17 +172,6 @@ class HttpProfileRepository
     throw const SettingsFailure('请求失败');
   }
 
-  Future<AccountProfile> _signInProfile(String path, {Object? body}) =>
-      _settings(() async {
-        final data = await client.post(path, body: body);
-        final profile = _accountProfile(data);
-        if (data case {'authToken': final String token} when token.isNotEmpty) {
-          await sessionStore.write(profile.id, token);
-          return profile;
-        }
-        throw const SettingsFailure('请求失败');
-      });
-
   @override
   Future<String?> currentProfileId() async =>
       (await sessionStore.read())?.profileId;
@@ -204,43 +184,11 @@ class HttpProfileRepository
   });
 
   @override
-  Future<AccountProfile> createProfile(String name) =>
-      _signInProfile('/profiles', body: {'name': name});
-
-  @override
-  Future<AccountProfile> restoreProfile(String id, String password) =>
-      _signInProfile('/profiles/login', body: {'id': id, 'password': password});
-
-  @override
-  Future<AccountProfile> renameProfile(
-    String id,
-    String name, {
-    String? token,
-  }) async {
-    // 原站 putAsProfile 带目标账号自己的凭证改名；本机 client 的请求头
-    // 只认当前会话，改非当前账号时临时切过去、改完切回（finally 必恢复）。
-    final session = await sessionStore.read();
-    final switchBack =
-        session != null &&
-        session.profileId != id &&
-        token != null &&
-        token.isNotEmpty;
-    if (switchBack) await sessionStore.write(id, token);
-    try {
-      return await _settings(() async {
+  Future<AccountProfile> renameProfile(String id, String name) =>
+      _settings(() async {
         final data = await client.put('/profiles/$id', body: {'name': name});
         return _accountProfile(data);
       });
-    } finally {
-      if (switchBack) {
-        await sessionStore.write(session.profileId, session.token);
-      }
-    }
-  }
-
-  @override
-  Future<void> switchProfile(String id, String token) =>
-      sessionStore.write(id, token);
 
   @override
   Future<void> clearSession() => sessionStore.clear();
@@ -354,27 +302,6 @@ class HttpProfileRepository
       });
 
   @override
-  Future<bool> accountPasswordSet(String id) => _settings(() async {
-    final data = await client.get('/profiles/$id/password-status');
-    if (data case {'passwordSet': final bool value}) return value;
-    throw const SettingsFailure('请求失败');
-  });
-
-  @override
-  Future<bool> setAccountPassword(
-    String id,
-    String password, {
-    String? currentPassword,
-  }) => _settings(() async {
-    final data = await client.post(
-      '/profiles/$id/set-password',
-      body: {'password': password, 'currentPassword': currentPassword},
-    );
-    if (data case {'passwordSet': final bool value}) return value;
-    throw const SettingsFailure('请求失败');
-  });
-
-  @override
   Future<void> wipeAll(String dangerPassword) => _settings(() async {
     await client.post(
       '/site/reset',
@@ -447,17 +374,8 @@ abstract interface class SettingsRepository {
   /// GET /profiles：后端只回当前已认证账号，页面与本机索引合并。
   Future<List<AccountProfile>> fetchProfiles();
 
-  /// POST /profiles {name}：建号并把新凭证写入会话（原站 createProfile）。
-  Future<AccountProfile> createProfile(String name);
-
-  /// POST /profiles/login {id,password}：恢复账号并写入新凭证。
-  Future<AccountProfile> restoreProfile(String id, String password);
-
-  /// PUT /profiles/:id {name}；改非当前账号须带该账号本机凭证 [token]。
-  Future<AccountProfile> renameProfile(String id, String name, {String? token});
-
-  /// 切换当前账号：把该账号本机凭证写入会话。
-  Future<void> switchProfile(String id, String token);
+  /// PUT /profiles/:id {name}：改当前账号显示名。
+  Future<AccountProfile> renameProfile(String id, String name);
 
   Future<void> clearSession();
 
@@ -484,15 +402,6 @@ abstract interface class SettingsRepository {
 
   Future<bool> signupAllowed();
   Future<bool> setSignupAllowed(bool allow, String dangerPassword);
-
-  Future<bool> accountPasswordSet(String id);
-
-  /// POST /profiles/:id/set-password；password 传空 = 清除。
-  Future<bool> setAccountPassword(
-    String id,
-    String password, {
-    String? currentPassword,
-  });
 
   /// POST /site/reset {confirm:'RESET', danger}：清空所有数据。
   Future<void> wipeAll(String dangerPassword);

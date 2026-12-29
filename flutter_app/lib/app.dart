@@ -13,6 +13,10 @@ import 'api/http_transport_stub.dart'
 import 'assistant/http_transport.dart';
 import 'assistant/models.dart';
 import 'assistant/repository.dart';
+import 'auth/email_repository.dart';
+import 'auth/login_page.dart';
+import 'auth/recover_page.dart';
+import 'auth/register_page.dart';
 import 'auth/repository.dart';
 import 'auth/site_gate.dart';
 import 'briefing/repository.dart';
@@ -28,22 +32,18 @@ import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
 import 'tools/repository.dart';
 
-/// 生产装配（集成线）：八仓储共用同一个 [CachedProfileSessionStore]；
-/// 账号/统计/查漏共用同一个 [HttpApiClient]，助手走独立流式传输
-/// 但共享同一会话快照。
-/// - client 的 headersProvider 每次请求从 store 现读
-///   x-profile-id/x-profile-token，登录/登出立刻生效不缓存旧头；
-/// - 查漏走 client.request（同一传输、同一鉴权头）；
-/// - 助手 profileId/headers 取 store 的同步快照（main 启动先
-///   [prime] 预热），流式传输走平台真实实现（Web fetch
-///   ReadableStream + abort，原生 dart:io）。
-/// 新账号邮箱规格（邮箱+验证码登录、验邮注册、欢迎信、找回密码）
-/// 是用户已拍板的未来规格，现有后端不存在，HttpAuthRepository
-/// 对应方法如实 unavailable，不编假流程，邮箱页路由保留。
-/// 本批先按原站唯一标准接站点门：启动查 /site/status、访问密码门、
-/// 门上找回账号、账号验证问题屏、注册关闭屏（auth/site_gate.dart）；
-/// 共用 client 与助手流式传输回 401 need_site_password 都弹回密码门，
-/// 与原站 api.ts 派 linverse:site-locked 事件同义。
+/// 生产装配（集成线）：仓储共用同一个数据会话
+/// [CachedProfileSessionStore] 与同一个 [HttpApiClient]，助手走
+/// 独立流式传输但共享同一会话快照。
+/// - 正常账号系统走邮箱账号仓储（登录/注册/邮箱找回密码），
+///   会话独立键名；登录成功后由 [ProvisioningAuthRepository]
+///   为数据 API 开通/保留数据会话（过渡残留：数据接口暂时
+///   只认 x-profile-id/x-profile-token，不认邮箱会话 token）。
+/// - 站点门只管访问密码；过门后没有可用数据会话就显示正常
+///   登录页，不再有账号 ID 恢复/认领入口。
+/// - client 的 headersProvider 每次请求从 store 现读数据会话头，
+///   登录/登出立刻生效；任一请求回 401 need_site_password
+///   都弹回访问密码门。
 class ProductionWiring {
   ProductionWiring._({
     required this.store,
@@ -61,7 +61,7 @@ class ProductionWiring {
 
   final CachedProfileSessionStore store;
   final HttpApiClient client;
-  final HttpAuthRepository authRepository;
+  final AuthRepository authRepository;
   final SiteGateController siteGate;
   final HttpProfileRepository profileRepository;
   final HttpDiagnosisRepository diagnosisRepository;
@@ -90,6 +90,7 @@ class ProductionWiring {
 
 ProductionWiring createProductionWiring({
   ProfileSessionStore? sessionStore,
+  ProfileSessionStore? accountSessionStore,
   HttpTransport? transport,
   AssistantHttpTransport? assistantTransport,
   ApiConfig config = const ApiConfig(),
@@ -115,8 +116,19 @@ ProductionWiring createProductionWiring({
       };
     },
   );
-  final authRepository = HttpAuthRepository(client, sessionStore: store);
-  siteGate = SiteGateController(authRepository);
+  final gateRepository = HttpAuthRepository(client, sessionStore: store);
+  siteGate = SiteGateController(gateRepository);
+  final authRepository = ProvisioningAuthRepository(
+    EmailAuthRepository(
+      client,
+      sessionStore: accountSessionStore ?? createAccountSessionStore(),
+    ),
+    ensureDataProfile: (name) async {
+      if (await store.read() != null) return;
+      await gateRepository.provisionDataProfile(name);
+    },
+    clearDataProfile: store.clear,
+  );
   // 助手仓储自己拼 `$baseUrl/api/ask`，base 不许带尾斜杠或 /api 后缀
   // （HttpApiClient 两种都容忍，这里归一到站点根）。
   final assistantBase = config.baseUrl
@@ -263,6 +275,7 @@ class _LinverseAppState extends State<LinverseApp> {
   final model = ValueNotifier(builtInModels.options.first);
   final preferences = ProfilePreferences();
   final routeTracker = _RouteTracker();
+  final _gateNavKey = GlobalKey<NavigatorState>();
   late final String initialRoute;
 
   @override
@@ -296,19 +309,32 @@ class _LinverseAppState extends State<LinverseApp> {
     super.dispose();
   }
 
-  /// 门屏优先于主界面，顺序同原站 App.tsx：
-  /// loading > 访问密码门 > 账号问题屏 > 注册关闭屏 > 主界面。
+  /// 门屏优先于主界面：loading > 访问密码门 > 未登录登录页 > 主界面。
+  /// 未登录屏内嵌一个小导航，登录/注册/邮箱找回密码三页互通，
+  /// 登录成功回调站点门重新校验会话后进主界面。
   Widget? _gateScreen() {
     final gate = widget.siteGate;
     if (gate == null) return null;
     return switch (gate.phase) {
       SiteGatePhase.loading => const GateLoadingScreen(),
       SiteGatePhase.open => SiteGateScreen(controller: gate),
-      SiteGatePhase.pass when gate.accountError != null => AccountProblemScreen(
-        controller: gate,
-      ),
-      SiteGatePhase.pass when gate.signupBlocked => SignupBlockedScreen(
-        controller: gate,
+      SiteGatePhase.pass when gate.needsLogin => Navigator(
+        key: _gateNavKey,
+        initialRoute: '/login',
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          settings: settings,
+          builder: (context) => switch (settings.name) {
+            '/register' => RegisterPage(
+              repository: widget.repository,
+              onAuthenticated: gate.refreshAfterLogin,
+            ),
+            '/recover' => RecoverPage(repository: widget.repository),
+            _ => LoginPage(
+              repository: widget.repository,
+              onLoggedIn: gate.refreshAfterLogin,
+            ),
+          },
+        ),
       ),
       SiteGatePhase.pass => null,
     };
@@ -342,11 +368,8 @@ class _LinverseAppState extends State<LinverseApp> {
               ? child!
               : Overlay(
                   // Overlay 只认首次 initialEntries，门状态变了靠
-                  // key 重挂载换屏；同一屏内（如找回模式）状态保留。
-                  key: ValueKey(
-                    'gate-${gate!.phase}-${gate.accountError != null}'
-                    '-${gate.signupBlocked}',
-                  ),
+                  // key 重挂载换屏；同一屏内状态保留。
+                  key: ValueKey('gate-${gate!.phase}-${gate.needsLogin}'),
                   initialEntries: [
                     OverlayEntry(builder: (context) => gateScreen),
                   ],

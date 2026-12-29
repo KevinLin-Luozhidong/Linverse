@@ -97,30 +97,28 @@ void main() {
   });
 
   group('适配层共用同一文件存储', () {
-    test('会话写后新实例读回；只记 ID 没凭证的状态保留；clear 清干净', () async {
-      final first = session_store.createStore(FileLocalStorage(dir));
+    test('会话写后新实例读回；clear 清干净；账号会话独立键名', () async {
+      final first = session_store.createStore(storage: FileLocalStorage(dir));
       await first.write('42', 'tok-42');
-      await first.writeProfileToken('43', 'tok-43');
 
-      final second = session_store.createStore(FileLocalStorage(dir));
+      final second = session_store.createStore(storage: FileLocalStorage(dir));
       final session = await second.read();
       expect(session?.profileId, '42');
       expect(session?.token, 'tok-42');
-      expect(await second.profileToken('43'), 'tok-43');
 
-      // 原站「记得 ID 没凭证」触发态：清凭证不清 ID，read 为 null
-      // 但 rememberedProfileId 还在。
-      await second.writeProfileToken('42', '');
-      final third = session_store.createStore(FileLocalStorage(dir));
-      expect(await third.read(), isNull);
-      expect(await third.rememberedProfileId(), '42');
+      // 正常账号会话与数据会话分开存，互不覆盖。
+      final account = session_store.createStore(
+        storage: FileLocalStorage(dir),
+        account: true,
+      );
+      await account.write('Alice_1', 'tok-account');
+      expect((await account.read())?.profileId, 'Alice_1');
+      expect((await second.read())?.profileId, '42');
 
-      await third.write('42', 'tok-new');
-      await third.clear();
-      final fourth = session_store.createStore(FileLocalStorage(dir));
+      await second.clear();
+      final fourth = session_store.createStore(storage: FileLocalStorage(dir));
       expect(await fourth.read(), isNull);
-      expect(await fourth.rememberedProfileId(), isNull);
-      expect(await fourth.profileToken('43'), 'tok-43');
+      expect((await account.read())?.token, 'tok-account');
     });
 
     test('收藏/最近阅读/站点门写后新实例读回，键名与原站一致', () async {

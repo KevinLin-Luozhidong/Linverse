@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../auth/repository.dart' show AuthRepository;
 import '../platform/image_attachment.dart';
@@ -21,7 +20,7 @@ import 'settings_local.dart';
 /// 原站数值（尺寸/颜色/圆角/间距/字号/按下缩放）直接抄在下面各处注释里。
 ///
 /// 数据口径：统计/徽章/打卡/账号状态走可选接口 [ProfileStatsRepository]；
-/// 设置整套（多账号/AI 接口/外观字体/存储/密码/关于）与头像上传走
+/// 设置整套（AI 接口/外观字体/存储/密码/关于）与头像上传走
 /// [SettingsRepository] + 本机 [SettingsLocal]（原站 localStorage 同键）；
 /// 未接入时按原站已有的加载失败态呈现，不自创话术、不造假数据。
 
@@ -54,12 +53,9 @@ class ProfileBadge {
 }
 
 class ProfileAccountState {
-  const ProfileAccountState({this.id, this.avatarUrl, this.passwordSet});
+  const ProfileAccountState({this.id, this.avatarUrl});
   final String? id;
   final String? avatarUrl;
-
-  /// null = 还没查到（原站此时不显示设密码提示横幅）。
-  final bool? passwordSet;
 }
 
 /// 可选接入面：统计 / 徽章 / 账号状态 / 打卡。未实现时走原站错误态。
@@ -142,17 +138,7 @@ class ProfilePage extends StatefulWidget {
 
 enum _MeView { profile, settings, report }
 
-enum _SetView {
-  menu,
-  profile,
-  accounts,
-  ai,
-  appearance,
-  font,
-  storage,
-  about,
-  password,
-}
+enum _SetView { menu, profile, ai, appearance, font, storage, about, password }
 
 /// 关于页版本：原站 v{__APP_VERSION__}（frontend/package.json version，
 /// 当前 0.5.0）。构建时可用 --dart-define=APP_VERSION=x.y.z 注入同步，
@@ -165,7 +151,6 @@ const _appVersion = String.fromEnvironment(
 const _setTitles = {
   _SetView.menu: '设置',
   _SetView.profile: '个人资料',
-  _SetView.accounts: '多账号',
   _SetView.ai: 'AI 接口',
   _SetView.appearance: '外观',
   _SetView.font: '字体大小',
@@ -286,26 +271,16 @@ class _ProfilePageState extends State<ProfilePage>
   // 设置本机数据（原站 localStorage 同键）+ 当前账号
   late final SettingsLocal _local;
   String? _profileId;
-  List<LocalProfile> _profiles = const [];
   int _settingsGen = 0; // 账号切换时旧回包作废（原站 cancelled 同款）
 
   // 头像上传
   bool _uploadingAvatar = false;
   String? _avatarUrlOverride;
 
-  // 设置：个人资料 / 多账号
+  // 设置：个人资料
   final _displayName = TextEditingController(text: '学习者');
   bool _nameEdited = false;
   bool _savingName = false;
-  final _newName = TextEditingController();
-  final _findId = TextEditingController();
-  final _findPw = TextEditingController();
-  final _editingName = TextEditingController();
-  String? _editingId;
-  String? _delId;
-  bool _addingProfile = false;
-  bool _renameBusy = false;
-  bool _findBusy = false;
 
   // 设置：AI 接口（Key/模型名按供应商分开存本机，见 SettingsLocal）
   String _provider = 'custom';
@@ -333,19 +308,14 @@ class _ProfilePageState extends State<ProfilePage>
   // 设置：密码（状态读回来之前菜单行显示「加载中…」，原站 pwLoaded）
   bool _pwSet = false;
   bool _pwLoaded = false;
-  bool _acctPwSet = false;
   bool _dangerSet = false;
   bool _signupAllow = true;
-  final _newAcctPw = TextEditingController();
-  final _curAcctPw = TextEditingController();
   final _oldDanger = TextEditingController();
   final _newDanger = TextEditingController();
   final _ownerVerifyPw = TextEditingController();
   final _signupPw = TextEditingController();
   final _newSitePw = TextEditingController();
   final _sitePwDanger = TextEditingController();
-  bool _savingAcctPw = false;
-  bool _clearingAcctPw = false;
   bool _savingDangerPw = false;
   bool _verifyingOwner = false;
   bool _togglingSignup = false;
@@ -410,13 +380,8 @@ class _ProfilePageState extends State<ProfilePage>
       };
       _fontSize = prefs.size.settingValue;
     }
-    // 账号列表/名字先从本机缓存顶上（原站 getCachedProfiles），
-    // 一打开就是对的，后端回来再刷新。
     _local = SettingsLocal(widget.localStorage ?? createLocalStorage());
     _profileId = _local.profileId;
-    _profiles = _local.cachedProfiles();
-    final me = _profiles.where((p) => p.id == _profileId).firstOrNull;
-    if (me != null) _displayName.text = me.name;
     _customName.text = _local.customName();
     _cacheMB = _local.cacheMB();
     _displayName.addListener(() => _nameEdited = true);
@@ -482,17 +447,11 @@ class _ProfilePageState extends State<ProfilePage>
     _appearTimer?.cancel();
     for (final c in [
       _displayName,
-      _newName,
-      _findId,
-      _findPw,
-      _editingName,
       _aiModel,
       _customName,
       _endpoint,
       _aiKey,
       _wipePw,
-      _newAcctPw,
-      _curAcctPw,
       _oldDanger,
       _newDanger,
       _ownerVerifyPw,
@@ -537,7 +496,7 @@ class _ProfilePageState extends State<ProfilePage>
     final auth = widget.authRepository;
     if (auth != null && await auth.currentAccount() == null) {
       if (!mounted) return;
-      // 原站 profileId 为空的呈现：名字「我」、无账号 ID 行、统计骨架屏、更多区照常
+      // 未登录呈现：名字「我」、统计骨架屏、更多区照常
       setState(() {
         _signedOut = true;
         _profile = null;
@@ -600,7 +559,6 @@ class _ProfilePageState extends State<ProfilePage>
             if (!mounted) return;
             setState(() {
               _accountState = state;
-              if (state.passwordSet != null) _acctPwSet = state.passwordSet!;
               if (_profileId == null && state.id != null) {
                 _profileId = state.id;
               }
@@ -788,14 +746,6 @@ class _ProfilePageState extends State<ProfilePage>
       });
       return;
     }
-    unawaited(
-      source
-          .accountPasswordSet(pid)
-          .then((value) {
-            if (!stale()) setState(() => _acctPwSet = value);
-          })
-          .catchError((Object _) {}),
-    );
     unawaited(_reloadProfiles(gen: gen));
     try {
       final s = await source.loadSettings(pid);
@@ -829,51 +779,18 @@ class _ProfilePageState extends State<ProfilePage>
     try {
       final current = await source.fetchProfiles();
       if (!mounted || (gen != null && gen != _settingsGen)) return;
-      final list = _local.mergeProfiles([
-        for (final p in current)
-          LocalProfile(id: p.id, name: p.name, avatarUrl: p.avatarUrl),
-      ]);
-      setState(() {
-        _profiles = list;
-        final me = list.where((p) => p.id == _profileId).firstOrNull;
-        if (me != null && !_nameEdited) {
+      final me =
+          current.where((p) => p.id == _profileId).firstOrNull ??
+          current.firstOrNull;
+      if (me != null && !_nameEdited) {
+        setState(() {
           _displayName.text = me.name;
           _nameEdited = false;
-        }
-      });
-    } catch (_) {
-      // 原站 listProfiles 失败静默，保留本机缓存列表
-    }
-  }
-
-  /// 切换当前账号（原站 onProfileChange：换 pid 后各页按新账号重拉）。
-  Future<void> _onProfileChange(String id) async {
-    final source = _settingsSource;
-    _local.setProfileId(id);
-    if (source != null) {
-      await source.switchProfile(id, _local.profileToken(id));
-    }
-    if (!mounted) return;
-    setState(() {
-      _profileId = id;
-      _profile = null;
-      _stats = null;
-      _badges = const [];
-      _accountState = null;
-      _statsError = null;
-      _checkinDone = false;
-      _avatarUrlOverride = null;
-      _nameEdited = false;
-      _editingId = null;
-      _delId = null;
-      _modelList = null;
-      final me = _profiles.where((p) => p.id == id).firstOrNull;
-      if (me != null) {
-        _displayName.text = me.name;
-        _nameEdited = false;
+        });
       }
-    });
-    await _load(reload: true);
+    } catch (_) {
+      // 拉不到当前账号时保留现有显示名，不弹错。
+    }
   }
 
   Future<void> _saveDisplayName() async {
@@ -886,23 +803,11 @@ class _ProfilePageState extends State<ProfilePage>
         : _displayName.text.trim();
     try {
       if (source == null) throw const SettingsFailure('保存失败');
-      final updated = await source.renameProfile(
-        pid,
-        name,
-        token: _local.profileToken(pid),
-      );
-      _local.rememberProfiles([
-        LocalProfile(
-          id: updated.id,
-          name: updated.name,
-          avatarUrl: updated.avatarUrl,
-        ),
-      ]);
+      await source.renameProfile(pid, name);
       if (!mounted) return;
       setState(() {
         _displayName.text = name;
         _nameEdited = false;
-        _profiles = _local.cachedProfiles();
         final profile = _profile;
         if (profile != null) {
           _profile = Profile(
@@ -919,139 +824,6 @@ class _ProfilePageState extends State<ProfilePage>
       if (mounted) _toast(_settingsErr(e, '保存失败'));
     } finally {
       if (mounted) setState(() => _savingName = false);
-    }
-  }
-
-  Future<void> _addProfile() async {
-    final name = _newName.text.trim();
-    if (name.isEmpty) {
-      _toast('先输入名字');
-      return;
-    }
-    if (_addingProfile) return;
-    setState(() => _addingProfile = true);
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('创建失败');
-      final created = await source.createProfile(name);
-      _local.rememberProfiles([
-        LocalProfile(
-          id: created.id,
-          name: created.name,
-          avatarUrl: created.avatarUrl,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _newName.clear();
-        _profiles = _local.cachedProfiles();
-      });
-      await _onProfileChange(created.id); // 新建后直接切换过去（原站同款）
-    } catch (e) {
-      if (mounted) _toast(_settingsErr(e, '创建失败'));
-    } finally {
-      if (mounted) setState(() => _addingProfile = false);
-    }
-  }
-
-  /// 换设备恢复：账号 ID + 账号密码登录，失败保持本机原账号不变。
-  Future<void> _doFind() async {
-    final id = _findId.text.trim();
-    final password = _findPw.text.trim();
-    if (id.isEmpty || password.isEmpty) {
-      _toast('请输入账号 ID 和账号密码');
-      return;
-    }
-    if (_findBusy) return;
-    setState(() => _findBusy = true);
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('找回失败');
-      final restored = await source.restoreProfile(id, password);
-      _local.rememberProfiles([
-        LocalProfile(
-          id: restored.id,
-          name: restored.name,
-          avatarUrl: restored.avatarUrl,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _findId.clear();
-        _findPw.clear();
-        _profiles = _local.cachedProfiles();
-      });
-      await _onProfileChange(restored.id);
-      if (mounted) _toast('账号恢复成功');
-    } catch (e) {
-      if (mounted) _toast(_settingsErr(e, '找回失败'));
-    } finally {
-      if (mounted) setState(() => _findBusy = false);
-    }
-  }
-
-  Future<void> _doRename(String id) async {
-    final name = _editingName.text.trim();
-    if (name.isEmpty) {
-      setState(() => _editingId = null);
-      return;
-    }
-    if (_renameBusy) return;
-    setState(() => _renameBusy = true);
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('改名失败');
-      final updated = await source.renameProfile(
-        id,
-        name,
-        token: _local.profileToken(id),
-      );
-      _local.rememberProfiles([
-        LocalProfile(
-          id: updated.id,
-          name: updated.name,
-          avatarUrl: updated.avatarUrl,
-        ),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _editingId = null;
-        _profiles = _local.cachedProfiles();
-        if (id == _profileId && !_nameEdited) {
-          _displayName.text = name;
-          _nameEdited = false;
-        }
-      });
-      unawaited(_reloadProfiles());
-      _toast('已保存');
-    } catch (e) {
-      if (mounted) _toast(_settingsErr(e, '改名失败'));
-    } finally {
-      if (mounted) setState(() => _renameBusy = false);
-    }
-  }
-
-  /// 只从本设备移除：不删服务端账号和数据（原站 doDelete）。
-  void _doDelete(String id) {
-    if (_delId != id) {
-      setState(() => _delId = id);
-      return;
-    }
-    if (_profiles.length <= 1) {
-      _toast('至少保留一个账号');
-      setState(() => _delId = null);
-      return;
-    }
-    _local.removeProfileFromDevice(id);
-    setState(() {
-      _delId = null;
-      _profiles = _local.cachedProfiles();
-    });
-    if (id == _profileId) {
-      // 移除的是当前账号就切到第一个
-      unawaited(_onProfileChange(_profiles.first.id));
-    } else {
-      unawaited(_reloadProfiles());
     }
   }
 
@@ -1218,7 +990,6 @@ class _ProfilePageState extends State<ProfilePage>
         if (!mounted) return;
         setState(() {
           _profileId = null;
-          _profiles = const [];
           _profile = null;
           _stats = null;
           _accountState = null;
@@ -1253,17 +1024,6 @@ class _ProfilePageState extends State<ProfilePage>
           })
           .catchError((Object _) {}),
     );
-    final pid = _profileId;
-    if (pid != null) {
-      unawaited(
-        source
-            .accountPasswordSet(pid)
-            .then((value) {
-              if (mounted) setState(() => _acctPwSet = value);
-            })
-            .catchError((Object _) {}),
-      );
-    }
   }
 
   Future<void> _saveSitePw() async {
@@ -1304,90 +1064,6 @@ class _ProfilePageState extends State<ProfilePage>
       }
     } finally {
       if (mounted) setState(() => _savingSitePw = false);
-    }
-  }
-
-  Future<void> _saveAcctPw() async {
-    final pid = _profileId;
-    if (pid == null) return;
-    final password = _newAcctPw.text.trim();
-    if (password.length < 8) {
-      _toast('密码至少 8 位');
-      return;
-    }
-    if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
-      _toast('请输入当前密码');
-      return;
-    }
-    if (_savingAcctPw) return;
-    setState(() => _savingAcctPw = true);
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('设置失败');
-      final passwordSet = await source.setAccountPassword(
-        pid,
-        password,
-        currentPassword: _acctPwSet ? _curAcctPw.text.trim() : null,
-      );
-      if (!mounted) return;
-      final wasSet = _acctPwSet;
-      setState(() {
-        _acctPwSet = passwordSet;
-        _newAcctPw.clear();
-        _curAcctPw.clear();
-        final state = _accountState;
-        if (state != null) {
-          _accountState = ProfileAccountState(
-            id: state.id,
-            avatarUrl: state.avatarUrl,
-            passwordSet: passwordSet,
-          );
-        }
-      });
-      _toast(wasSet ? '账号密码已修改' : '账号密码已设置，换设备时用账号 ID 加密码就能登录');
-    } catch (e) {
-      if (mounted) _toast(_settingsErr(e, '设置失败'));
-    } finally {
-      if (mounted) setState(() => _savingAcctPw = false);
-    }
-  }
-
-  Future<void> _clearAcctPw() async {
-    final pid = _profileId;
-    if (pid == null) return;
-    if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
-      _toast('请输入当前密码');
-      return;
-    }
-    if (_clearingAcctPw) return;
-    setState(() => _clearingAcctPw = true);
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('清除失败');
-      final passwordSet = await source.setAccountPassword(
-        pid,
-        '',
-        currentPassword: _curAcctPw.text.trim(),
-      );
-      if (!mounted) return;
-      setState(() {
-        _acctPwSet = passwordSet;
-        _newAcctPw.clear();
-        _curAcctPw.clear();
-        final state = _accountState;
-        if (state != null) {
-          _accountState = ProfileAccountState(
-            id: state.id,
-            avatarUrl: state.avatarUrl,
-            passwordSet: passwordSet,
-          );
-        }
-      });
-      _toast('账号密码已清除');
-    } catch (e) {
-      if (mounted) _toast(_settingsErr(e, '清除失败'));
-    } finally {
-      if (mounted) setState(() => _clearingAcctPw = false);
     }
   }
 
@@ -1440,7 +1116,7 @@ class _ProfilePageState extends State<ProfilePage>
         _signupAllow = allow;
         _signupPw.clear();
       });
-      _toast(allow ? '已允许新账号注册' : '已关闭新账号注册，新设备打不开了');
+      _toast(allow ? '已允许新账号注册' : '已关闭新账号注册');
     } catch (e) {
       if (mounted) {
         setState(() => _signupErr = _ownerPwErrorText(e));
@@ -1539,15 +1215,11 @@ class _ProfilePageState extends State<ProfilePage>
         filename: 'avatar.$ext',
         mimeType: result.mimeType,
       );
-      final updated = await source.setAvatar(pid, url);
-      _local.rememberProfiles([
-        LocalProfile(id: pid, name: updated.name, avatarUrl: url),
-      ]);
+      await source.setAvatar(pid, url);
       _local.storage.write('linverse.cache.$pid.avatar', url);
       if (!mounted) return;
       setState(() {
         _avatarUrlOverride = url;
-        _profiles = _local.cachedProfiles();
       });
       _toast('头像已更换');
     } catch (e) {
@@ -1637,7 +1309,6 @@ class _ProfilePageState extends State<ProfilePage>
   Widget _profileHome(_Pal pal, double width) {
     final desktop = width >= Tokens.desktop;
     final name = _profile?.nickname ?? '我';
-    final accountId = _accountState?.id;
     return SingleChildScrollView(
       // .me-sec padding 18/16/90；桌面 max-width 880、padding 28/24/56
       padding: desktop
@@ -1652,51 +1323,7 @@ class _ProfilePageState extends State<ProfilePage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _meTop(pal, name, desktop),
-              if (accountId != null && accountId.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _idRow(pal, accountId),
-              ] else
-                const SizedBox(height: 14),
-              if (_accountState?.passwordSet == false) ...[
-                // 没设账号密码才提示（原站横幅，marginTop 10 在 idrow 之后）
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pal.blueSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      text: '给账号设个密码，换设备时用账号 ID 加密码就能登录',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.6,
-                        color: pal.colors.ink2,
-                      ),
-                      children: [
-                        WidgetSpan(
-                          child: GestureDetector(
-                            onTap: () => _openSettings(_SetView.password),
-                            child: Text(
-                              ' 去设置账号密码',
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.6,
-                                color: pal.colors.blue,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
+              const SizedBox(height: 14),
               if (_stats != null)
                 _statsContent(pal, _stats!, desktop)
               else if (_statsError != null && !_signedOut)
@@ -1902,58 +1529,6 @@ class _ProfilePageState extends State<ProfilePage>
     ),
   );
 
-  Widget _idRow(_Pal pal, String accountId) {
-    // .me-idrow padding 2/4；复制 chip 按下 scale .94
-    return Semantics(
-      button: true,
-      label: '复制账号 ID',
-      child: GestureDetector(
-        onTap: () async {
-          try {
-            await Clipboard.setData(ClipboardData(text: accountId));
-            _toast('账号 ID 已复制，换设备时凭它找回');
-          } catch (_) {
-            _toast('复制失败，长按手动复制');
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '账号 ID $accountId',
-                style: TextStyle(fontSize: 13, color: pal.colors.ink3),
-              ),
-              PressScale(
-                scale: 0.94,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.content_copy_outlined,
-                      size: 13,
-                      color: pal.colors.blue,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '复制',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: pal.colors.blue,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   // 加载失败块：Profile.tsx / Report.tsx 同款
   Widget _loadError(_Pal pal, String error) {
     return Padding(
@@ -1964,12 +1539,6 @@ class _ProfilePageState extends State<ProfilePage>
             '加载失败：$error',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 14, color: Tokens.red),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '如果是账号问题，先去恢复账号再重试',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: pal.colors.ink2),
           ),
           const SizedBox(height: 16),
           Row(
@@ -2625,13 +2194,6 @@ class _ProfilePageState extends State<ProfilePage>
         'AI 接口',
         _providerLoaded ? providerLabel : '加载中…',
       ),
-      row(
-        _SetView.accounts,
-        Icons.people_outline,
-        _sqOrange,
-        '多账号',
-        '共 ${_profiles.length} 个',
-      ),
     ]);
     final g2 = group([
       row(
@@ -2743,7 +2305,6 @@ class _ProfilePageState extends State<ProfilePage>
 
   Widget _subContent(_Pal pal, _SetView view) => switch (view) {
     _SetView.profile => _subProfile(pal),
-    _SetView.accounts => _subAccounts(pal),
     _SetView.ai => _subAi(pal),
     _SetView.appearance => _subAppearance(pal),
     _SetView.font => _subFont(pal),
@@ -2764,126 +2325,6 @@ class _ProfilePageState extends State<ProfilePage>
           full: true,
           enabled: !_savingName,
           onTap: _saveDisplayName,
-        ),
-      ],
-    );
-  }
-
-  Widget _subAccounts(_Pal pal) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final profile in _profiles)
-          GlassSurface(
-            tier: GlassTier.g2,
-            margin: const EdgeInsets.only(bottom: 10),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12) +
-                const EdgeInsets.all(1.5),
-            // .profile-item border 1.5 line，当前账号 blue
-            border: Border.all(
-              color: profile.id == _profileId
-                  ? pal.colors.blue
-                  : pal.colors.line,
-              width: 1.5,
-            ),
-            borderRadius: BorderRadius.circular(12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _editingId == profile.id
-                      ? _Input(
-                          pal: pal,
-                          controller: _editingName,
-                          autofocus: true,
-                          onSubmitted: (_) => _doRename(profile.id),
-                        )
-                      : GestureDetector(
-                          // 点名字切换当前账号（原站 profile-name onClick）
-                          onTap: profile.id == _profileId
-                              ? null
-                              : () => _onProfileChange(profile.id),
-                          child: Text(
-                            profile.id == _profileId
-                                ? '${profile.name}（当前）'
-                                : profile.name,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: pal.colors.ink,
-                            ),
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 10),
-                if (_editingId == profile.id)
-                  _MiniBtn(
-                    pal: pal,
-                    label: _renameBusy ? '保存中…' : '确定',
-                    enabled: !_renameBusy,
-                    onTap: () => _doRename(profile.id),
-                  )
-                else
-                  _MiniBtn(
-                    pal: pal,
-                    label: '改名',
-                    onTap: () => setState(() {
-                      _editingId = profile.id;
-                      _editingName.text = profile.name;
-                    }),
-                  ),
-                const SizedBox(width: 10),
-                if (_delId == profile.id)
-                  _MiniBtn(
-                    pal: pal,
-                    label: '确认移除',
-                    color: Tokens.red,
-                    onTap: () => _doDelete(profile.id),
-                  )
-                else
-                  _MiniBtn(
-                    pal: pal,
-                    label: '从本设备移除',
-                    color: pal.colors.ink3,
-                    onTap: () => _doDelete(profile.id),
-                  ),
-              ],
-            ),
-          ),
-        _SafeNote(
-          pal: pal,
-          marginTop: 6,
-          text: '从本设备移除只清掉这台设备上的记录，账号和数据还留在服务器上，随时能用账号 ID 加密码加回来。',
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: _Input(pal: pal, controller: _newName, hint: '新账号名字'),
-            ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 58,
-              child: _Btn(
-                pal: pal,
-                label: _addingProfile ? '添加中…' : '添加',
-                full: true,
-                enabled: !_addingProfile,
-                onTap: _addProfile,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        _FieldLabel(pal: pal, text: '在新设备恢复账号'),
-        _Field(pal: pal, controller: _findId, hint: '账号 ID'),
-        _Field(pal: pal, controller: _findPw, hint: '账号密码', obscure: true),
-        _Btn(
-          pal: pal,
-          label: _findBusy ? '验证中…' : '验证并恢复',
-          full: true,
-          enabled: !_findBusy,
-          onTap: _doFind,
         ),
       ],
     );
@@ -3139,7 +2580,7 @@ class _ProfilePageState extends State<ProfilePage>
         _SafeNote(pal: pal, marginTop: 0, text: '危险区', textColor: Tokens.red),
         _SafeNote(
           pal: pal,
-          text: '清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始，访问密码保留。必须输入所有者密码，只有网站主人能操作。',
+          text: '清空所有账号、错题、笔记、生词和会话，访问密码保留。必须输入所有者密码，只有网站主人能操作。',
         ),
         const SizedBox(height: 12),
         _Field(
@@ -3270,57 +2711,14 @@ class _ProfilePageState extends State<ProfilePage>
                 ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。改访问密码去下面「所有者密码」那一节，只有网站主人能改。'
                 : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。去下面「所有者密码」那一节设置。',
           ),
-          _FieldLabel(pal: pal, text: '我的账号密码'),
-          note(
-            _acctPwSet
-                ? '这个账号已设密码，换设备时用账号 ID 加这个密码就能登录。'
-                : '给这个账号设个密码，换设备时用账号 ID 加这个密码就能登录。',
-          ),
-          if (_acctPwSet)
-            _Field(
-              pal: pal,
-              label: '当前密码',
-              controller: _curAcctPw,
-              hint: '输入当前密码',
-              obscure: true,
-            ),
-          _Field(
-            pal: pal,
-            label: '${_acctPwSet ? '新密码' : '账号密码'}（至少 8 位）',
-            controller: _newAcctPw,
-            hint: _acctPwSet ? '输入新密码' : '定一个密码',
-            obscure: true,
-          ),
-          _Btn(
-            pal: pal,
-            label: _savingAcctPw
-                ? '保存中…'
-                : _acctPwSet
-                ? '修改账号密码'
-                : '设置账号密码',
-            full: true,
-            enabled: !_savingAcctPw,
-            onTap: _saveAcctPw,
-          ),
-          if (_acctPwSet) ...[
-            const SizedBox(height: 8),
-            _Btn(
-              pal: pal,
-              label: _clearingAcctPw ? '清除中…' : '清除账号密码',
-              full: true,
-              ghost: true,
-              enabled: !_clearingAcctPw,
-              onTap: _clearAcctPw,
-            ),
-          ],
         ]),
         group([
           _FieldLabel(pal: pal, text: '所有者密码'),
           note(
             _dangerSet
-                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它，别人不知道这个密码就动不了数据。'
+                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据等管理操作必须输对它，别人不知道这个密码就动不了数据。'
                 : _pwSet
-                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它。'
+                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据等管理操作必须输对它。'
                 : '请先设置访问密码，再设置所有者密码',
           ),
           if (_dangerSet)
@@ -3372,8 +2770,8 @@ class _ProfilePageState extends State<ProfilePage>
           _FieldLabel(pal: pal, text: '注册开关'),
           note(
             _signupAllow
-                ? '只有网站主人能改。新账号注册：开着，新设备打开网址会自动建账号。'
-                : '只有网站主人能改。新账号注册：关着，新设备打不开了，只有已建好的账号能用。',
+                ? '只有网站主人能改。新账号注册：开着，新用户注册登录后可开通学习数据。'
+                : '只有网站主人能改。新账号注册：关着，新用户登录后开不了学习数据，已有账号不受影响。',
           ),
           _Field(
             pal: pal,
@@ -3707,13 +3105,13 @@ class _Btn extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      enabled: enabled,
+      enabled: true,
       child: GestureDetector(
-        onTap: enabled ? onTap : null,
+        onTap: onTap,
         child: PressScale(
           scale: 0.96,
           child: Opacity(
-            opacity: enabled ? 1 : 0.5,
+            opacity: 1,
             child: Container(
               width: full ? double.infinity : null,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
@@ -3740,30 +3138,22 @@ class _Btn extends StatelessWidget {
 
 /// .mini-btn：圆角 14、padding 6/12、12/600、按下 scale .94
 class _MiniBtn extends StatelessWidget {
-  const _MiniBtn({
-    required this.pal,
-    required this.label,
-    required this.onTap,
-    this.color,
-    this.enabled = true,
-  });
+  const _MiniBtn({required this.pal, required this.label, required this.onTap});
   final _Pal pal;
   final String label;
   final VoidCallback onTap;
-  final Color? color;
-  final bool enabled;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     label: label,
-    enabled: enabled,
+    enabled: true,
     child: GestureDetector(
-      onTap: enabled ? onTap : null,
+      onTap: onTap,
       child: PressScale(
         scale: 0.94,
         child: Opacity(
-          opacity: enabled ? 1 : 0.5,
+          opacity: 1,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
@@ -3776,7 +3166,7 @@ class _MiniBtn extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: color ?? pal.colors.blueDeep,
+                color: pal.colors.blueDeep,
               ),
             ),
           ),
@@ -3812,17 +3202,13 @@ class _Input extends StatelessWidget {
     required this.controller,
     this.hint,
     this.obscure = false,
-    this.autofocus = false,
     this.onChanged,
-    this.onSubmitted,
   });
   final _Pal pal;
   final TextEditingController controller;
   final String? hint;
   final bool obscure;
-  final bool autofocus;
   final ValueChanged<String>? onChanged;
-  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -3835,9 +3221,7 @@ class _Input extends StatelessWidget {
       child: TextField(
         controller: controller,
         obscureText: obscure,
-        autofocus: autofocus,
         onChanged: onChanged,
-        onSubmitted: onSubmitted,
         style: TextStyle(fontSize: 16, color: pal.colors.ink),
         decoration: InputDecoration(
           hintText: hint,

@@ -122,7 +122,7 @@ class FakeProfileRepository
 
   @override
   Future<ProfileAccountState> loadAccountState() async =>
-      const ProfileAccountState(id: '1001', passwordSet: true);
+      const ProfileAccountState(id: '1001');
 
   @override
   Future<void> checkin() async {
@@ -147,22 +147,8 @@ class FakeProfileRepository
   ];
 
   @override
-  Future<AccountProfile> createProfile(String name) async =>
-      AccountProfile(id: '1002', name: name);
-
-  @override
-  Future<AccountProfile> restoreProfile(String id, String password) async =>
-      AccountProfile(id: id, name: '小林');
-
-  @override
-  Future<AccountProfile> renameProfile(
-    String id,
-    String name, {
-    String? token,
-  }) async => AccountProfile(id: id, name: name);
-
-  @override
-  Future<void> switchProfile(String id, String token) async {}
+  Future<AccountProfile> renameProfile(String id, String name) async =>
+      AccountProfile(id: id, name: name);
 
   @override
   Future<void> clearSession() async {}
@@ -219,16 +205,6 @@ class FakeProfileRepository
   @override
   Future<bool> setSignupAllowed(bool allow, String dangerPassword) async =>
       allow;
-
-  @override
-  Future<bool> accountPasswordSet(String id) async => true;
-
-  @override
-  Future<bool> setAccountPassword(
-    String id,
-    String password, {
-    String? currentPassword,
-  }) async => password.isNotEmpty;
 
   @override
   Future<void> wipeAll(String dangerPassword) async {}
@@ -319,7 +295,6 @@ void main() {
     for (final text in [
       '个人中心',
       '小林',
-      '账号 ID 1001',
       '连续打卡',
       '累计刷题',
       '最近 7 天',

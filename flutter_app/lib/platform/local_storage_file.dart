@@ -31,7 +31,7 @@ import 'local_storage.dart';
 /// 仍需 path_provider 的 getApplicationSupportDirectory，或自写
 /// 平台通道问原生层要路径——两者都不在本线文件所有权内，未擅自加。
 /// 在那之前 Android 数据保留性 = cache 目录级别：日常关应用不丢，
-/// 清缓存/系统存储压力清理会丢（会话丢了走原站重新认领流程）。
+/// 清缓存/系统存储压力清理会丢（会话丢了重新登录即可）。
 
 /// 候选目录（按优先序，纯函数便于测试；[resolveLocalStorageDirectory]
 /// 逐个探活可写后取第一个）。

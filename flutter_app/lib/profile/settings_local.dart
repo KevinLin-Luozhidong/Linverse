@@ -2,31 +2,15 @@ import 'dart:convert';
 
 import '../platform/local_storage.dart';
 
-/// 设置页本机数据：逐项移植原站 frontend/src/api.ts 的 localStorage 逻辑
-/// （账号索引 / AI Key 与模型名按账号隔离 / 旧全局 Key 待迁移 /
-/// 自定义名推断 / 模型选择 / 缓存统计与清理），键名与原站完全一致，
-/// Web 版与原站共用同一批键。
-
-class LocalProfile {
-  const LocalProfile({required this.id, required this.name, this.avatarUrl});
-
-  final String id;
-  final String name;
-  final String? avatarUrl;
-
-  Map<String, Object?> toJson() => {
-    'id': id,
-    'name': name,
-    if (avatarUrl != null) 'avatar_url': avatarUrl,
-  };
-}
+/// 设置页本机数据：AI Key 与模型名按数据账号隔离 / 旧全局 Key
+/// 待迁移 / 自定义名推断 / 模型选择 / 缓存统计与清理，键名与
+/// 原站一致。旧多账号索引与按账号存凭证的逻辑已删除。
 
 class SettingsLocal {
   SettingsLocal(this.storage);
 
   final LocalStorage storage;
 
-  static const profileIndexKey = 'linverse.profileIndex';
   static const profileIdKey = 'linverse.profileId';
   static const _modelByProfile = 'linverse.modelByProfile';
   static const _aiKeysByProfile = 'linverse.aiKeysByProfile';
@@ -40,86 +24,24 @@ class SettingsLocal {
   static const _customModelOrigin = 'linverse.aiModels.customOrigin';
   static const ownerTokenKey = 'linverse.ownerToken';
 
-  // ---- 账号 ID / 凭证（原站 getPid/setPid/clearPid、getProfileToken 等）----
+  // ---- 当前数据账号 ID（本机设置按它隔离；会话本身见 auth）----
 
   String? get profileId {
     final id = storage.read(profileIdKey);
     return id != null && id.isNotEmpty ? id : null;
   }
 
-  void setProfileId(String id) => storage.write(profileIdKey, id);
-
   void clearProfileId() => storage.remove(profileIdKey);
 
-  String profileToken(String id) =>
-      storage.read('linverse.profileToken.$id') ?? '';
-
-  void setProfileToken(String token, String id) {
-    if (token.isNotEmpty) {
-      storage.write('linverse.profileToken.$id', token);
-    } else {
-      storage.remove('linverse.profileToken.$id');
-    }
-  }
-
-  /// 原站 clearProfileAuth：清全部账号凭证 + 账号索引。
+  /// 清空所有数据时清掉本机数据会话与旧多账号残留键。
   void clearProfileAuth() {
     for (final key in storage.keys) {
       if (key == 'linverse.profileToken' ||
           key.startsWith('linverse.profileToken.') ||
-          key == profileIndexKey) {
+          key == 'linverse.profileIndex') {
         storage.remove(key);
       }
     }
-  }
-
-  // ---- 账号索引（原站 readProfileIndex/rememberProfiles/removeProfileFromDevice）----
-
-  List<LocalProfile> cachedProfiles() {
-    try {
-      final value = jsonDecode(storage.read(profileIndexKey) ?? '[]');
-      if (value is! List) return const [];
-      return [
-        for (final p in value)
-          if (p is Map && p['id'] != null && p['name'] is String)
-            LocalProfile(
-              id: '${p['id']}',
-              name: p['name'] as String,
-              avatarUrl: p['avatar_url'] is String
-                  ? p['avatar_url'] as String
-                  : null,
-            ),
-      ];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  void rememberProfiles(Iterable<LocalProfile> profiles) {
-    final known = {for (final p in cachedProfiles()) p.id: p};
-    for (final p in profiles) {
-      known[p.id] = p;
-    }
-    storage.write(
-      profileIndexKey,
-      jsonEncode([for (final p in known.values) p.toJson()]),
-    );
-  }
-
-  /// 原站 listProfiles 的本地合并：后端只回当前账号，与索引合并去重。
-  List<LocalProfile> mergeProfiles(List<LocalProfile> current) {
-    rememberProfiles(current);
-    return cachedProfiles();
-  }
-
-  /// 只从本设备移除：清索引与本机凭证，不发服务端请求。
-  void removeProfileFromDevice(String id) {
-    final known = cachedProfiles().where((p) => p.id != id).toList();
-    storage.write(
-      profileIndexKey,
-      jsonEncode([for (final p in known) p.toJson()]),
-    );
-    setProfileToken('', id);
   }
 
   // ---- JSON map 读写（原站 readJsonMap/writeJsonMap）----
@@ -144,7 +66,7 @@ class SettingsLocal {
         }
       : {};
 
-  // ---- 旧全局表一次性认领（原站 adoptLegacyOnce）----
+  // ---- 旧全局表一次性迁移（原站 adoptLegacyOnce）----
 
   void _adoptLegacyOnce() {
     try {

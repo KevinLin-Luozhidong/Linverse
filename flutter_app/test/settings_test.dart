@@ -45,7 +45,6 @@ class FakeSettingsRepository
     '1': const AccountProfile(id: '1', name: '小林'),
     '2': const AccountProfile(id: '2', name: '小红'),
   };
-  final passwords = <String, String>{'2': 'password123'};
   final settings = <String, BackendSettings>{
     '1': const BackendSettings(
       aiProvider: 'custom',
@@ -58,7 +57,6 @@ class FakeSettingsRepository
   bool danger = true;
   bool signup = true;
   String dangerPw = 'ownerpass123';
-  int nextId = 3;
   List<int>? uploadedBytes;
   String? uploadedMime;
   String? uploadedName;
@@ -91,11 +89,8 @@ class FakeSettingsRepository
   Future<List<ProfileBadge>> loadBadges() async => const [];
 
   @override
-  Future<ProfileAccountState> loadAccountState() async => ProfileAccountState(
-    id: pid,
-    avatarUrl: avatarUrl,
-    passwordSet: pid != null && passwords.containsKey(pid),
-  );
+  Future<ProfileAccountState> loadAccountState() async =>
+      ProfileAccountState(id: pid, avatarUrl: avatarUrl);
 
   @override
   Future<void> checkin() async {}
@@ -111,30 +106,7 @@ class FakeSettingsRepository
   }
 
   @override
-  Future<AccountProfile> createProfile(String name) async {
-    if (!signup) throw const SettingsFailure('站长暂未开放新账号注册');
-    final id = '${nextId++}';
-    final created = AccountProfile(id: id, name: name);
-    accounts[id] = created;
-    pid = id;
-    return created;
-  }
-
-  @override
-  Future<AccountProfile> restoreProfile(String id, String password) async {
-    if (passwords[id] != password || !accounts.containsKey(id)) {
-      throw const SettingsFailure('账号 ID 或密码不正确', code: 'login_failed');
-    }
-    pid = id;
-    return accounts[id]!;
-  }
-
-  @override
-  Future<AccountProfile> renameProfile(
-    String id,
-    String name, {
-    String? token,
-  }) async {
+  Future<AccountProfile> renameProfile(String id, String name) async {
     final old = accounts[id]!;
     final updated = AccountProfile(
       id: id,
@@ -143,11 +115,6 @@ class FakeSettingsRepository
     );
     accounts[id] = updated;
     return updated;
-  }
-
-  @override
-  Future<void> switchProfile(String id, String token) async {
-    pid = id;
   }
 
   @override
@@ -228,32 +195,11 @@ class FakeSettingsRepository
   }
 
   @override
-  Future<bool> accountPasswordSet(String id) async => passwords.containsKey(id);
-
-  @override
-  Future<bool> setAccountPassword(
-    String id,
-    String password, {
-    String? currentPassword,
-  }) async {
-    if (passwords.containsKey(id) && currentPassword != passwords[id]) {
-      throw const SettingsFailure('当前密码不对');
-    }
-    if (password.isEmpty) {
-      passwords.remove(id);
-    } else {
-      passwords[id] = password;
-    }
-    return passwords.containsKey(id);
-  }
-
-  @override
   Future<void> wipeAll(String dangerPassword) async {
     if (dangerPassword != dangerPw) {
       throw const SettingsFailure('所有者密码不对：只有本人能清空数据');
     }
     accounts.clear();
-    passwords.clear();
   }
 
   @override
@@ -282,11 +228,6 @@ InMemoryLocalStorage seededStorage([Map<String, String> extra = const {}]) {
   return InMemoryLocalStorage({
     'linverse.profileId': '1',
     'linverse.profileToken.1': 'token-1',
-    'linverse.profileToken.2': 'token-2',
-    'linverse.profileIndex': jsonEncode([
-      {'id': '1', 'name': '小林'},
-      {'id': '2', 'name': '小红'},
-    ]),
     ...extra,
   });
 }
@@ -388,7 +329,7 @@ void main() {
       expect(local.aiModel('openai', '1'), 'gpt-4o-mini');
     });
 
-    test('旧全局单 Key 按旧模型归位，旧表一次性认领给当时账号', () {
+    test('旧全局单 Key 按旧模型归位，旧表一次性迁移给当时账号', () {
       final storage = InMemoryLocalStorage({
         'linverse.profileId': '1',
         'linverse.aiKey': 'legacy-key',
@@ -397,7 +338,7 @@ void main() {
       final local = SettingsLocal(storage);
       expect(local.legacyKeyMap(), {'custom': 'legacy-key'});
       expect(storage.read('linverse.aiKey'), isNull);
-      expect(local.aiKey('custom', '1'), 'legacy-key'); // adoptLegacyOnce 一次性认领
+      expect(local.aiKey('custom', '1'), 'legacy-key'); // adoptLegacyOnce 一次性迁移
     });
 
     test('seedCustomModel 按账号+地址播种，身份不变不动', () {
@@ -420,31 +361,27 @@ void main() {
       expect(local.effectiveModelName('openai', '1', true), 'o3-mini');
     });
 
-    test('账号索引合并/移除与缓存统计清理', () {
+    test('缓存统计清理', () {
       final storage = seededStorage({
         'linverse.deepThink': '1',
         'big': 'x' * 200000,
       });
       final local = SettingsLocal(storage);
-      expect(local.cachedProfiles().length, 2);
       expect(local.cacheMB(), '0.2');
       local.clearCache('1');
       expect(storage.read('linverse.deepThink'), isNull);
-      local.removeProfileFromDevice('2');
-      expect(local.cachedProfiles().map((p) => p.id), ['1']);
-      expect(local.profileToken('2'), '');
     });
   });
 
   group('HttpProfileRepository 设置接口', () {
-    test('改非当前账号临时切会话并切回，错误带后端原文与 code', () async {
+    test('改显示名带当前会话头，错误带后端原文与 code', () async {
       final store = auth.InMemoryProfileSessionStore();
       await store.write('1', 'token-1');
       final requests = <(String, String, Map<String, String>)>[];
       final transport = _FakeTransport((method, uri, headers, body) {
         requests.add((method, uri.path, headers));
-        if (uri.path.endsWith('/profiles/2')) {
-          return (200, jsonEncode({'id': 2, 'name': '新名字'}));
+        if (uri.path.endsWith('/profiles/1')) {
+          return (200, jsonEncode({'id': 1, 'name': '新名字'}));
         }
         return (
           401,
@@ -459,10 +396,9 @@ void main() {
         headersProvider: () => auth.profileAuthHeaders(store),
       );
       final repo = HttpProfileRepository(client, sessionStore: store);
-      final renamed = await repo.renameProfile('2', '新名字', token: 'token-2');
+      final renamed = await repo.renameProfile('1', '新名字');
       expect(renamed.name, '新名字');
-      expect(requests.single.$3['x-profile-id'], '2');
-      expect((await store.read())?.profileId, '1');
+      expect(requests.single.$3['x-profile-id'], '1');
       await expectLater(
         repo.verifyOwner('wrong'),
         throwsA(
@@ -478,7 +414,7 @@ void main() {
     final repo = FakeSettingsRepository();
     final storage = seededStorage({'big': 'x' * 200000});
     await tester.openSettings(repo, storage);
-    for (final text in ['小林', '智谱', '共 2 个', '已设置', '缓存 0.2 MB']) {
+    for (final text in ['小林', '智谱', '已设置', '缓存 0.2 MB']) {
       expect(find.text(text), findsWidgets, reason: text);
     }
     await tester.tapText('个人资料');
@@ -492,49 +428,16 @@ void main() {
     expect(find.text('小林同学'), findsWidgets);
   });
 
-  testWidgets('多账号切换/改名/移除/添加/恢复', (tester) async {
+  testWidgets('设置里没有多账号/恢复账号旧入口', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage();
     await tester.openSettings(repo, storage);
-    await tester.tapText('多账号');
-    expect(find.text('小林（当前）'), findsOneWidget);
-    // 点名字切换到小红
-    await tester.tapText('小红');
-    expect(repo.pid, '2');
-    expect(find.text('小红（当前）'), findsOneWidget);
-    // 改名当前账号
-    await tester.tap(find.text('改名').last);
-    await tester.settle();
-    await tester.enterText(find.byType(TextField).first, '小红同学');
-    await tester.tapText('确定');
-    expect(find.text('已保存'), findsOneWidget);
-    expect(repo.accounts['2']!.name, '小红同学');
-    // 移除小林（非当前）
-    await tester.tap(find.text('从本设备移除').first);
-    await tester.settle();
-    await tester.tapText('确认移除');
-    expect(find.text('小林'), findsNothing);
-    expect(storage.read('linverse.profileToken.1'), isNull);
-    // 只剩一个时移除被拦截
-    await tester.tap(find.text('从本设备移除').last);
-    await tester.settle();
-    await tester.tapText('确认移除');
-    expect(find.text('至少保留一个账号'), findsOneWidget);
-    // 添加新账号并自动切换
-    await tester.enterHint('新账号名字', '小明');
-    await tester.tapText('添加');
-    expect(repo.pid, '3');
-    expect(find.text('小明（当前）'), findsOneWidget);
-    // 恢复：错密码报后端原文，对密码恢复成功
-    await tester.enterHint('账号 ID', '2');
-    await tester.enterHint('账号密码', 'wrongpass');
-    await tester.tapText('验证并恢复');
-    expect(find.text('账号 ID 或密码不正确'), findsOneWidget);
-    expect(repo.pid, '3');
-    await tester.enterHint('账号密码', 'password123');
-    await tester.tapText('验证并恢复');
-    expect(find.text('账号恢复成功'), findsOneWidget);
-    expect(repo.pid, '2');
+    expect(find.text('多账号'), findsNothing);
+    expect(find.text('在新设备恢复账号'), findsNothing);
+    expect(find.text('验证并恢复'), findsNothing);
+    await tester.tapText('密码');
+    expect(find.text('我的账号密码'), findsNothing);
+    expect(find.text('设置账号密码'), findsNothing);
   });
 
   testWidgets('AI 接口供应商/Key/模型列表/custom 推断/旧 Key 采用/深度提示', (tester) async {
@@ -636,20 +539,11 @@ void main() {
     expect(storage.read('linverse.profileIndex'), isNull);
   });
 
-  testWidgets('密码整套：账号密码/所有者/验证/注册开关/访问密码', (tester) async {
+  testWidgets('密码整套：所有者/验证/注册开关/访问密码', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage();
     await tester.openSettings(repo, storage);
     await tester.tapText('密码');
-    // 账号密码：当前账号未设 → 设置 → 再清除
-    await tester.enterHint('定一个密码', 'mypassword1');
-    await tester.tapText('设置账号密码');
-    expect(find.text('账号密码已设置，换设备时用账号 ID 加密码就能登录'), findsOneWidget);
-    expect(repo.passwords['1'], 'mypassword1');
-    await tester.enterHint('输入当前密码', 'mypassword1');
-    await tester.tapText('清除账号密码');
-    expect(find.text('账号密码已清除'), findsOneWidget);
-    expect(repo.passwords.containsKey('1'), isFalse);
     // 所有者密码：旧密码错行内报错，对则修改成功
     await tester.enterHint('输入旧密码', 'wrongpass');
     await tester.enterHint('输入新密码', 'newownerpass1');
@@ -673,7 +567,7 @@ void main() {
     await tester.enterText(signupField, 'newownerpass1');
     await tester.settle();
     await tester.tapText('关闭新账号注册');
-    expect(find.text('已关闭新账号注册，新设备打不开了'), findsOneWidget);
+    expect(find.text('已关闭新账号注册'), findsOneWidget);
     expect(repo.signup, isFalse);
     // 修改访问密码
     await tester.enterHint('输入新访问密码', 'newsitepass1');

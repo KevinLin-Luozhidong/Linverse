@@ -5,7 +5,10 @@ import 'repository.dart';
 import 'validation.dart';
 
 class RegisterPage extends AuthPage {
-  const RegisterPage({super.key, super.repository});
+  const RegisterPage({super.key, super.repository, this.onAuthenticated});
+
+  /// 站点门未登录屏里注册成功且无需再登录时的回调（进主界面）。
+  final VoidCallback? onAuthenticated;
   @override
   State<RegisterPage> createState() => _RegisterState();
 }
@@ -137,14 +140,18 @@ class _RegisterState extends AuthState<RegisterPage> {
           ],
           _Step.done => [
             note('欢迎信将由后端自动发送。', icon: Icons.mail_outline),
-            primary(
-              '开始使用',
-              () => Navigator.pushNamedAndRemoveUntil(
-                context,
-                requiresLogin ? '/login' : '/',
-                (_) => false,
-              ),
-            ),
+            primary('开始使用', () {
+              final onAuthenticated = widget.onAuthenticated;
+              if (!requiresLogin && onAuthenticated != null) {
+                onAuthenticated();
+              } else {
+                Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  requiresLogin ? '/login' : '/',
+                  (_) => false,
+                );
+              }
+            }),
           ],
         },
         back: canReturn ? previous : null,
