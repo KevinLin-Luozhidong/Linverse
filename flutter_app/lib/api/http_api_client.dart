@@ -209,8 +209,11 @@ class HttpApiClient implements ApiClient {
     required String method,
     Object? body,
     Duration? timeout,
+    Map<String, String> headers = const {},
   }) async {
-    return _decode(await _send(path, method: method, body: body, timeout: timeout));
+    return _decode(
+      await _send(path, method: method, body: body, timeout: timeout, extraHeaders: headers),
+    );
   }
 
   // SSE 的流式事件与取消由助手线接入。

@@ -1,0 +1,57 @@
+# 邮箱账号后端（默认关闭，未上线）
+
+2026-12-29 实现。规格：三种登录（用户名+密码 / 邮箱+密码 / 邮箱+验证码）、
+用户名自设 4–20 字母开头、密码 ≥8、注册验邮箱后设用户名+欢迎信、
+验证码 6 位 10 分钟五用途隔离限流防枚举。架构：Supabase Auth + 后端中转 + Resend。
+
+## 默认关闭（正式站零影响）
+未设置 `EMAIL_AUTH_ENABLED=1` 或任一必需配置缺失时，`/api/email-auth/*`
+一律返回 `503 {error:"unavailable"}`，不发邮件、不碰生产数据。
+必需环境变量：`EMAIL_AUTH_ENABLED=1`、`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、
+`EMAIL_AUTH_HMAC_SECRET`（≥32 字符）、`RESEND_API_KEY`、`EMAIL_FROM`。
+`EMAIL_AUTH_MAILER=fake` 仅非 production 可用（测试假发送）。
+
+## 启用前置（都待用户拍板/操作，本批未做）
+1. 发信域名与 DNS（SPF/DKIM/DMARC）拍板并配置；
+2. Resend 账号与 key、发信地址确认；
+3. 手动执行 `supabase/email-auth-migration.sql`（未执行；故意不放自动迁移目录）；
+4. Supabase Auth 设置核对（关闭公开注册直连、确认邮件策略）；
+5. 真实邮件闭环实测（注册/登录/找回各一封，含 QQ/163/126/Outlook 送达）；
+6. Flutter 以 `--dart-define=EMAIL_AUTH=true` 切换接线（默认关，见下）。
+
+## 模块
+- `rules.js` 用户名/密码/邮箱纯规则（与 Flutter validation.dart 对齐）
+- `config.js` 开关与配置完整性（缺项即 unavailable）
+- `mailer.js` 发送抽象：ResendMailer / FakeMailer + 三种模板（验证码/欢迎/安全通知）
+- `codes.js` 验证码核心：五用途隔离、HMAC 存储、10 分钟、错 5 次作废、新码废旧码、
+  核销一次性、限流（邮箱 60 秒/时 5/天 15 全用途合计，IP 时 60）
+- `store.js` MemoryStore（仅测试）/ PgStore（对应迁移 SQL，未实测连库）
+- `supabaseAuth.js` GoTrue REST 适配（admin 建未确认用户/确认/密码登录/改密/换邮箱，
+  转发 Sb-Forwarded-For）
+- `service.js` 业务层（依赖注入可测）
+- `../routes/email-auth.js` REST 路由，错误码对齐 Flutter AuthError
+
+## 设计取舍
+- 注册密码不暂存：startRegistration 直接用 Supabase admin 建未确认用户，
+  密码只进 Supabase（bcrypt），业务库不存第二份；验码后确认邮箱，
+  发 10 分钟 HMAC verification 凭证，finishRegistration 设用户名。
+  用户名冲突只重选名，不重收码。前端接口无需改。
+- 防枚举：发码类接口恒返回「如符合条件，验证码已发送。」（不存在/已注册不真发）；
+  登录失败恒「账号或密码错误。」；限流返回 429（限流本身不泄露邮箱存在性，
+  前端需要 throttled 提示，故不并入防枚举文案）。
+- 会话：后端随机 token 只存 SHA-256；remember=30 天上限、否则 1 天；闲置 7 天过期；
+  改密/重置/换绑全端退出；重置不发会话要求重新登录。
+- 欢迎信失败进 welcome_email_outbox 去重重试，不使账号失效（重试执行器未做）。
+- 登录限流事前检查（同账号+IP 15 分钟失败 5 次锁定，密码对也拒）。
+
+## 接口（/api/email-auth）
+POST login/password、login/code/send、login/code、register/start、register/resend、
+register/verify、register/finish、recovery/send、recovery/reset、change-password、
+change-username、change-email/old-code、change-email/new-code、change-email、logout；
+GET me。会话 token 走请求头 `x-session-token`。
+
+## 未通项
+- 未连真实 Supabase/Resend 实测（无 key、无发信域名拍板）；PgStore 未连库实测。
+- 欢迎信 outbox 重试执行器、旧 profile 数据与新 UUID 业务数据衔接、附件私有化未做。
+- 人机验证+四位图形验证码按计划账号做好后再加（4.9）。
+- Flutter `EmailAuthRepository` 已接线但默认不启用（dart-define 开关）。

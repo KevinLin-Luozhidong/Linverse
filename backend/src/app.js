@@ -67,6 +67,8 @@ app.use('/api', async (req, res, next) => {
   const p = req.path.length > 1 && req.path.endsWith('/') ? req.path.slice(0, -1) : req.path;
   // 注册、密码登录和旧账号首次迁移由各自路由处理；其余业务 API 必须有账号凭证。
   if (req.method === 'POST' && (p === '/profiles' || p === '/profiles/login' || /^\/profiles\/[^/]+\/claim$/.test(p))) return next();
+  // 邮箱账号接口自带会话校验（默认关闭时 503），不走旧 profile 凭证；站点密码门仍在上一层生效。
+  if (p.startsWith('/email-auth/')) return next();
   const profileId = String(req.headers['x-profile-id'] || '');
   const token = String(req.headers['x-profile-token'] || '');
   if (!profileId || !token) {
@@ -122,6 +124,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 app.use('/api/profiles', require('./routes/profiles'));
+app.use('/api/email-auth', require('./routes/email-auth').router); // 邮箱账号（默认关闭）
 app.use('/api/conversations', require('./routes/conversations'));
 app.use('/api/mistakes', require('./routes/mistakes'));
 app.use('/api/notes', require('./routes/notes'));
