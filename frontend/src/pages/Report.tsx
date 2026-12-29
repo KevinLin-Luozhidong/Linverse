@@ -43,16 +43,34 @@ export default function Report({ profileId, onBack }: {
   useEffect(() => { setCheckinDone(isCheckedInToday(profileId)) }, [profileId])
   const [checkinBusy, setCheckinBusy] = useState(false)
   const doCheckin = async () => {
-    if (!profileId || checkinBusy) return
+    if (!profileId || checkinBusy || checkinDone) return
     setCheckinBusy(true)
+    // 乐观更新（与个人中心同款）：点了立刻变「已打卡」+ 统计先 +1，
+    // 不等接口回来；失败回滚按钮/统计/本地标记并提示
+    const today = new Date().toISOString().slice(0, 10)
+    const prevStats = stats
+    setCheckinDone(true)
+    localStorage.setItem(checkinDateKey(profileId), today)
+    if (prevStats) {
+      setStats({
+        ...prevStats,
+        streakDays: prevStats.streakDays + 1,
+        checkinDays: prevStats.checkinDays + 1,
+        recentCheckins: prevStats.recentCheckins?.includes(today)
+          ? prevStats.recentCheckins
+          : [...(prevStats.recentCheckins || []), today],
+      })
+    }
     try {
       await checkin(profileId)
-      const today = new Date().toISOString().slice(0, 10)
-      localStorage.setItem(checkinDateKey(profileId), today)
-      setCheckinDone(true)
       setToast('打卡成功')
       getStats(profileId).then(setStats).catch(() => {})
     } catch (e) {
+      setCheckinDone(false)
+      if (localStorage.getItem(checkinDateKey(profileId)) === today) {
+        localStorage.removeItem(checkinDateKey(profileId))
+      }
+      if (prevStats) setStats(prevStats)
       setToast(e instanceof Error ? e.message : '打卡失败')
     } finally { setCheckinBusy(false) }
   }

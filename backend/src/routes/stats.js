@@ -8,11 +8,13 @@ const { ah, need } = require('./helpers');
 
 const router = express.Router();
 
-// 打卡：同一天重复打卡只记一次（数据库 UNIQUE 约束保证）
+// 打卡：同一天重复打卡只记一次（数据库 UNIQUE 约束保证）。
+// 一条 SQL 同时拿回累计+连续天数（以前插入/count/查全部日期串行 3 趟往返，
+// 冷启动时按钮长时间停在「打卡中…」）；返回形状不变。
 router.post('/checkin', ah(async (req, res) => {
   if (need(res, req.body.profileId, 'profileId 必填')) return;
-  const checkinDays = await dao.checkin(req.body.profileId);
-  res.json({ ok: true, checkinDays, streakDays: await dao.streakDays(req.body.profileId) });
+  const { checkinDays, streakDays } = await dao.checkinAndStreak(req.body.profileId);
+  res.json({ ok: true, checkinDays, streakDays });
 }));
 
 // 个人中心统计：7 个查询互不依赖，并行跑（以前是串行等 7 轮）

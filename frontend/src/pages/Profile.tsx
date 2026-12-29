@@ -87,17 +87,37 @@ export default function Profile({ profileId, onOpenSettings, onOpenReport, activ
   }, [profileId, active])
   const [checkinBusy, setCheckinBusy] = useState(false)
   const doCheckin = async () => {
-    if (!profileId || checkinBusy) return
+    if (!profileId || checkinBusy || checkinDone) return
     setCheckinBusy(true)
+    // 乐观更新：点了立刻变「已打卡」+ 统计先 +1，不等接口回来
+    // （冷启动时接口要几秒，以前按钮一直停在「打卡中…」像卡死）；
+    // 接口失败再回滚按钮/统计/本地标记并提示。连续天数口径：
+    // 今天未打卡时后端 streak 从昨天数，所以乐观值 = streak+1（0 变 1）。
+    const today = new Date().toISOString().slice(0, 10)
+    const prevStats = stats
+    setCheckinDone(true)
+    localStorage.setItem(checkinDateKey(profileId), today)
+    if (prevStats) {
+      setStats({
+        ...prevStats,
+        streakDays: prevStats.streakDays + 1,
+        checkinDays: prevStats.checkinDays + 1,
+        recentCheckins: prevStats.recentCheckins?.includes(today)
+          ? prevStats.recentCheckins
+          : [...(prevStats.recentCheckins || []), today],
+      })
+    }
     try {
       await checkin(profileId)
-      const today = new Date().toISOString().slice(0, 10)
-      localStorage.setItem(checkinDateKey(profileId), today)
-      setCheckinDone(true)
       setToast('打卡成功')
-      // 打完立刻重拉统计，让连续天数和 7 天圆点当场点亮，不用切页再回来
+      // 打完立刻重拉统计校准乐观值，让连续天数和 7 天圆点以服务端为准
       getStats(profileId).then(setStats).catch(() => {})
     } catch (e) {
+      setCheckinDone(false)
+      if (localStorage.getItem(checkinDateKey(profileId)) === today) {
+        localStorage.removeItem(checkinDateKey(profileId))
+      }
+      if (prevStats) setStats(prevStats)
       setToast(e instanceof Error ? e.message : '打卡失败')
     } finally {
       setCheckinBusy(false)

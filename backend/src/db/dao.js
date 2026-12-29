@@ -715,13 +715,41 @@ async function clearWordHistory(profileId) {
 
 // ---------- 打卡（checkins） ----------
 
-async function checkin(profileId) {
-  // 同一天重复打卡只记一次：UNIQUE("profileId", date) 保证，DO NOTHING 让重复打卡不报错
-  await query(
-    'INSERT INTO checkins ("profileId", date) VALUES ($1, $2) ON CONFLICT ("profileId", date) DO NOTHING',
+// 打卡 + 累计天数 + 连续天数，一条 SQL 一趟搞定（2026-12-29 优化）。
+// 以前是插入 → count → 查全部日期算连续，串行 3 趟数据库往返，
+// serverless 冷启动/跨区时每趟都要等，用户就盯着「打卡中…」。
+// 注意 CTE 的快照语义：同一条语句里后面的 SELECT 看不见 ins 刚插入的行，
+// 所以 dates 用 UNION 把 ins 的日期并进来（重复打卡时 ins 为空、靠已有行；
+// 首次打卡靠 ins 那行，UNION 去重不会双计）。
+// 连续天数用递归 CTE 从最近一天（今天或昨天）往前走，断一天就停，
+// 只走连续段的长度，不再把全部历史日期拉回 Node 数。
+async function checkinAndStreak(profileId) {
+  const r = await query(
+    `WITH RECURSIVE ins AS (
+       INSERT INTO checkins ("profileId", date) VALUES ($1, $2)
+       ON CONFLICT ("profileId", date) DO NOTHING RETURNING date
+     ), dates AS (
+       SELECT date::date AS d FROM checkins
+       WHERE "profileId" = $1 AND date::date <= $2::date
+       UNION SELECT date::date FROM ins
+     ), anchor AS (SELECT MAX(d) AS d FROM dates)
+     , walk(d, n) AS (
+       SELECT anchor.d, 1 FROM anchor WHERE anchor.d >= $2::date - 1
+       UNION ALL
+       SELECT dates.d, walk.n + 1 FROM walk JOIN dates ON dates.d = walk.d - 1
+     )
+     SELECT (SELECT COUNT(*) FROM dates) AS "checkinDays",
+       COALESCE((SELECT MAX(n) FROM walk), 0) AS "streakDays"`,
     [profileId, today()]
   );
-  return countCheckinDays(profileId);
+  return {
+    checkinDays: Number(r.rows[0].checkinDays),
+    streakDays: Number(r.rows[0].streakDays),
+  };
+}
+
+async function checkin(profileId) {
+  return (await checkinAndStreak(profileId)).checkinDays;
 }
 
 async function recentCheckinDates(profileId, days = 7) {
@@ -740,27 +768,25 @@ async function countCheckinDays(profileId) {
   return Number(r.rows[0].n);
 }
 
-// 连续打卡天数：从今天（或昨天）往前数，断一天就停
+// 连续打卡天数：从今天（或昨天）往前数，断一天就停。
+// 递归 CTE 在库里走完只回一个数字（以前把全部历史日期拉回 Node 再数，
+// 打卡几年就是上千行白传）。今天没打卡就从昨天开始算（anchor 允许昨天），
+// 否则 streak 会因为"今天还没打卡"被清零——与旧逻辑口径一致。
 async function streakDays(profileId) {
   const r = await query(
-    'SELECT date FROM checkins WHERE "profileId" = $1 ORDER BY date DESC',
-    [profileId]
+    `WITH RECURSIVE dates AS (
+       SELECT date::date AS d FROM checkins
+       WHERE "profileId" = $1 AND date::date <= $2::date
+     ), anchor AS (SELECT MAX(d) AS d FROM dates)
+     , walk(d, n) AS (
+       SELECT anchor.d, 1 FROM anchor WHERE anchor.d >= $2::date - 1
+       UNION ALL
+       SELECT dates.d, walk.n + 1 FROM walk JOIN dates ON dates.d = walk.d - 1
+     )
+     SELECT COALESCE((SELECT MAX(n) FROM walk), 0) AS "streakDays"`,
+    [profileId, today()]
   );
-  const rows = r.rows.map((x) => x.date);
-  if (rows.length === 0) return 0;
-  const set = new Set(rows);
-  // 今天没打卡就从昨天开始算（否则 streak 会因为"今天还没打卡"被清零）
-  let cursor = new Date();
-  const t = today();
-  if (!set.has(t)) cursor.setDate(cursor.getDate() - 1);
-  let streak = 0;
-  while (true) {
-    const key = cursor.toISOString().slice(0, 10);
-    if (!set.has(key)) break;
-    streak++;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
+  return Number(r.rows[0].streakDays);
 }
 
 // ---------- 设置（settings，一个账号一行） ----------
@@ -866,7 +892,7 @@ module.exports = {
   listVocabulary, createVocabulary, setVocabularyMastered, reviewVocabulary, skipVocabulary, deleteVocabulary,
   listDueVocabulary, countWords,
   recordWordHistory, listWordHistory, clearWordHistory,
-  checkin, countCheckinDays, streakDays,
+  checkin, checkinAndStreak, countCheckinDays, streakDays,
   getSettings, updateSettings,
   getSiteConfig, setSiteConfig, resetAll, recentCheckinDates,
   kbCount, kbClear, kbInsertBatch, kbReplaceBatch, kbSearch, kbChunksByIdentity, kbDirectoryBlocks, kbKeywordSearch, extractKeywordGrams, kbBookStats, kbBookChunks, kbDeleteBook,
