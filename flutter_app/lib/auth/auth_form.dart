@@ -378,9 +378,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             decoration: InputDecoration(
               hintText: label,
               hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
-              helperText: helper,
-              helperStyle: TextStyle(fontSize: 12, color: colors.ink3),
-              helperMaxLines: 4,
+              // 要求/说明文字不放 decoration：GlassInput 包住整个
+              // TextFormField，helper 会被画进玻璃框里把框撑高
+              // （原站 .input 只是一行高，要求写在框外）。
+              // helper 在下方框外单独一行渲染。
               errorStyle: const TextStyle(fontSize: 13, color: Tokens.red),
               errorMaxLines: 4,
               filled: false,
@@ -427,6 +428,14 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             ),
           ),
         ),
+        if (helper != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 2),
+            child: Text(
+              helper,
+              style: TextStyle(fontSize: 12, color: colors.ink3),
+            ),
+          ),
       ],
     );
   }
