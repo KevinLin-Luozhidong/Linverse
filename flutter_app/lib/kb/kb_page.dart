@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../dictionary/pack_row.dart'
     show
         DictEmpty,
@@ -15,66 +16,41 @@ import '../pdf/pdf_page.dart';
 import '../pdf/pdf_source.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import 'catalog.dart';
+import 'recent_store.dart';
 import 'repository.dart';
+
+export 'catalog.dart' show kbCoverAsset, kbPdfMeta;
 
 // 原站对照：frontend/src/pages/Kb.tsx + styles.css .kb-*。
 // 原站没有搜索/科目分组（旧 Flutter 自创，本轮删）；书目单列分组卡，
 // ≥1024 两列网格、≥1440 三列+右侧最近阅读栏（无记录整栏不渲染）。
-// 封面走原站 /covers/<file>.jpg 同源路径，取不到时用原站 fallback
-// （紫蓝渐变+book 图标）；Flutter 资产包未含封面图，见清单 P1。
-
-/// Kb.tsx KB_PDF 的 file/size（书名键逐字一致）。
-const _kbPdf = <String, ({String file, String size})>{
-  '人教A版高中数学必修第一册': (file: 'math-b1.pdf', size: '26.1MB'),
-  '人教A版高中数学必修第二册': (file: 'math-b2.pdf', size: '13.0MB'),
-  '人教版高中物理必修第一册': (file: 'phys-b1.pdf', size: '16.3MB'),
-  '人教版高中物理必修第二册': (file: 'phys-b2.pdf', size: '16.3MB'),
-  '人教版高中物理必修第三册': (file: 'phys-b3.pdf', size: '21.6MB'),
-  '人教版高中化学必修第一册': (file: 'chem-b1.pdf', size: '14.7MB'),
-  '人教版高中化学必修第二册': (file: 'chem-b2.pdf', size: '20.2MB'),
-  '人教版高中生物学必修1 分子与细胞': (file: 'bio-b1.pdf', size: '19.8MB'),
-  '人教版高中生物学必修2 遗传与进化': (file: 'bio-b2.pdf', size: '28.8MB'),
-  '人教版高中英语必修第一册': (file: 'eng-b1.pdf', size: '14.7MB'),
-  '人教版高中英语必修第二册': (file: 'eng-b2.pdf', size: '14.3MB'),
-  '人教版高中英语必修第三册': (file: 'eng-b3.pdf', size: '14.2MB'),
-  '人教版高中语文必修上册': (file: 'chin-b-shang.pdf', size: '6.4MB'),
-  '人教版高中语文必修下册': (file: 'chin-b-xia.pdf', size: '6.7MB'),
-  '人教版高中语文选择性必修上册': (file: 'chin-x-shang.pdf', size: '6.0MB'),
-  '人教版高中语文选择性必修中册': (file: 'chin-x-zhong.pdf', size: '7.5MB'),
-  '人教版高中语文选择性必修下册': (file: 'chin-x-xia.pdf', size: '5.2MB'),
-  '人教A版高中数学选择性必修第一册': (file: 'math-x1.pdf', size: '16.3MB'),
-  '人教A版高中数学选择性必修第二册': (file: 'math-x2.pdf', size: '13.2MB'),
-  '人教A版高中数学选择性必修第三册': (file: 'math-x3.pdf', size: '9.4MB'),
-  '人教版高中英语选择性必修第一册': (file: 'eng-x1.pdf', size: '12.8MB'),
-  '人教版高中英语选择性必修第二册': (file: 'eng-x2.pdf', size: '10.0MB'),
-  '人教版高中英语选择性必修第三册': (file: 'eng-x3.pdf', size: '12.7MB'),
-  '人教版高中英语选择性必修第四册': (file: 'eng-x4.pdf', size: '12.3MB'),
-  '人教版高中物理选择性必修第一册': (file: 'phys-x1.pdf', size: '10.4MB'),
-  '人教版高中物理选择性必修第二册': (file: 'phys-x2.pdf', size: '14.3MB'),
-  '人教版高中物理选择性必修第三册': (file: 'phys-x3.pdf', size: '12.3MB'),
-  '人教版高中化学选择性必修1 化学反应原理': (file: 'chem-x1.pdf', size: '12.3MB'),
-  '人教版高中化学选择性必修2 物质结构与性质': (file: 'chem-x2.pdf', size: '10.5MB'),
-  '人教版高中化学选择性必修3 有机化学基础': (file: 'chem-x3.pdf', size: '15.0MB'),
-  '人教版高中生物学选择性必修1 稳态与调节': (file: 'bio-x1.pdf', size: '21.8MB'),
-  '人教版高中生物学选择性必修2 生物与环境': (file: 'bio-x2.pdf', size: '28.1MB'),
-  '人教版高中生物学选择性必修3 生物技术与工程': (file: 'bio-x3.pdf', size: '38.6MB'),
-};
+// 封面为原站 public/covers/ 同一批 33 张缩略图（240px 宽，与原站
+// /covers/<file>.jpg 逐字节一致），已进 assets/covers/ 并在 pubspec
+// 声明；无 PDF 书用原站 fallback（紫蓝渐变+book 图标）。
 
 class KbPage extends StatefulWidget {
   const KbPage({
     super.key,
     required this.repository,
     required this.recentTitles,
+    this.recentStore,
   });
 
   final KbRepository repository;
   final List<String> recentTitles;
+
+  /// 最近阅读持久化（默认平台实现：Web localStorage 同键）；
+  /// 测试可注入假存储模拟刷新。
+  final KbRecentStore? recentStore;
 
   @override
   State<KbPage> createState() => _KbPageState();
 }
 
 class _KbPageState extends State<KbPage> {
+  late final KbRecentStore _recentStore =
+      widget.recentStore ?? createKbRecentStore();
   List<KbBook>? _books;
   String _downloadingBook = '';
   String _toast = '';
@@ -88,22 +64,50 @@ class _KbPageState extends State<KbPage> {
   @override
   void initState() {
     super.initState();
+    _restoreRecent();
     _load();
+  }
+
+  /// 原站 useState(() => loadRecent())：挂载时读 localStorage，
+  /// 只留 KB_PDF 白名单内的书名、最多 6 本；本会话已打开的记录
+  /// （共享列表非空）更新，不被旧存储覆盖。
+  Future<void> _restoreRecent() async {
+    final stored = await _recentStore.load();
+    if (!mounted || widget.recentTitles.isNotEmpty) return;
+    final titles = [
+      for (final title in stored)
+        if (kbPdfMeta.containsKey(title)) title,
+    ].take(6).toList();
+    if (titles.isEmpty) return;
+    setState(() {
+      widget.recentTitles
+        ..clear()
+        ..addAll(titles);
+    });
   }
 
   Future<void> _load() async {
     try {
       final books = await widget.repository.books();
       if (mounted) setState(() => _books = books);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      // 原站 catch 显示后端 message（api.ts get 抛 Error(message)），
+      // 无 message 时才落「加载失败」；空书目+空态，无重试按钮
+      setState(() => _books = const []);
+      final message = e.message?.trim();
+      _showToast(message != null && message.isNotEmpty ? message : '加载失败');
     } catch (_) {
       if (!mounted) return;
-      // 原站：加载失败 toast + 空书目（页头 0 本 + 空态），无重试按钮
       setState(() => _books = const []);
       _showToast('加载失败');
     }
   }
 
   void _openBook(KbBook book) {
+    // 原站 openBook：不在 KB_PDF 白名单直接 return（无 PDF 书无按钮，
+    // 这里再兜一层）；记最近阅读（去重、新的排前、最多 6 本）并持久化
+    if (!kbPdfMeta.containsKey(book.title)) return;
     final recent = widget.recentTitles;
     setState(() {
       recent.remove(book.title);
@@ -112,6 +116,7 @@ class _KbPageState extends State<KbPage> {
         recent.removeLast();
       }
     });
+    unawaited(_recentStore.save(List.of(recent)));
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PdfPage(
@@ -314,7 +319,7 @@ class _KbPageState extends State<KbPage> {
                   '本书',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: Colors.white.withValues(alpha: .82),
                   ),
                 ),
@@ -371,7 +376,7 @@ class _KbPageState extends State<KbPage> {
   Widget _item(KbBook book, int index, {required bool desktop}) {
     final colors = Tokens.palette(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final meta = _kbPdf[book.title];
+    final meta = kbPdfMeta[book.title];
     final downloading = _downloadingBook == book.title;
     return DictMsgIn(
       delay: Duration(milliseconds: index * 40),
@@ -415,25 +420,40 @@ class _KbPageState extends State<KbPage> {
                     // .kb-pdf-row：flex gap8 wrap、margin-bottom 10（桌面 0）
                     Padding(
                       padding: EdgeInsets.only(bottom: desktop ? 0 : 10),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            meta == null ? '原书 PDF' : '原书 PDF · ${meta.size}',
-                            style: TextStyle(fontSize: 13, color: colors.ink2),
-                          ),
-                          DictMiniBtn(
-                            label: '在线查阅',
-                            onTap: () => _openBook(book),
-                          ),
-                          DictMiniBtn(
-                            label: downloading ? '下载中…' : '下载',
-                            onTap: downloading ? null : () => _download(book),
-                          ),
-                        ],
-                      ),
+                      // 无 PDF 书（Kb.tsx:163-165）：只有 ink3 文案、无按钮；
+                      // 字号继承 body --fs 16px（原站该行无 kb-pdf-name 类）
+                      child: meta == null
+                          ? Text(
+                              '该书暂无原书 PDF',
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: colors.ink3,
+                              ),
+                            )
+                          : Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '原书 PDF · ${meta.size}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.ink2,
+                                  ),
+                                ),
+                                DictMiniBtn(
+                                  label: '在线查阅',
+                                  onTap: () => _openBook(book),
+                                ),
+                                DictMiniBtn(
+                                  label: downloading ? '下载中…' : '下载',
+                                  onTap: downloading
+                                      ? null
+                                      : () => _download(book),
+                                ),
+                              ],
+                            ),
                     ),
                   ],
                 ),
@@ -448,7 +468,7 @@ class _KbPageState extends State<KbPage> {
   /// .kb-cover：54×76 radius8（桌面 74×104 radius10）、阴影、序号角标；
   /// fallback 紫蓝渐变 + book 图标 20。
   Widget _cover(KbBook book, int index, {required bool desktop}) {
-    final meta = _kbPdf[book.title];
+    final meta = kbPdfMeta[book.title];
     final width = desktop ? 74.0 : 54.0;
     final height = desktop ? 104.0 : 76.0;
     final radius = desktop ? 10.0 : 8.0;
@@ -489,9 +509,10 @@ class _KbPageState extends State<KbPage> {
             fallback
           else
             Image.asset(
-              'assets/covers/${meta.file.replaceAll('.pdf', '.jpg')}',
+              kbCoverAsset(book.title)!,
               fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
+              filterQuality: FilterQuality.medium,
+              cacheWidth: 160,
               errorBuilder: (_, _, _) => fallback,
             ),
           Positioned(
@@ -595,16 +616,16 @@ class _KbPageState extends State<KbPage> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 height: 1.4,
                                 color: colors.ink,
                               ),
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              _kbPdf[book.title] == null
+                              kbPdfMeta[book.title] == null
                                   ? '原书 PDF'
-                                  : '原书 PDF · ${_kbPdf[book.title]!.size}',
+                                  : '原书 PDF · ${kbPdfMeta[book.title]!.size}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: colors.ink3,
@@ -624,7 +645,7 @@ class _KbPageState extends State<KbPage> {
   }
 
   Widget _recentCover(KbBook book) {
-    final meta = _kbPdf[book.title];
+    final meta = kbPdfMeta[book.title];
     final fallback = Container(
       width: 36,
       height: 51,
@@ -658,9 +679,10 @@ class _KbPageState extends State<KbPage> {
       child: meta == null
           ? fallback
           : Image.asset(
-              'assets/covers/${meta.file.replaceAll('.pdf', '.jpg')}',
+              kbCoverAsset(book.title)!,
               fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
+              filterQuality: FilterQuality.medium,
+              cacheWidth: 160,
               errorBuilder: (_, _, _) => fallback,
             ),
     );

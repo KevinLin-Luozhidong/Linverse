@@ -4,20 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../auth/repository.dart' show AuthRepository;
+import '../platform/image_attachment.dart';
+import '../platform/local_storage.dart';
+import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
+import 'avatar_crop.dart';
 import 'preferences.dart';
 import 'repository.dart';
+import 'settings_local.dart';
 
-/// 个人中心 / 学习报告 / 设置 / 我的收藏：逐项对照原站
-/// frontend/src/pages/{Profile,Report,Settings,Favorites}.tsx + styles.css。
+/// 个人中心 / 学习报告 / 设置：逐项对照原站
+/// frontend/src/pages/{Profile,Report,Settings}.tsx + styles.css。
 /// 原站数值（尺寸/颜色/圆角/间距/字号/按下缩放）直接抄在下面各处注释里。
 ///
-/// 数据口径：现有 [ProfileRepository] 只有昵称/收藏，没有原站统计、徽章、
-/// 打卡、账号 ID/头像/密码状态。那些数据走下面的可选接口
-/// [ProfileStatsRepository]（repository 实现它即可接入，接口本身不动）；
+/// 数据口径：统计/徽章/打卡/账号状态走可选接口 [ProfileStatsRepository]；
+/// 设置整套（多账号/AI 接口/外观字体/存储/密码/关于）与头像上传走
+/// [SettingsRepository] + 本机 [SettingsLocal]（原站 localStorage 同键）；
 /// 未接入时按原站已有的加载失败态呈现，不自创话术、不造假数据。
 
 class ProfileStats {
@@ -95,21 +100,33 @@ class ProfilePage extends StatefulWidget {
     this.preferences,
     this.authRepository,
     this.view,
+    this.platform = const PlatformAdapter(),
+    this.localStorage,
+    this.onMeViewChanged,
   });
 
   final ProfileRepository repository;
 
-  /// 'settings' / 'report' / 'favorites' 直达二级页，其余为个人中心主页。
+  /// 'settings' / 'report' 直达二级页，其余为个人中心主页。
   final String? view;
   final AuthRepository? authRepository;
   final bool desktop;
   final ProfilePreferences? preferences;
 
+  /// 选图（头像）；默认走平台实现，壳层未传时 Web 仍可真实选图。
+  final PlatformAdapter platform;
+
+  /// 本机键值存储；为空时用平台实现（Web 与原站共用 localStorage）。
+  final LocalStorage? localStorage;
+
+  /// 页内切换个人中心/设置/学习报告时通知外壳同步边栏子项高亮。
+  final ValueChanged<String>? onMeViewChanged;
+
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-enum _MeView { profile, settings, report, favorites }
+enum _MeView { profile, settings, report }
 
 enum _SetView {
   menu,
@@ -122,6 +139,14 @@ enum _SetView {
   about,
   password,
 }
+
+/// 关于页版本：原站 v{__APP_VERSION__}（frontend/package.json version，
+/// 当前 0.5.0）。构建时可用 --dart-define=APP_VERSION=x.y.z 注入同步，
+/// 默认值随原站发版更新。
+const _appVersion = String.fromEnvironment(
+  'APP_VERSION',
+  defaultValue: '0.5.0',
+);
 
 const _setTitles = {
   _SetView.menu: '设置',
@@ -215,6 +240,12 @@ final _badgeDefs = <_BadgeDef>[
 class _ProfilePageState extends State<ProfilePage>
     with SingleTickerProviderStateMixin {
   _MeView _meView = _MeView.profile;
+
+  void _setMeView(_MeView view) {
+    _meView = view;
+    widget.onMeViewChanged?.call(view.name);
+  }
+
   _SetView _sub = _SetView.menu;
   _SetView? _leaving;
   late final AnimationController _subAnim;
@@ -238,6 +269,16 @@ class _ProfilePageState extends State<ProfilePage>
   Timer? _toastTimer;
   Timer? _appearTimer;
 
+  // 设置本机数据（原站 localStorage 同键）+ 当前账号
+  late final SettingsLocal _local;
+  String? _profileId;
+  List<LocalProfile> _profiles = const [];
+  int _settingsGen = 0; // 账号切换时旧回包作废（原站 cancelled 同款）
+
+  // 头像上传
+  bool _uploadingAvatar = false;
+  String? _avatarUrlOverride;
+
   // 设置：个人资料 / 多账号
   final _displayName = TextEditingController(text: '学习者');
   bool _nameEdited = false;
@@ -252,13 +293,13 @@ class _ProfilePageState extends State<ProfilePage>
   bool _renameBusy = false;
   bool _findBusy = false;
 
-  // 设置：AI 接口（Key/模型名按供应商分开存本机内存，持久化待接入）
+  // 设置：AI 接口（Key/模型名按供应商分开存本机，见 SettingsLocal）
   String _provider = 'custom';
-  final _aiKeys = <String, String>{};
-  final _aiModels = <String, String>{};
+  bool _providerLoaded = false; // 设置读回来之前菜单行显示「加载中…」
   final _aiModel = TextEditingController();
   final _customName = TextEditingController(text: '智谱');
   final _endpoint = TextEditingController();
+  String _lastEndpoint = ''; // 改地址推断名称时要跟旧地址比
   final _aiKey = TextEditingController();
   List<String>? _modelList;
   bool _loadingModels = false;
@@ -269,13 +310,15 @@ class _ProfilePageState extends State<ProfilePage>
   String _fontSize = 'medium';
 
   // 设置：存储
+  String _cacheMB = '0.0';
   bool _confirmClear = false;
   bool _confirmWipe = false;
   bool _wiping = false;
   final _wipePw = TextEditingController();
 
-  // 设置：密码（原站初始值；状态接口未接入时与原站请求失败后的呈现一致）
+  // 设置：密码（状态读回来之前菜单行显示「加载中…」，原站 pwLoaded）
   bool _pwSet = false;
+  bool _pwLoaded = false;
   bool _acctPwSet = false;
   bool _dangerSet = false;
   bool _signupAllow = true;
@@ -299,13 +342,38 @@ class _ProfilePageState extends State<ProfilePage>
   String _sitePwErr = '';
 
   // 收藏
-  String _openFavId = '';
-  final _removedFavIds = <String>{};
 
   ProfileStatsRepository? get _statsSource =>
       widget.repository is ProfileStatsRepository
       ? widget.repository as ProfileStatsRepository
       : null;
+
+  SettingsRepository? get _settingsSource =>
+      widget.repository is SettingsRepository
+      ? widget.repository as SettingsRepository
+      : null;
+
+  /// 接口失败文案：后端原文优先，没有就用原站兜底文案。
+  String _settingsErr(Object e, String fallback) =>
+      e is SettingsFailure && e.message.isNotEmpty ? e.message : fallback;
+
+  /// 所有者密码类报错翻译（原站 ownerPwErrorText 逐条一致）。
+  String _ownerPwErrorText(Object e) {
+    final msg = e is SettingsFailure ? e.message : '操作失败';
+    final code = e is SettingsFailure ? e.code : '';
+    if (msg.contains('15 分钟') ||
+        code == 'pwchange_locked' ||
+        code == 'owner_verify_locked') {
+      return msg;
+    }
+    if (code == 'owner_password_invalid' ||
+        msg.contains('所有者密码不对') ||
+        msg.contains('所有者密码不正确') ||
+        msg.contains('旧的所有者密码不对')) {
+      return '所有者密码不对，请再试一次';
+    }
+    return msg;
+  }
 
   @override
   void initState() {
@@ -313,7 +381,6 @@ class _ProfilePageState extends State<ProfilePage>
     _meView = switch (widget.view) {
       'settings' => _MeView.settings,
       'report' => _MeView.report,
-      'favorites' => _MeView.favorites,
       _ => _MeView.profile,
     };
     _subAnim = AnimationController(
@@ -327,8 +394,17 @@ class _ProfilePageState extends State<ProfilePage>
         ThemeMode.light => 'light',
         ThemeMode.dark => 'dark',
       };
-      _fontSize = prefs.size == FontSize.standard ? 'medium' : 'large';
+      _fontSize = prefs.size.settingValue;
     }
+    // 账号列表/名字先从本机缓存顶上（原站 getCachedProfiles），
+    // 一打开就是对的，后端回来再刷新。
+    _local = SettingsLocal(widget.localStorage ?? createLocalStorage());
+    _profileId = _local.profileId;
+    _profiles = _local.cachedProfiles();
+    final me = _profiles.where((p) => p.id == _profileId).firstOrNull;
+    if (me != null) _displayName.text = me.name;
+    _customName.text = _local.customName();
+    _cacheMB = _local.cacheMB();
     _displayName.addListener(() => _nameEdited = true);
   }
 
@@ -348,7 +424,6 @@ class _ProfilePageState extends State<ProfilePage>
       _meView = switch (widget.view) {
         'settings' => _MeView.settings,
         'report' => _MeView.report,
-        'favorites' => _MeView.favorites,
         _ => _MeView.profile,
       };
     }
@@ -424,9 +499,8 @@ class _ProfilePageState extends State<ProfilePage>
         _accountState = null;
         _statsError = null;
         _checkinDone = false;
-        _removedFavIds.clear();
-        _openFavId = '';
       });
+      unawaited(_loadSettings());
       return;
     }
     if (!mounted) return;
@@ -437,6 +511,7 @@ class _ProfilePageState extends State<ProfilePage>
         _statsError = null;
       }
     });
+    unawaited(_loadSettings());
     final source = _statsSource;
     // 资料与统计独立请求（原站 getStats/listProfiles 各自成败互不影响）
     unawaited(
@@ -479,6 +554,9 @@ class _ProfilePageState extends State<ProfilePage>
             setState(() {
               _accountState = state;
               if (state.passwordSet != null) _acctPwSet = state.passwordSet!;
+              if (_profileId == null && state.id != null) {
+                _profileId = state.id;
+              }
             });
           })
           .catchError((Object _) {}),
@@ -563,19 +641,885 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
-  Future<void> _openAccount() async {
-    await Navigator.pushNamed<void>(context, '/account');
-    if (mounted) _load(reload: true);
+  // ================= 设置数据（Settings.tsx 逻辑逐项移植） =================
+
+  /// 外观即时生效（原站 applyAppearance 写 html 属性，CSS 变量自动切换；
+  /// 这里写 preferences，MaterialApp themeMode/字号随之切换，
+  /// 跟随系统时系统深浅变化自动跟随）。
+  void _applyAppearance(String fontSize, String theme) {
+    final prefs = widget.preferences;
+    if (prefs == null) return;
+    prefs.setMode(switch (theme) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    });
+    prefs.setSize(FontSize.fromSetting(fontSize));
+  }
+
+  void _changeAppearance(String fontSize, String theme) {
+    setState(() {
+      _fontSize = fontSize;
+      _theme = theme;
+    });
+    _applyAppearance(fontSize, theme);
+    final pid = _profileId;
+    if (pid == null) return;
+    // 防抖：300ms 内连点只发最后一次保存（原站同款）
+    _appearTimer?.cancel();
+    _appearTimer = Timer(const Duration(milliseconds: 300), () async {
+      final source = _settingsSource;
+      if (source == null) {
+        if (mounted) _toast('保存失败');
+        return;
+      }
+      try {
+        await source.saveSettings(pid, {'fontSize': fontSize, 'theme': theme});
+        if (mounted) _toast('已保存');
+      } catch (e) {
+        // 别吞后端原文（原站同款注释）
+        if (mounted) _toast(_settingsErr(e, '保存失败'));
+      }
+    });
+  }
+
+  /// 读账号列表 + 设置 + 密码状态（原站挂载 effect + 状态 effect 合并）。
+  Future<void> _loadSettings() async {
+    final source = _settingsSource;
+    final gen = ++_settingsGen;
+    bool stale() => !mounted || gen != _settingsGen;
+    if (source == null) {
+      // 接口未接入：与原站请求失败后的呈现一致（加载中结束、初始值）
+      if (mounted) {
+        setState(() {
+          _pwLoaded = true;
+          _providerLoaded = true;
+        });
+      }
+      return;
+    }
+    unawaited(
+      source
+          .sitePasswordSet()
+          .then((value) {
+            if (!stale()) {
+              setState(() {
+                _pwSet = value;
+                _pwLoaded = true;
+              });
+            }
+          })
+          .catchError((Object _) {
+            if (!stale()) setState(() => _pwLoaded = true);
+          }),
+    );
+    unawaited(
+      source
+          .dangerPasswordSet()
+          .then((value) {
+            if (!stale()) setState(() => _dangerSet = value);
+          })
+          .catchError((Object _) {}),
+    );
+    unawaited(
+      source
+          .signupAllowed()
+          .then((value) {
+            if (!stale()) setState(() => _signupAllow = value);
+          })
+          .catchError((Object _) {}),
+    );
+    final pid = await source.currentProfileId() ?? _local.profileId;
+    if (stale()) return;
+    if (pid != _profileId) setState(() => _profileId = pid);
+    if (pid == null) {
+      // 原站无账号分支：Key/模型名读 custom 本机值，直接标记已加载
+      setState(() {
+        _aiKey.text = _local.aiKey('custom', null);
+        _aiModel.text = _local.aiModel('custom', null);
+        _providerLoaded = true;
+      });
+      return;
+    }
+    unawaited(
+      source
+          .accountPasswordSet(pid)
+          .then((value) {
+            if (!stale()) setState(() => _acctPwSet = value);
+          })
+          .catchError((Object _) {}),
+    );
+    unawaited(_reloadProfiles(gen: gen));
+    try {
+      final s = await source.loadSettings(pid);
+      if (stale()) return;
+      // GPT 是内置默认，设置页只管自填 Key 的供应商：gpt 映射到智谱栏显示
+      final rawPv = s.aiProvider != null && s.aiProvider != 'demo'
+          ? s.aiProvider!
+          : 'custom';
+      final pv = rawPv == 'gpt' || rawPv == 'builtin' ? 'custom' : rawPv;
+      _local.seedCustomModel(pid, s.aiModel, s.aiEndpoint);
+      setState(() {
+        _fontSize = (s.fontSize?.isNotEmpty ?? false) ? s.fontSize! : 'medium';
+        _theme = (s.theme?.isNotEmpty ?? false) ? s.theme! : 'system';
+        _provider = pv;
+        _aiKey.text = _local.aiKey(pv, pid);
+        _aiModel.text = _local.aiModel(pv, pid);
+        _endpoint.text = s.aiEndpoint ?? '';
+        _lastEndpoint = _endpoint.text;
+        _customName.text = _local.customName(s.aiEndpoint ?? '');
+        _providerLoaded = true;
+      });
+      _applyAppearance(_fontSize, _theme);
+    } catch (_) {
+      if (!stale()) setState(() => _providerLoaded = true);
+    }
+  }
+
+  Future<void> _reloadProfiles({int? gen}) async {
+    final source = _settingsSource;
+    if (source == null) return;
+    try {
+      final current = await source.fetchProfiles();
+      if (!mounted || (gen != null && gen != _settingsGen)) return;
+      final list = _local.mergeProfiles([
+        for (final p in current)
+          LocalProfile(id: p.id, name: p.name, avatarUrl: p.avatarUrl),
+      ]);
+      setState(() {
+        _profiles = list;
+        final me = list.where((p) => p.id == _profileId).firstOrNull;
+        if (me != null && !_nameEdited) {
+          _displayName.text = me.name;
+          _nameEdited = false;
+        }
+      });
+    } catch (_) {
+      // 原站 listProfiles 失败静默，保留本机缓存列表
+    }
+  }
+
+  /// 切换当前账号（原站 onProfileChange：换 pid 后各页按新账号重拉）。
+  Future<void> _onProfileChange(String id) async {
+    final source = _settingsSource;
+    _local.setProfileId(id);
+    if (source != null) {
+      await source.switchProfile(id, _local.profileToken(id));
+    }
+    if (!mounted) return;
+    setState(() {
+      _profileId = id;
+      _profile = null;
+      _stats = null;
+      _badges = const [];
+      _accountState = null;
+      _statsError = null;
+      _checkinDone = false;
+      _avatarUrlOverride = null;
+      _nameEdited = false;
+      _editingId = null;
+      _delId = null;
+      _modelList = null;
+      final me = _profiles.where((p) => p.id == id).firstOrNull;
+      if (me != null) {
+        _displayName.text = me.name;
+        _nameEdited = false;
+      }
+    });
+    await _load(reload: true);
+  }
+
+  Future<void> _saveDisplayName() async {
+    final pid = _profileId;
+    final source = _settingsSource;
+    if (pid == null || _savingName) return;
+    setState(() => _savingName = true);
+    final name = _displayName.text.trim().isEmpty
+        ? '学习者'
+        : _displayName.text.trim();
+    try {
+      if (source == null) throw const SettingsFailure('保存失败');
+      final updated = await source.renameProfile(
+        pid,
+        name,
+        token: _local.profileToken(pid),
+      );
+      _local.rememberProfiles([
+        LocalProfile(
+          id: updated.id,
+          name: updated.name,
+          avatarUrl: updated.avatarUrl,
+        ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _displayName.text = name;
+        _nameEdited = false;
+        _profiles = _local.cachedProfiles();
+        final profile = _profile;
+        if (profile != null) {
+          _profile = Profile(
+            nickname: name,
+            username: profile.username,
+            email: profile.email,
+            report: profile.report,
+            favorites: profile.favorites,
+          );
+        }
+      });
+      _toast('已保存');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '保存失败'));
+    } finally {
+      if (mounted) setState(() => _savingName = false);
+    }
+  }
+
+  Future<void> _addProfile() async {
+    final name = _newName.text.trim();
+    if (name.isEmpty) {
+      _toast('先输入名字');
+      return;
+    }
+    if (_addingProfile) return;
+    setState(() => _addingProfile = true);
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('创建失败');
+      final created = await source.createProfile(name);
+      _local.rememberProfiles([
+        LocalProfile(
+          id: created.id,
+          name: created.name,
+          avatarUrl: created.avatarUrl,
+        ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _newName.clear();
+        _profiles = _local.cachedProfiles();
+      });
+      await _onProfileChange(created.id); // 新建后直接切换过去（原站同款）
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '创建失败'));
+    } finally {
+      if (mounted) setState(() => _addingProfile = false);
+    }
+  }
+
+  /// 换设备恢复：账号 ID + 账号密码登录，失败保持本机原账号不变。
+  Future<void> _doFind() async {
+    final id = _findId.text.trim();
+    final password = _findPw.text.trim();
+    if (id.isEmpty || password.isEmpty) {
+      _toast('请输入账号 ID 和账号密码');
+      return;
+    }
+    if (_findBusy) return;
+    setState(() => _findBusy = true);
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('找回失败');
+      final restored = await source.restoreProfile(id, password);
+      _local.rememberProfiles([
+        LocalProfile(
+          id: restored.id,
+          name: restored.name,
+          avatarUrl: restored.avatarUrl,
+        ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _findId.clear();
+        _findPw.clear();
+        _profiles = _local.cachedProfiles();
+      });
+      await _onProfileChange(restored.id);
+      if (mounted) _toast('账号恢复成功');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '找回失败'));
+    } finally {
+      if (mounted) setState(() => _findBusy = false);
+    }
+  }
+
+  Future<void> _doRename(String id) async {
+    final name = _editingName.text.trim();
+    if (name.isEmpty) {
+      setState(() => _editingId = null);
+      return;
+    }
+    if (_renameBusy) return;
+    setState(() => _renameBusy = true);
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('改名失败');
+      final updated = await source.renameProfile(
+        id,
+        name,
+        token: _local.profileToken(id),
+      );
+      _local.rememberProfiles([
+        LocalProfile(
+          id: updated.id,
+          name: updated.name,
+          avatarUrl: updated.avatarUrl,
+        ),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _editingId = null;
+        _profiles = _local.cachedProfiles();
+        if (id == _profileId && !_nameEdited) {
+          _displayName.text = name;
+          _nameEdited = false;
+        }
+      });
+      unawaited(_reloadProfiles());
+      _toast('已保存');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '改名失败'));
+    } finally {
+      if (mounted) setState(() => _renameBusy = false);
+    }
+  }
+
+  /// 只从本设备移除：不删服务端账号和数据（原站 doDelete）。
+  void _doDelete(String id) {
+    if (_delId != id) {
+      setState(() => _delId = id);
+      return;
+    }
+    if (_profiles.length <= 1) {
+      _toast('至少保留一个账号');
+      setState(() => _delId = null);
+      return;
+    }
+    _local.removeProfileFromDevice(id);
+    setState(() {
+      _delId = null;
+      _profiles = _local.cachedProfiles();
+    });
+    if (id == _profileId) {
+      // 移除的是当前账号就切到第一个
+      unawaited(_onProfileChange(_profiles.first.id));
+    } else {
+      unawaited(_reloadProfiles());
+    }
+  }
+
+  /// 保存 AI 设置：Key/模型名写本机，其余写后端（原站 saveAi）。
+  /// 返回是否存上：选择模型时要先把接口地址存到后端再拉列表。
+  Future<bool> _saveAi() async {
+    final pid = _profileId;
+    if (pid == null || _savingAi) return false;
+    if (!_providerLoaded) {
+      _toast('设置还在加载，稍等一下再保存');
+      return false;
+    }
+    setState(() => _savingAi = true);
+    _local.setAiKey(_aiKey.text.trim(), _provider, pid);
+    _local.setAiModel(_aiModel.text.trim(), _provider, pid);
+    if (_provider == 'custom') {
+      _local.setCustomName(
+        _customName.text != SettingsLocal.deriveCustomName(_endpoint.text)
+            ? _customName.text
+            : '',
+      );
+    }
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('保存失败');
+      await source.saveSettings(pid, {
+        'aiProvider': _provider,
+        // 后端 aiModel 只存智谱的模型名（老版本兼容兜底），原站同款
+        if (_provider == 'custom') 'aiModel': _aiModel.text.trim(),
+        if (_provider == 'custom') 'aiEndpoint': _endpoint.text.trim(),
+      });
+      _local.setCurrentModel(_provider, pid, manual: true);
+      if (_provider == 'custom') {
+        _local.setCustomModelOrigin(
+          SettingsLocal.customModelOriginKey(pid, _endpoint.text),
+        );
+      }
+      if (mounted) _toast('已保存');
+      return true;
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '保存失败'));
+      return false;
+    } finally {
+      if (mounted) setState(() => _savingAi = false);
+    }
+  }
+
+  void _switchProvider(String next) {
+    if (next == _provider) return;
+    // 设置还没读回来时别切：框里还是空值，切过去会把已存的名字清掉
+    if (!_providerLoaded) return;
+    final pid = _profileId;
+    _local.setAiKey(_aiKey.text.trim(), _provider, pid);
+    _local.setAiModel(_aiModel.text.trim(), _provider, pid);
+    if (_provider == 'custom') {
+      _local.setCustomName(
+        _customName.text != SettingsLocal.deriveCustomName(_endpoint.text)
+            ? _customName.text
+            : '',
+      );
+    }
+    setState(() {
+      _provider = next;
+      _aiKey.text = _local.aiKey(next, pid);
+      _aiModel.text = _local.aiModel(next, pid);
+      _modelList = null;
+      if (next == 'custom') {
+        _customName.text = _local.customName(_endpoint.text);
+      }
+    });
+  }
+
+  /// 选择模型：实时从供应商拉取（原站按钮逻辑逐项一致）。
+  Future<void> _toggleModelList() async {
+    if (_modelList != null) {
+      setState(() => _modelList = null);
+      return;
+    }
+    final pid = _profileId;
+    if (_aiKey.text.trim().isNotEmpty) {
+      _local.setAiKey(_aiKey.text.trim(), _provider, pid);
+    }
+    if (_provider == 'custom') {
+      if (_endpoint.text.trim().isEmpty) {
+        _toast('先填接口地址');
+        return;
+      }
+      if (!await _saveAi()) {
+        if (mounted) _toast('地址没存上，先检查网络再试');
+        return;
+      }
+    }
+    final provider = _provider; // 回包时核对供应商/账号没变
+    setState(() => _loadingModels = true);
+    try {
+      final source = _settingsSource;
+      if (source == null || pid == null) {
+        throw const SettingsFailure('拉取失败');
+      }
+      final list = await source.listModels(
+        provider: provider,
+        profileId: pid,
+        aiKey: _local.aiKey(provider, pid),
+      );
+      if (!mounted || provider != _provider || pid != _profileId) return;
+      // 当前模型名即使不在列表里也放第一行，别把它选没了
+      final current = _local.aiModel(provider, pid);
+      setState(() {
+        _modelList = current.isNotEmpty && !list.contains(current)
+            ? [current, ...list]
+            : list;
+      });
+      if (list.isEmpty) _toast('没拉到模型列表，检查 Key 是否有效');
+    } catch (e) {
+      if (mounted && provider == _provider && pid == _profileId) {
+        _toast(_settingsErr(e, '拉取失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingModels = false);
+    }
+  }
+
+  void _clearCache() {
+    if (!_confirmClear) {
+      setState(() => _confirmClear = true);
+      return;
+    }
+    _local.clearCache(_profileId);
+    setState(() {
+      _confirmClear = false;
+      _cacheMB = _local.cacheMB();
+    });
+    _toast('已清理');
+  }
+
+  Future<void> _wipeAll() async {
+    if (!_confirmWipe) {
+      setState(() => _confirmWipe = true);
+      return;
+    }
+    final danger = _wipePw.text.trim();
+    if (danger.isEmpty) {
+      _toast('请输入所有者密码');
+      return;
+    }
+    if (_wiping) return;
+    setState(() {
+      _wiping = true;
+      _confirmWipe = false;
+    });
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('清空失败');
+      await source.wipeAll(danger);
+      await source.clearSession();
+      _local.clearProfileId();
+      _local.clearProfileAuth();
+      _local.setOwnerToken('');
+      if (!mounted) return;
+      setState(() => _wipePw.clear());
+      _toast('已清空，重新开始');
+      // 原站 900ms 后整页刷新；这里重置到个人中心并按无账号重拉
+      Timer(const Duration(milliseconds: 900), () {
+        if (!mounted) return;
+        setState(() {
+          _profileId = null;
+          _profiles = const [];
+          _profile = null;
+          _stats = null;
+          _accountState = null;
+          _avatarUrlOverride = null;
+          _setMeView(_MeView.profile);
+          _sub = _SetView.menu;
+          _cacheMB = _local.cacheMB();
+        });
+        unawaited(_load(reload: true));
+      });
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '清空失败'));
+    } finally {
+      if (mounted) setState(() => _wiping = false);
+    }
+  }
+
+  /// 进密码子页刷新状态（原站 view==='password' effect）。
+  void _refreshPasswordStatus() {
+    final source = _settingsSource;
+    if (source == null) return;
+    unawaited(
+      source
+          .sitePasswordSet()
+          .then((value) {
+            if (mounted) {
+              setState(() {
+                _pwSet = value;
+                _pwLoaded = true;
+              });
+            }
+          })
+          .catchError((Object _) {}),
+    );
+    final pid = _profileId;
+    if (pid != null) {
+      unawaited(
+        source
+            .accountPasswordSet(pid)
+            .then((value) {
+              if (mounted) setState(() => _acctPwSet = value);
+            })
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  Future<void> _saveSitePw() async {
+    final password = _newSitePw.text.trim();
+    if (password.length < 8) {
+      _toast('密码至少 8 位');
+      return;
+    }
+    if (_pwSet && _sitePwDanger.text.trim().isEmpty) {
+      _toast('请输入所有者密码');
+      return;
+    }
+    if (_savingSitePw) return;
+    setState(() {
+      _sitePwErr = '';
+      _savingSitePw = true;
+    });
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('设置失败');
+      await source.setSitePassword(
+        password,
+        dangerPassword: _pwSet ? _sitePwDanger.text.trim() : null,
+      );
+      _local.storage.write('linverse.sitePwSet', '1');
+      if (!mounted) return;
+      final wasSet = _pwSet;
+      setState(() {
+        _pwSet = true;
+        _newSitePw.clear();
+        _sitePwDanger.clear();
+      });
+      _toast(wasSet ? '访问密码已修改，记得告诉朋友新密码' : '访问密码已设置，朋友打开网址要先输这个密码');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sitePwErr = _ownerPwErrorText(e));
+        _toast(_settingsErr(e, '设置失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _savingSitePw = false);
+    }
+  }
+
+  Future<void> _saveAcctPw() async {
+    final pid = _profileId;
+    if (pid == null) return;
+    final password = _newAcctPw.text.trim();
+    if (password.length < 8) {
+      _toast('密码至少 8 位');
+      return;
+    }
+    if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
+      _toast('请输入当前密码');
+      return;
+    }
+    if (_savingAcctPw) return;
+    setState(() => _savingAcctPw = true);
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('设置失败');
+      final passwordSet = await source.setAccountPassword(
+        pid,
+        password,
+        currentPassword: _acctPwSet ? _curAcctPw.text.trim() : null,
+      );
+      if (!mounted) return;
+      final wasSet = _acctPwSet;
+      setState(() {
+        _acctPwSet = passwordSet;
+        _newAcctPw.clear();
+        _curAcctPw.clear();
+        final state = _accountState;
+        if (state != null) {
+          _accountState = ProfileAccountState(
+            id: state.id,
+            avatarUrl: state.avatarUrl,
+            passwordSet: passwordSet,
+          );
+        }
+      });
+      _toast(wasSet ? '账号密码已修改' : '账号密码已设置，换设备时用账号 ID 加密码就能登录');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '设置失败'));
+    } finally {
+      if (mounted) setState(() => _savingAcctPw = false);
+    }
+  }
+
+  Future<void> _clearAcctPw() async {
+    final pid = _profileId;
+    if (pid == null) return;
+    if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
+      _toast('请输入当前密码');
+      return;
+    }
+    if (_clearingAcctPw) return;
+    setState(() => _clearingAcctPw = true);
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('清除失败');
+      final passwordSet = await source.setAccountPassword(
+        pid,
+        '',
+        currentPassword: _curAcctPw.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _acctPwSet = passwordSet;
+        _newAcctPw.clear();
+        _curAcctPw.clear();
+        final state = _accountState;
+        if (state != null) {
+          _accountState = ProfileAccountState(
+            id: state.id,
+            avatarUrl: state.avatarUrl,
+            passwordSet: passwordSet,
+          );
+        }
+      });
+      _toast('账号密码已清除');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '清除失败'));
+    } finally {
+      if (mounted) setState(() => _clearingAcctPw = false);
+    }
+  }
+
+  Future<void> _verifyOwner() async {
+    final password = _ownerVerifyPw.text.trim();
+    if (password.isEmpty) {
+      _toast('请输入所有者密码');
+      return;
+    }
+    if (_verifyingOwner) return;
+    setState(() {
+      _ownerVerifyErr = '';
+      _verifyingOwner = true;
+    });
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('所有者验证失败');
+      final token = await source.verifyOwner(password);
+      _local.setOwnerToken(token);
+      if (!mounted) return;
+      setState(() => _ownerVerifyPw.clear());
+      _toast('所有者验证通过，管理权限 30 分钟有效');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _ownerVerifyErr = _ownerPwErrorText(e));
+        _toast(_settingsErr(e, '所有者验证失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _verifyingOwner = false);
+    }
+  }
+
+  Future<void> _toggleSignup() async {
+    final password = _signupPw.text.trim();
+    if (password.isEmpty) {
+      _toast('请输入所有者密码');
+      return;
+    }
+    if (_togglingSignup) return;
+    setState(() {
+      _signupErr = '';
+      _togglingSignup = true;
+    });
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('设置失败');
+      final allow = await source.setSignupAllowed(!_signupAllow, password);
+      if (!mounted) return;
+      setState(() {
+        _signupAllow = allow;
+        _signupPw.clear();
+      });
+      _toast(allow ? '已允许新账号注册' : '已关闭新账号注册，新设备打不开了');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _signupErr = _ownerPwErrorText(e));
+        _toast(_settingsErr(e, '设置失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _togglingSignup = false);
+    }
+  }
+
+  Future<void> _saveDangerPw() async {
+    if (!_pwSet) {
+      _toast('请先设置访问密码，再设置所有者密码');
+      return;
+    }
+    final password = _newDanger.text.trim();
+    if (password.length < 8) {
+      _toast('密码至少 8 位');
+      return;
+    }
+    if (_savingDangerPw) return;
+    setState(() {
+      _dangerPwErr = '';
+      _savingDangerPw = true;
+    });
+    try {
+      final source = _settingsSource;
+      if (source == null) throw const SettingsFailure('设置失败');
+      await source.setDangerPassword(
+        password,
+        oldPassword: _dangerSet ? _oldDanger.text.trim() : null,
+      );
+      _local.setOwnerToken('');
+      if (!mounted) return;
+      final wasSet = _dangerSet;
+      setState(() {
+        _dangerSet = true;
+        _oldDanger.clear();
+        _newDanger.clear();
+      });
+      _toast(wasSet ? '所有者密码已修改' : '所有者密码已设置：清空数据时必须输对它');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _dangerPwErr = _ownerPwErrorText(e));
+        _toast(_settingsErr(e, '设置失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _savingDangerPw = false);
+    }
+  }
+
+  /// 换头像：选图 → 裁剪（可直接用原图）→ 上传 → 存到账号上
+  /// （原站 Profile.tsx changeAvatar/onCropDone）。
+  Future<void> _changeAvatar() async {
+    if (_uploadingAvatar) return;
+    final pid = _profileId;
+    if (pid == null) return;
+    final PickedFile? file;
+    try {
+      file = await widget.platform.pickFile();
+    } on ImageProblem catch (e) {
+      _toast(e.message);
+      return;
+    } catch (_) {
+      _toast('上传失败');
+      return;
+    }
+    if (file == null || !mounted) return;
+    final ImageAttachment image;
+    try {
+      image = ImageAttachment.fromFile(file);
+    } on ImageProblem catch (e) {
+      _toast(e.message);
+      return;
+    }
+    final result = await Navigator.push<AvatarCropResult>(
+      context,
+      MaterialPageRoute(builder: (_) => AvatarCropPage(image: image)),
+    );
+    if (result == null || !mounted) return;
+    final source = _settingsSource;
+    if (source == null) {
+      _toast('上传失败');
+      return;
+    }
+    setState(() => _uploadingAvatar = true);
+    try {
+      final ext = switch (result.mimeType) {
+        'image/png' => 'png',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+        _ => 'jpg',
+      };
+      final url = await source.uploadImage(
+        result.bytes,
+        filename: 'avatar.$ext',
+        mimeType: result.mimeType,
+      );
+      final updated = await source.setAvatar(pid, url);
+      _local.rememberProfiles([
+        LocalProfile(id: pid, name: updated.name, avatarUrl: url),
+      ]);
+      _local.storage.write('linverse.cache.$pid.avatar', url);
+      if (!mounted) return;
+      setState(() {
+        _avatarUrlOverride = url;
+        _profiles = _local.cachedProfiles();
+      });
+      _toast('头像已更换');
+    } catch (e) {
+      if (mounted) _toast(_settingsErr(e, '上传失败'));
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
   }
 
   // ---- 个人中心二级导航（原站 App.tsx meView） ----
   void _openSettings([_SetView sub = _SetView.menu]) {
     setState(() {
-      _meView = _MeView.settings;
+      _setMeView(_MeView.settings);
       _sub = sub;
       _leaving = null;
       _subDragX = 0;
+      _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
     });
+    if (sub == _SetView.password) _refreshPasswordStatus();
     // 点「设置」永远回到初级菜单；点名字/密码横幅直达子页（推入动画）
     if (sub != _SetView.menu) _subAnim.forward(from: 0);
   }
@@ -585,13 +1529,15 @@ class _ProfilePageState extends State<ProfilePage>
       _leaving = null;
       _sub = sub;
       _subDragX = 0;
+      _cacheMB = _local.cacheMB();
     });
+    if (sub == _SetView.password) _refreshPasswordStatus();
     _subAnim.forward(from: 0); // pushIn 0.32s var(--ease)
   }
 
   void _goBackSub() {
     if (_sub == _SetView.menu) {
-      setState(() => _meView = _MeView.profile);
+      setState(() => _setMeView(_MeView.profile));
       return;
     }
     final leaving = _sub;
@@ -620,7 +1566,6 @@ class _ProfilePageState extends State<ProfilePage>
       _MeView.profile => _profileHome(pal, width),
       _MeView.settings => _settings(pal, width),
       _MeView.report => _report(pal, width),
-      _MeView.favorites => _favorites(pal, width),
     };
     return Stack(
       fit: StackFit.expand,
@@ -744,7 +1689,7 @@ class _ProfilePageState extends State<ProfilePage>
                       icon: Icons.bar_chart,
                       iconSize: 20,
                       label: '学习报告',
-                      onTap: () => setState(() => _meView = _MeView.report),
+                      onTap: () => setState(() => _setMeView(_MeView.report)),
                     ),
                   ],
                 ),
@@ -758,7 +1703,7 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _meTop(_Pal pal, String name, bool desktop) {
-    final avatarUrl = _accountState?.avatarUrl;
+    final avatarUrl = _avatarUrlOverride ?? _accountState?.avatarUrl;
     // .me-top 渐变横幅 120deg #2563eb→#7c3aed 62%→#c026d3 125%，padding 20/18（桌面 26/28）
     return Container(
       padding: desktop
@@ -807,37 +1752,42 @@ class _ProfilePageState extends State<ProfilePage>
                 button: true,
                 label: '更换头像',
                 child: GestureDetector(
-                  // 选图/裁剪/上传未接入：原站上传失败兜底文案
-                  onTap: () => _toast('上传失败'),
-                  child: Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: pal.avatarBg,
-                      border: Border.all(
-                        color: const Color.fromRGBO(255, 255, 255, .9),
-                        width: 3,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color.fromRGBO(15, 27, 45, .3),
-                          offset: Offset(0, 8),
-                          blurRadius: 18,
+                  // 上传中不可再点、整体 opacity .6（原站 me-avatar）
+                  onTap: _uploadingAvatar ? null : _changeAvatar,
+                  child: Opacity(
+                    opacity: _uploadingAvatar ? 0.6 : 1,
+                    child: Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: pal.avatarBg,
+                        border: Border.all(
+                          color: const Color.fromRGBO(255, 255, 255, .9),
+                          width: 3,
                         ),
-                      ],
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color.fromRGBO(15, 27, 45, .3),
+                            offset: Offset(0, 8),
+                            blurRadius: 18,
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.center,
+                      child: avatarUrl != null && avatarUrl.isNotEmpty
+                          ? Image.network(
+                              avatarUrl,
+                              width: 76,
+                              height: 76,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => _avatarChar(pal, name),
+                            )
+                          : _uploadingAvatar
+                          ? const _Spin()
+                          : _avatarChar(pal, name),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    alignment: Alignment.center,
-                    child: avatarUrl != null && avatarUrl.isNotEmpty
-                        ? Image.network(
-                            avatarUrl,
-                            width: 76,
-                            height: 76,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => _avatarChar(pal, name),
-                          )
-                        : _avatarChar(pal, name),
                   ),
                 ),
               ),
@@ -850,7 +1800,7 @@ class _ProfilePageState extends State<ProfilePage>
                       '个人中心',
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: Color.fromRGBO(255, 255, 255, .85),
                       ),
                     ),
@@ -943,7 +1893,7 @@ class _ProfilePageState extends State<ProfilePage>
                       '复制',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: pal.colors.blue,
                       ),
                     ),
@@ -1414,7 +2364,7 @@ class _ProfilePageState extends State<ProfilePage>
         final back = _reportDragX > 60;
         _reportDragStart = null;
         setState(() => _reportDragX = 0);
-        if (back) setState(() => _meView = _MeView.profile);
+        if (back) setState(() => _setMeView(_MeView.profile));
       },
       onPointerCancel: (_) {
         _reportDragStart = null;
@@ -1431,7 +2381,7 @@ class _ProfilePageState extends State<ProfilePage>
             _TopBar(
               pal: pal,
               title: '学习报告',
-              onBack: () => setState(() => _meView = _MeView.profile),
+              onBack: () => setState(() => _setMeView(_MeView.profile)),
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -1560,105 +2510,6 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  // ================= 我的收藏（Favorites.tsx） =================
-  Widget _favorites(_Pal pal, double width) {
-    final favs = (_profile?.favorites ?? const [])
-        .where((f) => !_removedFavIds.contains(f.id))
-        .toList();
-    return Column(
-      children: [
-        _TopBar(
-          pal: pal,
-          title: '我的收藏',
-          onBack: () => setState(() => _meView = _MeView.profile),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
-            child: favs.isEmpty
-                ? _Empty(pal: pal, text: '还没有收藏，在 AI 回答卡片上点收藏试试')
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final f in favs)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _GlassCard(
-                            radius: 16,
-                            blur: false,
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                GestureDetector(
-                                  onTap: () => setState(
-                                    () => _openFavId = _openFavId == f.id
-                                        ? ''
-                                        : f.id,
-                                  ),
-                                  child: Text(
-                                    f.message.question.isNotEmpty
-                                        ? f.message.question
-                                        : f.title,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      height: 1.6,
-                                      color: pal.colors.ink,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  f.message.answer,
-                                  maxLines: _openFavId == f.id ? null : 4,
-                                  overflow: _openFavId == f.id
-                                      ? null
-                                      : TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    height: 1.65,
-                                    color: pal.colors.ink2,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    // 收藏模型无时间字段，原站 fmt 无效日期同样显示空
-                                    Text(
-                                      '',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: pal.colors.ink3,
-                                      ),
-                                    ),
-                                    _MiniBtn(
-                                      pal: pal,
-                                      label: '取消收藏',
-                                      color: Tokens.red,
-                                      onTap: () {
-                                        setState(
-                                          () => _removedFavIds.add(f.id),
-                                        );
-                                        _toast('已取消收藏');
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-          ),
-        ),
-      ],
-    );
-  }
-
   // ================= 设置（Settings.tsx） =================
   Widget _settings(_Pal pal, double width) {
     final desktop = width >= Tokens.desktop;
@@ -1679,7 +2530,6 @@ class _ProfilePageState extends State<ProfilePage>
         : _fontSize == 'large'
         ? '大'
         : '标准';
-    final profileCount = _profile == null ? 0 : 1;
     Widget group(List<Widget> rows) => Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _GlassCard(
@@ -1726,14 +2576,14 @@ class _ProfilePageState extends State<ProfilePage>
         Icons.vpn_key_outlined,
         _sqGreen,
         'AI 接口',
-        providerLabel,
+        _providerLoaded ? providerLabel : '加载中…',
       ),
       row(
         _SetView.accounts,
         Icons.people_outline,
         _sqOrange,
         '多账号',
-        '共 $profileCount 个',
+        '共 ${_profiles.length} 个',
       ),
     ]);
     final g2 = group([
@@ -1750,14 +2600,14 @@ class _ProfilePageState extends State<ProfilePage>
         Icons.lock_outline,
         _sqGray,
         '密码',
-        _pwSet ? '已设置' : '未设置',
+        _pwLoaded ? (_pwSet ? '已设置' : '未设置') : '加载中…',
       ),
       row(
         _SetView.storage,
         Icons.storage_outlined,
         _sqOrange,
         '存储空间',
-        '缓存 0.0 MB',
+        '缓存 $_cacheMB MB',
       ),
     ]);
     final g3 = group([row(_SetView.about, Icons.info_outline, _sqGray, '关于')]);
@@ -1866,101 +2716,89 @@ class _ProfilePageState extends State<ProfilePage>
           label: _savingName ? '保存中…' : '保存',
           full: true,
           enabled: !_savingName,
-          onTap: () async {
-            if (_savingName) return;
-            setState(() => _savingName = true);
-            await Future<void>.microtask(() {});
-            if (!mounted) return;
-            setState(() => _savingName = false);
-            // 改名接口未接入：原站保存失败兜底文案
-            _toast('保存失败');
-          },
-        ),
-        const SizedBox(height: 16),
-        // 账号设置入口保留（跳 /account）：原站设置无此行，放在个人资料子页，
-        // 不动设置三组卡与个人中心主页的原站版式。
-        _GlassCard(
-          radius: 20,
-          child: _Row(
-            pal: pal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            sqSize: 40,
-            sqRadius: 13,
-            sqColors: _sqGray,
-            icon: Icons.lock_outline,
-            iconSize: 21,
-            label: '账号设置',
-            onTap: _openAccount,
-          ),
+          onTap: _saveDisplayName,
         ),
       ],
     );
   }
 
   Widget _subAccounts(_Pal pal) {
-    final profile = _profile;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (profile != null)
+        for (final profile in _profiles)
           GlassSurface(
             tier: GlassTier.g2,
             margin: const EdgeInsets.only(bottom: 10),
             padding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 12) +
                 const EdgeInsets.all(1.5),
-            border: Border.all(color: pal.colors.blue, width: 1.5),
+            // .profile-item border 1.5 line，当前账号 blue
+            border: Border.all(
+              color: profile.id == _profileId
+                  ? pal.colors.blue
+                  : pal.colors.line,
+              width: 1.5,
+            ),
             borderRadius: BorderRadius.circular(12),
             child: Row(
               children: [
                 Expanded(
-                  child: _editingId == profile.username
+                  child: _editingId == profile.id
                       ? _Input(
                           pal: pal,
                           controller: _editingName,
                           autofocus: true,
-                          onSubmitted: (_) => _doRename(),
+                          onSubmitted: (_) => _doRename(profile.id),
                         )
-                      : Text(
-                          '${profile.nickname}（当前）',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: pal.colors.ink,
+                      : GestureDetector(
+                          // 点名字切换当前账号（原站 profile-name onClick）
+                          onTap: profile.id == _profileId
+                              ? null
+                              : () => _onProfileChange(profile.id),
+                          child: Text(
+                            profile.id == _profileId
+                                ? '${profile.name}（当前）'
+                                : profile.name,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: pal.colors.ink,
+                            ),
                           ),
                         ),
                 ),
                 const SizedBox(width: 10),
-                if (_editingId == profile.username)
+                if (_editingId == profile.id)
                   _MiniBtn(
                     pal: pal,
                     label: _renameBusy ? '保存中…' : '确定',
                     enabled: !_renameBusy,
-                    onTap: _doRename,
+                    onTap: () => _doRename(profile.id),
                   )
                 else
                   _MiniBtn(
                     pal: pal,
                     label: '改名',
                     onTap: () => setState(() {
-                      _editingId = profile.username;
-                      _editingName.text = profile.nickname;
+                      _editingId = profile.id;
+                      _editingName.text = profile.name;
                     }),
                   ),
                 const SizedBox(width: 10),
-                if (_delId == profile.username)
+                if (_delId == profile.id)
                   _MiniBtn(
                     pal: pal,
                     label: '确认移除',
                     color: Tokens.red,
-                    onTap: _doDelete,
+                    onTap: () => _doDelete(profile.id),
                   )
                 else
                   _MiniBtn(
                     pal: pal,
                     label: '从本设备移除',
                     color: pal.colors.ink3,
-                    onTap: () => setState(() => _delId = profile.username),
+                    onTap: () => _doDelete(profile.id),
                   ),
               ],
             ),
@@ -1984,18 +2822,7 @@ class _ProfilePageState extends State<ProfilePage>
                 label: _addingProfile ? '添加中…' : '添加',
                 full: true,
                 enabled: !_addingProfile,
-                onTap: () async {
-                  if (_newName.text.trim().isEmpty) {
-                    _toast('先输入名字');
-                    return;
-                  }
-                  if (_addingProfile) return;
-                  setState(() => _addingProfile = true);
-                  await Future<void>.microtask(() {});
-                  if (!mounted) return;
-                  setState(() => _addingProfile = false);
-                  _toast('创建失败');
-                },
+                onTap: _addProfile,
               ),
             ),
           ],
@@ -2009,40 +2836,10 @@ class _ProfilePageState extends State<ProfilePage>
           label: _findBusy ? '验证中…' : '验证并恢复',
           full: true,
           enabled: !_findBusy,
-          onTap: () async {
-            if (_findId.text.trim().isEmpty || _findPw.text.trim().isEmpty) {
-              _toast('请输入账号 ID 和账号密码');
-              return;
-            }
-            if (_findBusy) return;
-            setState(() => _findBusy = true);
-            await Future<void>.microtask(() {});
-            if (!mounted) return;
-            setState(() => _findBusy = false);
-            _toast('找回失败');
-          },
+          onTap: _doFind,
         ),
       ],
     );
-  }
-
-  Future<void> _doRename() async {
-    if (_editingName.text.trim().isEmpty) {
-      setState(() => _editingId = null);
-      return;
-    }
-    if (_renameBusy) return;
-    setState(() => _renameBusy = true);
-    await Future<void>.microtask(() {});
-    if (!mounted) return;
-    setState(() => _renameBusy = false);
-    _toast('改名失败');
-  }
-
-  void _doDelete() {
-    // 本设备只有一个账号时原站拦截
-    _toast('至少保留一个账号');
-    setState(() => _delId = null);
   }
 
   Widget _subAi(_Pal pal) {
@@ -2058,41 +2855,55 @@ class _ProfilePageState extends State<ProfilePage>
       'openai': '比如 gpt-4o-mini',
       'custom': '比如 glm-4v-flash',
     };
+    String labelOf(String v, String label) =>
+        v == 'custom' ? _customName.text : label;
+    final savedKeys = _local.aiKeyMap(_profileId);
     final savedLabels = [
       for (final (v, label) in providers)
-        if ((_aiKeys[v] ?? '').isNotEmpty)
-          v == 'custom' ? _customName.text : label,
+        if ((savedKeys[v] ?? '').isNotEmpty) labelOf(v, label),
     ];
     final hasKey =
-        (_aiKeys[_provider] ?? '').isNotEmpty || _aiKey.text.trim().isNotEmpty;
+        _local.aiKey(_provider, _profileId).isNotEmpty ||
+        _aiKey.text.trim().isNotEmpty;
+    // 深度思考开时实际用的是推理模型名，与输入框不一致时提示（原站同款）
+    final effective = _local.effectiveModelName(
+      _provider,
+      _profileId,
+      _local.deepThink,
+    );
+    final effectiveHint =
+        effective.isNotEmpty && effective != _aiModel.text.trim()
+        ? effective
+        : '';
+    // 旧全局 Key 待迁移：归属不明未自动启用，点「采用」才转入当前账号
+    final legacyMap = _local.legacyKeyMap();
+    final legacyPending = [
+      for (final (v, label) in providers)
+        if ((legacyMap[v] ?? '').isNotEmpty &&
+            _local.aiKey(v, _profileId).isEmpty)
+          (v, labelOf(v, label)),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _FieldLabel(pal: pal, text: '供应商'),
         _Seg(
           pal: pal,
-          options: [
-            for (final (v, label) in providers)
-              (v, v == 'custom' ? _customName.text : label),
-          ],
+          options: [for (final (v, label) in providers) (v, labelOf(v, label))],
           value: _provider,
-          onChanged: (v) {
-            if (v == _provider) return;
-            // 先把当前框里的 Key/模型名存回旧供应商，再换新供应商的（原站同款）
-            setState(() {
-              _aiKeys[_provider] = _aiKey.text.trim();
-              _aiModels[_provider] = _aiModel.text.trim();
-              _provider = v;
-              _aiKey.text = _aiKeys[v] ?? '';
-              _aiModel.text = _aiModels[v] ?? '';
-              _modelList = null;
-            });
-          },
+          onChanged: _switchProvider,
         ),
         const SizedBox(height: 14),
         _FieldLabel(pal: pal, text: '模型名（可改）'),
-        _Input(pal: pal, controller: _aiModel, hint: placeholders[_provider]),
+        _Input(
+          pal: pal,
+          controller: _aiModel,
+          hint: placeholders[_provider],
+          onChanged: (_) => setState(() {}),
+        ),
         _SafeNote(pal: pal, text: '每个供应商的模型名分开保存，聊天页切换模型时显示的就是这里填的名字'),
+        if (effectiveHint.isNotEmpty)
+          _SafeNote(pal: pal, text: '深度思考已开，聊天时实际用的是 $effectiveHint'),
         if (hasKey) ...[
           const SizedBox(height: 8),
           Align(
@@ -2105,26 +2916,7 @@ class _ProfilePageState extends State<ProfilePage>
                   ? '收起列表'
                   : '选择模型',
               enabled: !_loadingModels,
-              onTap: () async {
-                if (_modelList != null) {
-                  setState(() => _modelList = null);
-                  return;
-                }
-                if (_provider == 'custom') {
-                  if (_endpoint.text.trim().isEmpty) {
-                    _toast('先填接口地址');
-                    return;
-                  }
-                  // 接口地址要先存后端，保存未接入时原站提示
-                  _toast('地址没存上，先检查网络再试');
-                  return;
-                }
-                setState(() => _loadingModels = true);
-                await Future<void>.microtask(() {});
-                if (!mounted) return;
-                setState(() => _loadingModels = false);
-                _toast('拉取失败');
-              },
+              onTap: _toggleModelList,
             ),
           ),
           if (_modelList != null) ...[
@@ -2145,7 +2937,8 @@ class _ProfilePageState extends State<ProfilePage>
                   bold: _aiModel.text == m,
                   onTap: () => setState(() {
                     _aiModel.text = m;
-                    _aiModels[_provider] = m;
+                    // 点选立刻存本机：不用等按保存（原站同款）
+                    _local.setAiModel(m, _provider, _profileId);
                     _modelList = null;
                   }),
                 ),
@@ -2168,6 +2961,15 @@ class _ProfilePageState extends State<ProfilePage>
             pal: pal,
             controller: _endpoint,
             hint: 'https://…/v1/chat/completions',
+            onChanged: (value) {
+              // 换地址时名字跟着换（前提是名字还是按旧地址推断的、没自己改过）
+              if (_customName.text ==
+                  SettingsLocal.deriveCustomName(_lastEndpoint)) {
+                _customName.text = SettingsLocal.deriveCustomName(value);
+              }
+              _lastEndpoint = value;
+              setState(() {});
+            },
           ),
           const SizedBox(height: 14),
         ],
@@ -2187,53 +2989,42 @@ class _ProfilePageState extends State<ProfilePage>
           pal: pal,
           text: '已保存的 Key：${savedLabels.isEmpty ? '无' : savedLabels.join('、')}',
         ),
+        if (legacyPending.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '旧版全局 Key 待迁移（未自动启用）：${legacyPending.map((e) => e.$2).join('、')}',
+                  style: TextStyle(fontSize: 13, color: pal.colors.ink2),
+                ),
+                for (final (v, label) in legacyPending)
+                  _MiniBtn(
+                    pal: pal,
+                    label: '采用$label旧 Key',
+                    onTap: () {
+                      _local.setAiKey(legacyMap[v]!, v, _profileId);
+                      setState(() {
+                        if (v == _provider) _aiKey.text = legacyMap[v]!;
+                      });
+                      _toast('已采用旧 $label Key');
+                    },
+                  ),
+              ],
+            ),
+          ),
         const SizedBox(height: 14),
         _Btn(
           pal: pal,
           label: _savingAi ? '保存中…' : '保存',
           full: true,
           enabled: !_savingAi,
-          onTap: () async {
-            if (_savingAi) return;
-            setState(() {
-              _savingAi = true;
-              _aiKeys[_provider] = _aiKey.text.trim();
-              _aiModels[_provider] = _aiModel.text.trim();
-            });
-            await Future<void>.microtask(() {});
-            if (!mounted) return;
-            setState(() => _savingAi = false);
-            // 后端设置保存未接入：原站保存失败兜底文案（本机内存已留存）
-            _toast('保存失败');
-          },
+          onTap: () => _saveAi(),
         ),
       ],
     );
-  }
-
-  void _changeAppearance(String fontSize, String theme) {
-    setState(() {
-      _fontSize = fontSize;
-      _theme = theme;
-    });
-    final prefs = widget.preferences;
-    if (prefs != null) {
-      // 外观即时生效；preferences 无「跟随系统/小」档位，取最接近档（见清单 P1）
-      prefs.setDark(
-        theme == 'dark' ||
-            (theme == 'system' &&
-                MediaQuery.platformBrightnessOf(context) == Brightness.dark),
-      );
-      prefs.setSize(switch (fontSize) {
-        'large' => FontSize.large,
-        _ => FontSize.standard,
-      });
-    }
-    // 防抖 300ms 后提示已保存（原站同款）
-    _appearTimer?.cancel();
-    _appearTimer = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) _toast('已保存');
-    });
   }
 
   Widget _subAppearance(_Pal pal) => Column(
@@ -2277,7 +3068,7 @@ class _ProfilePageState extends State<ProfilePage>
                 style: TextStyle(fontSize: 15, color: pal.colors.ink),
               ),
               Text(
-                '0.0 MB',
+                '$_cacheMB MB',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
@@ -2295,17 +3086,7 @@ class _ProfilePageState extends State<ProfilePage>
           full: true,
           ghost: !_confirmClear,
           danger: _confirmClear,
-          onTap: () {
-            if (!_confirmClear) {
-              setState(() => _confirmClear = true);
-              return;
-            }
-            setState(() {
-              _confirmClear = false;
-              _modelList = null;
-            });
-            _toast('已清理');
-          },
+          onTap: _clearCache,
         ),
         const SizedBox(height: 16),
         _SafeNote(pal: pal, marginTop: 0, text: '危险区', textColor: Tokens.red),
@@ -2332,25 +3113,7 @@ class _ProfilePageState extends State<ProfilePage>
           ghost: !_confirmWipe,
           danger: _confirmWipe,
           enabled: !_wiping,
-          onTap: () async {
-            if (!_confirmWipe) {
-              setState(() => _confirmWipe = true);
-              return;
-            }
-            if (_wipePw.text.trim().isEmpty) {
-              _toast('请输入所有者密码');
-              return;
-            }
-            if (_wiping) return;
-            setState(() {
-              _wiping = true;
-              _confirmWipe = false;
-            });
-            await Future<void>.microtask(() {});
-            if (!mounted) return;
-            setState(() => _wiping = false);
-            _toast('清空失败');
-          },
+          onTap: _wipeAll,
         ),
       ],
     );
@@ -2380,7 +3143,7 @@ class _ProfilePageState extends State<ProfilePage>
                       'Linverse',
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: pal.colors.ink,
                       ),
                     ),
@@ -2402,14 +3165,15 @@ class _ProfilePageState extends State<ProfilePage>
                 Text(
                   '版本',
                   style: TextStyle(
+                    fontFamily: 'NotoSansSC',
                     fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: pal.colors.ink,
                   ),
                 ),
                 const Spacer(),
                 Text(
-                  'v0.5.0',
+                  'v$_appVersion',
                   style: TextStyle(fontSize: 14, color: pal.colors.ink2),
                 ),
               ],
@@ -2489,22 +3253,7 @@ class _ProfilePageState extends State<ProfilePage>
                 : '设置账号密码',
             full: true,
             enabled: !_savingAcctPw,
-            onTap: () async {
-              if (_newAcctPw.text.trim().length < 8) {
-                _toast('密码至少 8 位');
-                return;
-              }
-              if (_acctPwSet && _curAcctPw.text.trim().isEmpty) {
-                _toast('请输入当前密码');
-                return;
-              }
-              if (_savingAcctPw) return;
-              setState(() => _savingAcctPw = true);
-              await Future<void>.microtask(() {});
-              if (!mounted) return;
-              setState(() => _savingAcctPw = false);
-              _toast('设置失败');
-            },
+            onTap: _saveAcctPw,
           ),
           if (_acctPwSet) ...[
             const SizedBox(height: 8),
@@ -2514,18 +3263,7 @@ class _ProfilePageState extends State<ProfilePage>
               full: true,
               ghost: true,
               enabled: !_clearingAcctPw,
-              onTap: () async {
-                if (_curAcctPw.text.trim().isEmpty) {
-                  _toast('请输入当前密码');
-                  return;
-                }
-                if (_clearingAcctPw) return;
-                setState(() => _clearingAcctPw = true);
-                await Future<void>.microtask(() {});
-                if (!mounted) return;
-                setState(() => _clearingAcctPw = false);
-                _toast('清除失败');
-              },
+              onTap: _clearAcctPw,
             ),
           ],
         ]),
@@ -2563,28 +3301,7 @@ class _ProfilePageState extends State<ProfilePage>
                 : '设置所有者密码',
             full: true,
             enabled: !_savingDangerPw,
-            onTap: () async {
-              if (!_pwSet) {
-                _toast('请先设置访问密码，再设置所有者密码');
-                return;
-              }
-              if (_newDanger.text.trim().length < 8) {
-                _toast('密码至少 8 位');
-                return;
-              }
-              if (_savingDangerPw) return;
-              setState(() {
-                _savingDangerPw = true;
-                _dangerPwErr = '';
-              });
-              await Future<void>.microtask(() {});
-              if (!mounted) return;
-              setState(() {
-                _savingDangerPw = false;
-                _dangerPwErr = '操作失败';
-              });
-              _toast('设置失败');
-            },
+            onTap: _saveDangerPw,
           ),
           gateErr(_dangerPwErr),
           note('验证所有者身份后，知识库入库、删除等管理操作会获得 30 分钟授权。', marginTop: 24),
@@ -2601,24 +3318,7 @@ class _ProfilePageState extends State<ProfilePage>
             label: _verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）',
             full: true,
             enabled: !_verifyingOwner,
-            onTap: () async {
-              if (_ownerVerifyPw.text.trim().isEmpty) {
-                _toast('请输入所有者密码');
-                return;
-              }
-              if (_verifyingOwner) return;
-              setState(() {
-                _verifyingOwner = true;
-                _ownerVerifyErr = '';
-              });
-              await Future<void>.microtask(() {});
-              if (!mounted) return;
-              setState(() {
-                _verifyingOwner = false;
-                _ownerVerifyErr = '操作失败';
-              });
-              _toast('所有者验证失败');
-            },
+            onTap: _verifyOwner,
           ),
           gateErr(_ownerVerifyErr),
           const SizedBox(height: 16),
@@ -2645,24 +3345,7 @@ class _ProfilePageState extends State<ProfilePage>
                 : '允许新账号注册',
             full: true,
             enabled: !_togglingSignup,
-            onTap: () async {
-              if (_signupPw.text.trim().isEmpty) {
-                _toast('请输入所有者密码');
-                return;
-              }
-              if (_togglingSignup) return;
-              setState(() {
-                _togglingSignup = true;
-                _signupErr = '';
-              });
-              await Future<void>.microtask(() {});
-              if (!mounted) return;
-              setState(() {
-                _togglingSignup = false;
-                _signupErr = '操作失败';
-              });
-              _toast('设置失败');
-            },
+            onTap: _toggleSignup,
           ),
           gateErr(_signupErr),
           const SizedBox(height: 16),
@@ -2693,28 +3376,7 @@ class _ProfilePageState extends State<ProfilePage>
                 : '设置访问密码',
             full: true,
             enabled: !_savingSitePw,
-            onTap: () async {
-              if (_newSitePw.text.trim().length < 8) {
-                _toast('密码至少 8 位');
-                return;
-              }
-              if (_pwSet && _sitePwDanger.text.trim().isEmpty) {
-                _toast('请输入所有者密码');
-                return;
-              }
-              if (_savingSitePw) return;
-              setState(() {
-                _savingSitePw = true;
-                _sitePwErr = '';
-              });
-              await Future<void>.microtask(() {});
-              if (!mounted) return;
-              setState(() {
-                _savingSitePw = false;
-                _sitePwErr = '操作失败';
-              });
-              _toast('设置失败');
-            },
+            onTap: _saveSitePw,
           ),
           gateErr(_sitePwErr),
         ]),
@@ -2877,8 +3539,9 @@ class _RowState extends State<_Row> {
                 Text(
                   widget.label,
                   style: TextStyle(
+                    fontFamily: 'NotoSansSC',
                     fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: pal.colors.ink,
                   ),
                 ),
@@ -2891,6 +3554,7 @@ class _RowState extends State<_Row> {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.end,
                           style: TextStyle(
+                            fontFamily: 'NotoSansSC',
                             fontSize: 14,
                             color: pal.colors.ink2,
                           ),
@@ -2947,6 +3611,7 @@ class _TopBar extends StatelessWidget {
                 title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                  fontFamily: 'NotoSansSC',
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: pal.colors.ink,
@@ -3014,7 +3679,7 @@ class _Btn extends StatelessWidget {
                 textAlign: alignLeft ? TextAlign.left : TextAlign.center,
                 style: TextStyle(
                   fontSize: 16,
-                  fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
                   color: fg,
                 ),
               ),
@@ -3063,7 +3728,7 @@ class _MiniBtn extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: color ?? pal.colors.blueDeep,
               ),
             ),
@@ -3086,7 +3751,7 @@ class _FieldLabel extends StatelessWidget {
       text,
       style: TextStyle(
         fontSize: 13,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
         color: pal.colors.ink2,
       ),
     ),
@@ -3237,7 +3902,7 @@ class _Seg extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: v == value ? pal.colors.blueDeep : pal.colors.ink2,
                     ),
                   ),
@@ -3281,42 +3946,6 @@ class _SafeNote extends StatelessWidget {
         color: textColor ?? pal.colors.ink2,
       ),
       child: child ?? Text(text ?? ''),
-    ),
-  );
-}
-
-/// .empty：padding 56/24、64 圆 blue-soft + sparkle 30、文案 14 ink3
-class _Empty extends StatelessWidget {
-  const _Empty({required this.pal, required this.text});
-  final _Pal pal;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
-    child: Column(
-      children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: pal.blueSoft,
-          ),
-          child: Icon(
-            Icons.auto_awesome_outlined,
-            size: 30,
-            color: pal.colors.blue,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, color: pal.colors.ink3),
-        ),
-        const SizedBox(height: 14),
-      ],
     ),
   );
 }

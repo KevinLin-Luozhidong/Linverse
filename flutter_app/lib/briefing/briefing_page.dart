@@ -259,7 +259,7 @@ class _BriefingPageState extends State<BriefingPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: on ? colors.blueDeep : colors.ink2,
                 ),
               ),
@@ -474,7 +474,7 @@ class _NewsViewState extends State<_NewsView> {
                   '共 $total 条',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: colors.ink3,
                   ),
                 ),
@@ -533,7 +533,7 @@ class _NewsViewState extends State<_NewsView> {
           label,
           style: TextStyle(
             fontSize: 13,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: on ? Colors.white : colors.ink2,
           ),
         ),
@@ -668,7 +668,7 @@ class _NewsViewState extends State<_NewsView> {
                                 '原文 ↗',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                   color: colors.blueDeep,
                                 ),
                               ),

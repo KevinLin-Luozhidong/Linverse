@@ -97,7 +97,11 @@ class FakeAssistant extends UnavailableAssistantRepository {
   }
 
   @override
-  Future<void> saveMistake(String conversationId, String messageId) async {
+  Future<void> saveMistake(
+    String conversationId,
+    String messageId, {
+    String? subject,
+  }) async {
     check();
     mistake = (conversationId, messageId);
   }

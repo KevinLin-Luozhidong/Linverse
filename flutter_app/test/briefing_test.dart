@@ -255,7 +255,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('晨读精选'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-tabbar')), findsOneWidget);
     expect(find.text('AI助手'), findsOneWidget);
     expect(find.text('学习工具'), findsOneWidget);
     expect(find.text('个人中心'), findsOneWidget);

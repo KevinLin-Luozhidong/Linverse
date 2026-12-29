@@ -171,7 +171,7 @@ void main() {
     expect(jsonDecode(fake.calls.last.body!)['known'], isFalse);
   });
 
-  test('知识库：后端书名与 catalog 交集、PDF 字节源', () async {
+  test('知识库：后端书名保留、白名单带 PDF 字节源', () async {
     final repo = HttpKbRepository(client);
     fake.reply({
       'books': [
@@ -180,10 +180,12 @@ void main() {
       ],
     });
     final books = await repo.books();
-    expect(books, hasLength(1));
-    expect(books.single.pages, 259);
+    expect(books, hasLength(2));
+    expect(books.first.pages, 259);
+    expect(books.last.title, '不存在的书');
+    expect(books.last.pages, 0);
     fake.reply([37, 80, 68, 70]); // %PDF
-    final bytes = await books.single.source.load();
+    final bytes = await books.first.source.load();
     expect(bytes, [37, 80, 68, 70]);
     expect(fake.calls.last.uri, contains('/api/kb/pdf?book='));
   });
@@ -216,12 +218,7 @@ void main() {
         'date': '2026-12-28',
         'weekday': '周日',
         'foot': '页脚',
-        'hero': {
-          'place': '汕头',
-          'condition': '晴',
-          'temp_c': 20,
-          'sub': '适合出门',
-        },
+        'hero': {'place': '汕头', 'condition': '晴', 'temp_c': 20, 'sub': '适合出门'},
         'tiles': <Object>[],
         'forecast': <Object>[],
         'advice': <Object>[],

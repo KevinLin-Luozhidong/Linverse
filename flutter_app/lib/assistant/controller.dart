@@ -6,7 +6,7 @@ import '../platform/image_attachment.dart';
 import 'models.dart';
 import 'repository.dart';
 
-enum ReplyState { streaming, complete, stopped, failed }
+enum ReplyState { streaming, typing, complete, stopped, failed }
 
 class AssistantTurn {
   AssistantTurn._start(AssistantRequest request)
@@ -29,7 +29,16 @@ class AssistantTurn {
 
   String get question => message?.question ?? request!.question;
   String get modelName => message?.modelName ?? request!.model.name;
-  String get answer => message?.answer ?? _partial.toString();
+
+  /// 打字机中只露已打出的部分（原站 TypeMsg text.slice(0, n)）；
+  /// 全文在 message.answer，复制/分享/存错题仍用全文。
+  int _typed = 0;
+  String get answer {
+    final full = message?.answer ?? _partial.toString();
+    return state == ReplyState.typing
+        ? full.substring(0, _typed.clamp(0, full.length))
+        : full;
+  }
 }
 
 class AssistantController extends ChangeNotifier {
@@ -134,11 +143,19 @@ class AssistantController extends ChangeNotifier {
             citations: event.citations,
             candidates: event.candidates,
             sources: event.sources,
+            citationStatus: event.citationStatus,
           );
           turn._partial.clear();
           turn._request = null;
           libraryRevision++;
-          _finish(ReplyState.complete);
+          if (event.typewriter) {
+            // 整段回落回答走打字机（原站 TypeMsg 6 字/28ms）；
+            // 流式回答直接 complete，无打字机、无直接回答。
+            _finish(ReplyState.typing);
+            _startTyping(turn);
+          } else {
+            _finish(ReplyState.complete);
+          }
       }
     }
 
@@ -166,6 +183,49 @@ class AssistantController extends ChangeNotifier {
     _active!.state = state;
     _cancel();
     notifyListeners();
+  }
+
+  final _typingTimers = <AssistantTurn, Timer>{};
+
+  void _startTyping(AssistantTurn turn) {
+    _typingTimers[turn]?.cancel();
+    _typingTimers[turn] = Timer.periodic(const Duration(milliseconds: 28), (
+      timer,
+    ) {
+      if (_disposed || turn.state != ReplyState.typing) {
+        timer.cancel();
+        _typingTimers.remove(turn);
+        return;
+      }
+      turn._typed += 6;
+      if (turn._typed >= (turn.message?.answer.length ?? 0)) {
+        skipTyping(turn);
+      } else {
+        notifyListeners();
+      }
+    });
+  }
+
+  /// 直接回答：跳过打字机显全文（原站 onSkip setN(text.length)）。
+  void skipTyping(AssistantTurn turn) {
+    if (turn.state != ReplyState.typing) return;
+    _typingTimers.remove(turn)?.cancel();
+    turn._typed = turn.message?.answer.length ?? 0;
+    turn.state = ReplyState.complete;
+    notifyListeners();
+  }
+
+  void _cancelTyping() {
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
+    _typingTimers.clear();
+    for (final turn in turns) {
+      if (turn.state == ReplyState.typing) {
+        turn._typed = turn.message?.answer.length ?? 0;
+        turn.state = ReplyState.complete;
+      }
+    }
   }
 
   void stop() {
@@ -201,6 +261,7 @@ class AssistantController extends ChangeNotifier {
     };
     if (!_disposed) {
       _cancel();
+      _cancelTyping();
       conversationId = id;
       favoriteId = item is AssistantFavorite ? item.id : null;
       turns
@@ -221,6 +282,7 @@ class AssistantController extends ChangeNotifier {
       }
       if (!_disposed && ids.contains(favorites ? favoriteId : conversationId)) {
         _cancel();
+        _cancelTyping();
         conversationId = favoriteId = null;
         turns.clear();
       }
@@ -239,6 +301,7 @@ class AssistantController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancel();
+    _cancelTyping();
     super.dispose();
   }
 }

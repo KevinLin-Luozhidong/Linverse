@@ -33,7 +33,8 @@ abstract final class AppTheme {
       navigationRailTheme: const NavigationRailThemeData(
         backgroundColor: Colors.transparent,
       ),
-      fontFamilyFallback: const ['NotoSansSC'],
+      fontFamily: 'NotoSansSC',
+      fontFamilyFallback: const ['NotoSansSC', 'Roboto'],
       // 原站 .tabbar/.tab：64 高、玻璃底、无选中药丸，选中蓝+600，未选 ink3，11px
       navigationBarTheme: NavigationBarThemeData(
         height: Tokens.tabHeight,
@@ -57,7 +58,7 @@ abstract final class AppTheme {
                 ? colors.blue
                 : colors.ink3,
             fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w600
+                ? FontWeight.w700
                 : FontWeight.normal,
           ),
         ),

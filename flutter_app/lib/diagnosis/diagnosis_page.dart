@@ -7,34 +7,86 @@ import '../formula/formula.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import 'explain.dart';
 import 'repository.dart';
+import 'textbook.dart';
+
+export 'explain.dart';
+export 'textbook.dart';
+
+/// 「让 X 讲讲」点击回调：参数是预填的完整问题
+/// （[diagnosisExplainQuestion]，原站 askGpt 长句，含教材页码）。
+///
+/// 宿主行为契约（原站 App.tsx:47-50 + Assistant.tsx:525-529）：
+/// 切到 AI 助手并把问题预填进输入框——已有草稿时用
+/// [appendDiagnosisExplainDraft] 追加在草稿后、不覆盖；
+/// 不自动发送，用户确认再发；每次点击都要重新预填
+/// （原站 nonce 递增，同一问题连点也追加一次）；
+/// 诊断页状态保留（原站 tab 常驻挂载、display 显隐，
+/// 切回来结果页还在），宿主不要 pop/替换掉诊断页。
+typedef DiagnosisExplainCallback = void Function(String question);
+
+/// 「看教材第 n 页」/先修链接点击回调：参数已按原站口径算好
+/// 浮层标题与 PDF 页码（[DiagnosisTextbookRequest.overlayTitle] /
+/// [DiagnosisTextbookRequest.pdfPage]），宿主据此 push PDF 浮层
+/// （标题原样用 overlayTitle，initialPage 用 pdfPage，
+/// bookPage/lastBookPage/offset 一并传给查看器），
+/// 不要再自己拼标题或加偏移。关闭浮层回诊断结果页，
+/// 诊断状态不丢（原站 pdfView 只是本页覆盖层）。
+typedef DiagnosisOpenTextbookCallback = void Function(
+  DiagnosisTextbookRequest request,
+);
 
 /// 查漏补缺：逐项对照原站 frontend/src/pages/Diagnosis.tsx 与 styles.css
 /// .diag-*（2223-2348）。选学科 → 12 题整卷作答 → 提交判分 → 薄弱点。
 ///
 /// repository 数据模型已与原站 Diag* 对齐（subjects/books、history、
 /// start 按书、submit 判分、weakPoints 教材信息）；无数据不编造，
-/// 未接入走原站空态 E-24。「看教材第 N 页」需宿主注入 onOpenTextbook
-/// （PDF 查看器不在本页），未注入时不渲染该按钮，登记 P1。
+/// 未接入走原站空态 E-24。
+///
+/// 「看教材第 n 页」/先修链接按原站出现条件渲染（页码非空且该书
+/// 在 KB_PDF 白名单里，见 textbook.dart），与宿主有没有注入
+/// [DiagnosisPage.onOpenTextbook] 无关；点击把算好的
+/// [DiagnosisTextbookRequest] 交给宿主开 PDF 浮层，宿主必须接线，
+/// 未接线时按钮在但点不动（不许再靠不渲染掩盖未接线）。
 class DiagnosisPage extends StatefulWidget {
   const DiagnosisPage({
     super.key,
     this.repository = const UnavailableDiagnosisRepository(),
-    required this.modelName,
+    this.askModel,
+    this.modelName,
     required this.onExplain,
     this.onOpenTextbook,
   });
 
   final DiagnosisRepository repository;
 
-  /// 「让 X 讲讲」的 X：每次 build 现读，模型切换后跟着变，不写死。
-  final String modelName;
+  /// 「让 X 讲讲」的当前模型（供应商/存的模型名/深度思考），
+  /// 按钮名按原站口径实时算（[DiagnosisAskModel.displayName]）；
+  /// 宿主在模型/深度思考/自定义模型名变化时重建本页即可，
+  /// 本页 State（答题/结果）不因重建丢失。
+  final DiagnosisAskModel? askModel;
 
-  /// 「让 X 讲讲」预填的完整问题（原站 askGpt 长句，含教材页码）。
-  final ValueChanged<String> onExplain;
+  /// 旧接线兼容：宿主直接传算好的按钮名。传了 [askModel] 时
+  /// 以 askModel 为准；宿主改传 askModel 后此字段可删。
+  /// 两者都没传时按原站最终兜底显示「AI」。
+  final String? modelName;
 
-  /// 「看教材第 N 页」/先修链接：宿主打开 PDF 查看器；未注入不渲染按钮。
-  final void Function(String book, int page)? onOpenTextbook;
+  /// 「让 X 讲讲」点击：见 [DiagnosisExplainCallback] 契约
+  /// （切助手追加草稿、不自动发、诊断状态保留）。
+  final DiagnosisExplainCallback onExplain;
+
+  /// 「看教材第 n 页」/先修链接点击：见
+  /// [DiagnosisOpenTextbookCallback] 契约（宿主开 PDF 浮层）。
+  final DiagnosisOpenTextbookCallback? onOpenTextbook;
+
+  /// 「让 X 讲讲」按钮里的 X（每次 build 现读，不写死）。
+  String get askModelName {
+    final ask = askModel;
+    if (ask != null) return ask.displayName;
+    final name = modelName?.trim() ?? '';
+    return name.isNotEmpty ? name : 'AI';
+  }
 
   @override
   State<DiagnosisPage> createState() => _DiagnosisPageState();
@@ -464,7 +516,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                         '返回',
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                           color: colors.ink,
                         ),
                       ),
@@ -959,10 +1011,16 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
 
   void _askExplain(DiagWeakPoint w) {
     // 原站 askGpt 预填长句（含教材页码），不只传知识点名。
-    final where = w.page != null ? '（《${w.book}》第${w.page}页）' : '（《${w.book}》）';
-    widget.onExplain(
-      '请按教材讲解知识点：${w.name}$where。我刚做查漏补缺题没答对，请讲清概念、易错点，再出一道类似的练习题让我试试。',
-    );
+    // 本页不改任何状态：切助手/追加草稿/不自动发归宿主，
+    // 诊断结果原样保留，切回来还在（见回调契约）。
+    widget.onExplain(diagnosisExplainQuestion(w));
+  }
+
+  void _openTextbook(String book, int page) {
+    // 出现条件已保证该书在 KB_PDF 白名单里，请求必非空；
+    // 标题/PDF 页码在请求里算好，宿主原样开浮层。
+    final request = diagnosisTextbookRequest(book, page);
+    if (request != null) widget.onOpenTextbook?.call(request);
   }
 
   Widget _weakCard(GlassPalette colors, DiagWeakPoint w) {
@@ -1007,16 +1065,22 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                     Text('先修也要看看：', style: metaStyle),
                     for (final (pi, pre) in w.prerequisites.indexed) ...[
                       if (pi > 0) Text('、', style: metaStyle),
-                      if (pre.page != null && widget.onOpenTextbook != null)
-                        GestureDetector(
-                          onTap: () =>
-                              widget.onOpenTextbook!(pre.book, pre.page!),
-                          child: Text(
-                            '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
-                            style: metaStyle.copyWith(
-                              color: colors.blueDeep,
-                              decoration: TextDecoration.underline,
-                              decorationColor: colors.blueDeep,
+                      // 原站先修链接条件（Diagnosis.tsx:324）：
+                      // 有页码且该书有原书 PDF 才成链接，否则纯文本。
+                      if (pre.page != null && diagnosisHasTextbookPdf(pre.book))
+                        Semantics(
+                          button: true,
+                          label:
+                              '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
+                          child: GestureDetector(
+                            onTap: () => _openTextbook(pre.book, pre.page!),
+                            child: Text(
+                              '${pre.name}${pre.book != w.book ? '（《${pre.book}》第 ${pre.page} 页）' : '（第 ${pre.page} 页）'}',
+                              style: metaStyle.copyWith(
+                                color: colors.blueDeep,
+                                decoration: TextDecoration.underline,
+                                decorationColor: colors.blueDeep,
+                              ),
                             ),
                           ),
                         )
@@ -1035,16 +1099,18 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (w.page != null && widget.onOpenTextbook != null)
+                  // 原站看教材条件（Diagnosis.tsx:337）：
+                  // 有页码且该书有原书 PDF 才显，无 PDF 不显。
+                  if (w.page != null && diagnosisHasTextbookPdf(w.book))
                     _MiniBtn(
                       colors: colors,
                       icon: _IconKind.book,
                       label: '看教材第 ${w.page} 页',
-                      onTap: () => widget.onOpenTextbook!(w.book, w.page!),
+                      onTap: () => _openTextbook(w.book, w.page!),
                     ),
                   _MiniBtn(
                     colors: colors,
-                    label: '让 ${widget.modelName} 讲讲',
+                    label: '让 ${widget.askModelName} 讲讲',
                     onTap: () => _askExplain(w),
                   ),
                 ],
@@ -1108,7 +1174,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 '${res.weakPoints.isEmpty ? '，全对，这一块很扎实' : '，${res.weakPoints.length} 个知识点要补'}',
                 style: const TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   height: 1.6,
                   color: Colors.white,
                 ),
@@ -1283,7 +1349,7 @@ class _BookChip extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: active ? colors.blueDeep : colors.ink2,
               ),
             ),
@@ -1414,7 +1480,7 @@ class _Btn extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: ghost ? colors.blueDeep : Colors.white,
                 ),
               ),
@@ -1465,7 +1531,7 @@ class _MiniBtn extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: colors.blueDeep,
                 ),
               ),

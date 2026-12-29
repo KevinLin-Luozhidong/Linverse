@@ -5,19 +5,26 @@ import 'package:flutter/material.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../api/api_client.dart' show ApiError;
 import 'pack_row.dart';
+import 'pronunciation.dart';
 import 'repository.dart';
 
 // 原站对照：frontend/src/pages/Dictionary.tsx（查词/生词本两子板块）
 // + styles.css .dict-sec/.work-head/.toolbar-row/.search-box/.dict-card/
 // .hist-item/.review-card/.sec-title，桌面 ≥1024 两栏 7fr/5fr 且两个
 // .seg 都隐藏（styles.css .dict-sec .seg{display:none}，P-24 桌面图证实）。
-// 仓库接口缺：多义项/词形/同反义词/搭配/发音、查词历史、打卡、删生词——
-// 历史用本次会话真实查词记录；打卡/删除无接口时走原站失败 toast，不假成功。
+// 结果卡全字段（义项/词形/同反义词/搭配/顶层例句/发音）、查词历史
+// （错误+重试/清除调后端）、每日打卡（真接口+已打卡禁用）已接真实仓储；
+// 后端当前不下发 antonyms/phrases、audioUrl 恒空、synonyms 恒空，
+// 字段缺失如实不渲染，不编造。删生词仍无仓储接口，走原站失败 toast。
 
 class DictionaryPage extends StatefulWidget {
-  const DictionaryPage({super.key, required this.repository});
+  const DictionaryPage({super.key, required this.repository, this.player});
   final DictionaryRepository repository;
+
+  /// 发音播放器（缺省平台实现：Web audioUrl/speechSynthesis）。
+  final PronunciationPlayer? player;
 
   @override
   State<DictionaryPage> createState() => _DictionaryPageState();
@@ -50,13 +57,31 @@ class _DictionaryPageState extends State<DictionaryPage> {
   String? _delWord;
   String? _delBusyWord;
   bool _checkinBusy = false;
+  bool _checkinDone = false;
   bool _joining = false;
   final _optimisticJoined = <String>{};
 
-  // 本次会话查词历史/缓存（原站走服务端+localStorage，接口未给，见文件头）
-  final _history = <({String word, DateTime at})>[];
+  // 查词历史走服务端（原站 getWordHistory）；缓存为本次会话查过的词
+  // （原站 localStorage 离线缓存，Flutter 会话内保留，登记 P1）
+  List<WordHistoryItem> _history = const [];
+  String _historyError = '';
+  int _listEpoch = 0; // 写操作后旧 GET 作废（原站 listEpoch）
   final _cache = <String, DictionaryEntry>{};
   bool _clearBusy = false;
+
+  PronunciationPlayer get _player => widget.player ?? _platformPlayer;
+  late final PronunciationPlayer _platformPlayer = createPronunciationPlayer();
+  DictionaryExtras? get _extras => widget.repository is DictionaryExtras
+      ? widget.repository as DictionaryExtras
+      : null;
+
+  String _errText(Object e, String fallback) {
+    if (e is ApiError) {
+      final message = e.message?.trim();
+      if (message != null && message.isNotEmpty) return message;
+    }
+    return fallback;
+  }
 
   final _packKey = GlobalKey();
   String _toast = '';
@@ -82,6 +107,39 @@ class _DictionaryPageState extends State<DictionaryPage> {
       () => setState(() => _queryFocused = _queryFocus.hasFocus),
     );
     _loadVocab();
+    _loadHistory();
+    _loadCheckin();
+  }
+
+  Future<void> _loadHistory() async {
+    final extras = _extras;
+    if (extras == null) {
+      if (mounted) setState(() => _historyError = '历史加载失败');
+      return;
+    }
+    final epoch = _listEpoch;
+    setState(() => _historyError = '');
+    try {
+      final history = await extras.wordHistory();
+      if (mounted && epoch == _listEpoch) {
+        setState(() => _history = history);
+      }
+    } catch (_) {
+      if (mounted && epoch == _listEpoch) {
+        setState(() => _historyError = '历史加载失败');
+      }
+    }
+  }
+
+  Future<void> _loadCheckin() async {
+    final extras = _extras;
+    if (extras == null || _checkinDone) return;
+    try {
+      final done = await extras.checkedInToday();
+      if (mounted && done) setState(() => _checkinDone = true);
+    } catch (_) {
+      // 查不到已打卡状态不弹错：按钮保持可打卡，服务端打卡幂等
+    }
   }
 
   @override
@@ -113,7 +171,8 @@ class _DictionaryPageState extends State<DictionaryPage> {
     while (_cache.length > 200) {
       _cache.remove(_cache.keys.first);
     }
-    _history.insert(0, (word: word, at: DateTime.now()));
+    // 原站查词成功后 loadHistory() 拉服务端历史
+    _loadHistory();
   }
 
   Future<void> _search([String? word, DictionarySource? source]) async {
@@ -176,13 +235,13 @@ class _DictionaryPageState extends State<DictionaryPage> {
         );
         if (!latest()) return;
         if (online == null) {
-          fail('请求失败');
+          fail('查词失败');
           return;
         }
         succeed(online, record: true);
         _showToast('离线包里没有这个词，已用在线词典');
-      } catch (_) {
-        fail('请求失败');
+      } catch (e) {
+        fail(_errText(e, '查词失败'));
       }
       return;
     }
@@ -195,7 +254,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
       if (!latest()) return;
       if (entry == null) throw StateError('not found');
       succeed(entry, record: true);
-    } catch (_) {
+    } catch (e) {
       if (!latest()) return;
       // 在线失败回落：已下载离线词库 → 本地缓存 → 报错
       if (_packInstalled) {
@@ -218,7 +277,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
       if (cached != null) {
         succeed(cached, cacheHit: true);
       } else {
-        fail('请求失败');
+        fail(_errText(e, '查词失败'));
       }
     }
   }
@@ -250,7 +309,12 @@ class _DictionaryPageState extends State<DictionaryPage> {
       if (!mounted) return;
       // 包状态以 watchPack 事件为准；事件已到 Installed 才报完成
       if (_packInstalled) {
-        _showToast('离线词典下载完成');
+        final pack = _pack;
+        _showToast(
+          pack is Installed && pack.count != null
+              ? '离线词典下载完成，共 ${pack.count} 词'
+              : '离线词典下载完成',
+        );
         if (_query.text.trim().isNotEmpty) {
           _search(_query.text.trim(), DictionarySource.offline);
         }
@@ -282,7 +346,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
       _showToast('已经在生词本里了');
       return;
     }
-    if (result.definition.trim().isEmpty) {
+    if (result.saveMeaning.trim().isEmpty && result.definition.trim().isEmpty) {
       _showToast('暂无可保存释义');
       return;
     }
@@ -379,13 +443,59 @@ class _DictionaryPageState extends State<DictionaryPage> {
   }
 
   Future<void> _checkin() async {
-    if (_checkinBusy) return;
-    setState(() => _checkinBusy = true);
-    await Future<void>.delayed(Duration.zero);
-    if (!mounted) return;
-    setState(() => _checkinBusy = false);
-    // 仓库无打卡接口：原站失败文案，不假装已打卡
-    _showToast('打卡失败');
+    if (_checkinBusy || _checkinDone) return;
+    final extras = _extras;
+    if (extras == null) {
+      _showToast('打卡失败');
+      return;
+    }
+    // 原站乐观更新：点了立刻变已打卡，失败回滚
+    setState(() {
+      _checkinBusy = true;
+      _checkinDone = true;
+    });
+    try {
+      await extras.checkin();
+      if (mounted) _showToast('打卡成功');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _checkinDone = false);
+        _showToast(_errText(e, '打卡失败'));
+      }
+    } finally {
+      if (mounted) setState(() => _checkinBusy = false);
+    }
+  }
+
+  Future<void> _clearHistory() async {
+    if (_clearBusy) return;
+    final extras = _extras;
+    if (extras == null) {
+      _showToast('清除失败');
+      return;
+    }
+    setState(() => _clearBusy = true);
+    try {
+      await extras.clearWordHistory();
+      _listEpoch++;
+      if (!mounted) return;
+      setState(() => _history = const []);
+      _showToast('历史已清除');
+    } catch (e) {
+      if (mounted) _showToast(_errText(e, '清除失败'));
+    } finally {
+      if (mounted) setState(() => _clearBusy = false);
+    }
+  }
+
+  /// 原站 new Date(createdAt).toLocaleDateString()：用户浏览器 zh-CN
+  /// 即 2026/12/29。Flutter App 未设 locale（恒 en），跟随 locale 会
+  /// 变成 12/29/2026 与原站不一致，故按 zh-CN 格式输出；App 以后
+  /// 接 locale 时这里应改跟随（登记 P1）。
+  String _historyDate(DateTime? at) {
+    if (at == null) return '';
+    final local = at.toLocal();
+    return '${local.year}/${local.month}/${local.day}';
   }
 
   // ---------- 查词栏 ----------
@@ -441,6 +551,17 @@ class _DictionaryPageState extends State<DictionaryPage> {
             ),
           ),
         if (result != null && !_searching) _resultCard(result, colors),
+        if (_historyError.isNotEmpty)
+          DictSafeNote(
+            color: Tokens.red,
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('$_historyError，'),
+                DictMiniBtn(label: '重试', onTap: _loadHistory),
+              ],
+            ),
+          ),
         if (_history.isNotEmpty) ...[
           _secTitle(
             colors,
@@ -455,18 +576,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
               label: _clearBusy ? '清除中…' : '清除历史',
               color: Tokens.red,
               fontSize: 12,
-              onTap: _clearBusy
-                  ? null
-                  : () async {
-                      setState(() => _clearBusy = true);
-                      await Future<void>.delayed(Duration.zero);
-                      if (!mounted) return;
-                      setState(() {
-                        _history.clear();
-                        _clearBusy = false;
-                      });
-                      _showToast('历史已清除');
-                    },
+              onTap: _clearBusy ? null : _clearHistory,
             ),
           ),
           for (final item in _history.take(20))
@@ -486,7 +596,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
                     ),
                   ),
                   Text(
-                    '${item.at.month}/${item.at.day}/${item.at.year}',
+                    _historyDate(item.createdAt),
                     style: TextStyle(fontSize: 12, color: colors.ink3),
                   ),
                 ],
@@ -572,7 +682,9 @@ class _DictionaryPageState extends State<DictionaryPage> {
         children: [
           if (pack is Installed) ...[
             Text(
-              '✓ 离线词典包已下载（断网可用）',
+              pack.count != null
+                  ? '✓ 离线词典包已下载（${pack.count} 词，断网可用）'
+                  : '✓ 离线词典包已下载（断网可用）',
               style: TextStyle(fontSize: 13, color: colors.ink2),
             ),
             Padding(
@@ -612,6 +724,51 @@ class _DictionaryPageState extends State<DictionaryPage> {
     );
   }
 
+  // 词性简写（原站 POS_SHORT：完整英文词 → 标准缩写）
+  static const _posShort = {
+    'noun': 'n.',
+    'verb': 'v.',
+    'adjective': 'adj.',
+    'adverb': 'adv.',
+    'pronoun': 'pron.',
+    'preposition': 'prep.',
+    'conjunction': 'conj.',
+    'interjection': 'interj.',
+    'article': 'art.',
+    'exclamation': 'excl.',
+    'numeral': 'num.',
+    'determiner': 'det.',
+  };
+
+  String _shortPos(String pos) {
+    final trimmed = pos.trim();
+    if (trimmed.isEmpty) return '';
+    return _posShort[trimmed.toLowerCase()] ?? trimmed;
+  }
+
+  /// .dict-sec-h：13px/700 ink2、margin 14px 0 6px
+  Widget _dictSecH(GlassPalette colors, String text) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 6),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: colors.ink2,
+      ),
+    ),
+  );
+
+  /// .tag 行（同义词/反义词）：tag margin 6px 6px 0 0
+  Widget _tagRow(List<String> tags) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [for (final tag in tags) DictTag(tag)],
+    ),
+  );
+
   Widget _resultCard(DictionaryEntry result, GlassPalette colors) {
     final phonetic = result.phonetic.trim();
     final phoneticText = phonetic.isEmpty
@@ -619,6 +776,13 @@ class _DictionaryPageState extends State<DictionaryPage> {
         : phonetic.startsWith('/')
         ? phonetic
         : '/$phonetic/';
+    // 原站 ▶ 出现条件：音标行内且（audioUrl 或 speechSynthesis 可用）
+    final showPlay =
+        phoneticText.isNotEmpty &&
+        (result.audioUrl.isNotEmpty || _player.speechAvailable);
+    final hasMeaningExamples = result.meanings.any(
+      (m) => m.examples.isNotEmpty,
+    );
     return DictMsgIn(
       child: GlassSurface(
         tier: GlassTier.g2Pseudo,
@@ -660,21 +824,46 @@ class _DictionaryPageState extends State<DictionaryPage> {
                       phoneticText,
                       style: TextStyle(fontSize: 14, color: colors.ink2),
                     ),
-                    const SizedBox(width: 8),
-                    // 原站 ▶ 播放发音（audio/TTS）；接口无音频，按钮保留待接入
-                    Semantics(
-                      label: '播放发音',
-                      button: true,
-                      child: DictMiniBtn(
-                        label: '▶',
-                        fontSize: 13,
-                        onTap: () {},
+                    if (showPlay) ...[
+                      const SizedBox(width: 8),
+                      Semantics(
+                        label: '播放发音',
+                        button: true,
+                        child: DictMiniBtn(
+                          label: '▶',
+                          fontSize: 13,
+                          onTap: () async {
+                            try {
+                              await _player.play(
+                                word: result.word,
+                                audioUrl: result.audioUrl,
+                              );
+                            } catch (_) {
+                              // 原站播放失败无提示，静默
+                            }
+                          },
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-            if (result.definition.isNotEmpty)
+            // 词形变化：tag 行，margin 8px 0、tag 间距 6
+            if (result.wordForms.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final form in result.wordForms) _FormTag(form, colors),
+                  ],
+                ),
+              ),
+            if (result.meanings.isNotEmpty)
+              for (final meaning in result.meanings)
+                _meaningRow(meaning, colors)
+            else if (result.definition.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
@@ -686,18 +875,24 @@ class _DictionaryPageState extends State<DictionaryPage> {
                   ),
                 ),
               ),
-            if (result.example.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 14, bottom: 6),
-                child: Text(
-                  '例句',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: colors.ink2,
+            // 顶层例句：义项里没例句时才显示（原站旧格式兼容）
+            if (result.examples.isNotEmpty && !hasMeaningExamples) ...[
+              _dictSecH(colors, '例句'),
+              for (final example in result.examples)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Text(
+                    example,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.65,
+                      color: colors.ink2,
+                    ),
                   ),
                 ),
-              ),
+            ] else if (result.meanings.isEmpty &&
+                result.example.isNotEmpty) ...[
+              _dictSecH(colors, '例句'),
               Padding(
                 padding: const EdgeInsets.only(bottom: 5),
                 child: Text(
@@ -709,6 +904,45 @@ class _DictionaryPageState extends State<DictionaryPage> {
                   ),
                 ),
               ),
+            ],
+            if (result.synonyms.isNotEmpty) ...[
+              _dictSecH(colors, '同义词'),
+              _tagRow(result.synonyms),
+            ],
+            if (result.antonyms.isNotEmpty) ...[
+              _dictSecH(colors, '反义词'),
+              _tagRow(result.antonyms),
+            ],
+            if (result.phrases.isNotEmpty) ...[
+              _dictSecH(colors, '常用搭配'),
+              for (final phrase in result.phrases)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: phrase.phrase,
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.65,
+                            fontWeight: FontWeight.w700,
+                            color: colors.ink,
+                          ),
+                        ),
+                        if (phrase.zh.isNotEmpty)
+                          TextSpan(
+                            text: '  ${phrase.zh}',
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.65,
+                              color: colors.ink2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
             Padding(
               padding: const EdgeInsets.only(top: 14),
@@ -729,6 +963,91 @@ class _DictionaryPageState extends State<DictionaryPage> {
     );
   }
 
+  /// .dict-meaning：flex gap8、margin-bottom8、15px/1.65；
+  /// .dict-pos 芯片 + 中英释义（zh 在前，en 以 · 接 ink3 13px）+
+  /// 义项例句 .dict-ex（en 行 + zh 行 ink2 13px）。
+  Widget _meaningRow(DictMeaning meaning, GlassPalette colors) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.blue.withValues(alpha: dark ? .14 : .12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _shortPos(meaning.pos),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: colors.blueDeep,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    style: TextStyle(
+                      fontSize: 15,
+                      height: 1.65,
+                      color: colors.ink,
+                    ),
+                    children: [
+                      if (meaning.zh.isNotEmpty) ...[
+                        TextSpan(text: meaning.zh),
+                        if (meaning.en.isNotEmpty)
+                          TextSpan(
+                            text: ' · ${meaning.en}',
+                            style: TextStyle(fontSize: 13, color: colors.ink3),
+                          ),
+                      ] else
+                        TextSpan(text: meaning.en),
+                    ],
+                  ),
+                ),
+                for (final example in meaning.examples)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 5),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          example.en,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.65,
+                            color: colors.ink2,
+                          ),
+                        ),
+                        if (example.zh.isNotEmpty)
+                          Text(
+                            example.zh,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.65,
+                              color: colors.ink2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------- 生词本栏 ----------
   Widget _vocabColumn() {
     final colors = Tokens.palette(context);
@@ -739,9 +1058,13 @@ class _DictionaryPageState extends State<DictionaryPage> {
         Padding(
           padding: const EdgeInsets.only(top: 12),
           child: DictBtn(
-            label: _checkinBusy ? '打卡中…' : '每日打卡',
+            label: _checkinDone
+                ? '✓ 今日已打卡'
+                : _checkinBusy
+                ? '打卡中…'
+                : '每日打卡',
             expand: true,
-            onTap: _checkinBusy ? null : _checkin,
+            onTap: _checkinDone || _checkinBusy ? null : _checkin,
           ),
         ),
         _secTitle(colors, Text('到期复习（${due.length}）')),
@@ -1045,7 +1368,10 @@ class _DictionaryPageState extends State<DictionaryPage> {
                                 selected: _sub,
                                 onChanged: (index) {
                                   setState(() => _sub = index);
-                                  if (index == 1) _loadVocab();
+                                  if (index == 1) {
+                                    _loadVocab();
+                                    _loadCheckin();
+                                  }
                                 },
                               ),
                             ),
@@ -1079,6 +1405,42 @@ class _DictionaryPageState extends State<DictionaryPage> {
               DictToast(message: _toast, tick: _toastTick),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 词形变化 tag（原站 .tag 内 form + opacity .7 的 label）。
+class _FormTag extends StatelessWidget {
+  const _FormTag(this.form, this.colors);
+  final DictWordForm form;
+  final GlassPalette colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.blue.withValues(alpha: dark ? .14 : .12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text.rich(
+        TextSpan(
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: colors.blueDeep,
+          ),
+          children: [
+            TextSpan(text: form.form),
+            if (form.label.isNotEmpty)
+              TextSpan(
+                text: ' ${form.label}',
+                style: TextStyle(color: colors.blueDeep.withValues(alpha: .7)),
+              ),
+          ],
         ),
       ),
     );

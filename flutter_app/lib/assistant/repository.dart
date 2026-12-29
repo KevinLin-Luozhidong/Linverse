@@ -5,6 +5,10 @@ import 'dart:math' as math;
 import '../api/api_client.dart';
 import '../api/http_api_client.dart';
 import '../auth/repository.dart' show ProfileSessionStore;
+import '../kb/catalog.dart';
+import '../kb/file_save.dart';
+import '../kb/repository.dart' show HttpPdfSource, KbBook;
+import '../pdf/pdf_source.dart';
 import 'local_store.dart';
 import 'models.dart';
 
@@ -18,7 +22,15 @@ abstract interface class AssistantRepository {
   Future<void> deleteConversations(Set<String> ids);
   Future<void> deleteFavorites(Set<String> ids);
   Future<void> favorite(String conversationId, String messageId);
-  Future<void> saveMistake(String conversationId, String messageId);
+
+  /// subject=科目 select 当前值（手选或引用推断默认）；传了就按它存，
+  /// 传「请选择科目」/非法科目如实失败（原站 toast 请先选择科目）。
+  /// 不传时按引用书名推断（旧调用兼容），推不出同样失败。
+  Future<void> saveMistake(
+    String conversationId,
+    String messageId, {
+    String? subject,
+  });
   Stream<AssistantEvent> ask(AssistantRequest request);
 }
 
@@ -46,7 +58,11 @@ class UnavailableAssistantRepository implements AssistantRepository {
   @override
   Future<void> favorite(String conversationId, String messageId) => _fail();
   @override
-  Future<void> saveMistake(String conversationId, String messageId) => _fail();
+  Future<void> saveMistake(
+    String conversationId,
+    String messageId, {
+    String? subject,
+  }) => _fail();
   @override
   Stream<AssistantEvent> ask(AssistantRequest request) =>
       Stream.value(const AssistantError(AssistantFailure.unavailable));
@@ -140,16 +156,19 @@ class _AskFailure implements Exception {
 /// - 我的模型是原站固定四行（Assistant.tsx MODELS：DeepSeek/
 ///   Gemini/OpenAI/自定义），自定义名按设置 aiEndpoint 推断
 ///   （api.ts deriveCustomName），本地存过名字优先。
-/// - 存错题走 POST /mistakes（原站 createMistake），科目按引用
-///   书名推断（原站 inferMistakeSubject + 手选下拉，Flutter 暂无
-///   手选 UI，推不出如实失败不静默归科，登记 P1）。
+/// - 存错题走 POST /mistakes（原站 createMistake），科目 select
+///   当前值（手选优先、引用推断作默认）经 saveMistake(subject:)
+///   真正传入；未选（请选择科目）如实失败不静默归科；
+/// - 引用 pdf 按原站 KB_PDF 书名表（kb/catalog 33 本）构造：
+///   在表内且有 JSON client 时给真实 HttpPdfSource（GET
+///   /api/kb/pdf?book=，Range 查阅）+偏移+lastBookPage，表外
+///   才暂无 PDF；信息来源按原站 splitWebSources 从正文末尾拆。
 ///
 /// 未接能力（请求模型无对应字段，不静默冒充）：
 /// - historyMsgs 多轮历史、directAnswerTo 语义、status 状态文案、
 ///   notice/searchError/thinkSeconds 等 done 附带信息无 UI 通道，
 ///   notice 只保留在 [lastNotice] 供集成线取用；
-/// - 自填 Key 未接线（aiKeyFor 未注入）：选我的模型提问时后端
-///   拿不到用户 Key，与原站行为有差，登记 P1 待设置线。
+/// - 自填 Key/模型名由生产装配从 SettingsLocal 注入。
 class HttpAssistantRepository extends UnavailableAssistantRepository {
   HttpAssistantRepository({
     required this.transport,
@@ -160,6 +179,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     this.aiKeyFor,
     this.modelNameFor,
     this.searchKey,
+    this.onSiteLocked,
     this.timeout = const Duration(seconds: 120),
     this.client,
     this.sessionStore,
@@ -197,6 +217,10 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   final String? Function(String modelId)? aiKeyFor;
   final String? Function(String modelId)? modelNameFor;
   final String? Function()? searchKey;
+
+  /// ask/upload 回 need_site_password 时通知宿主弹访问密码门
+  /// （原站 api.ts linverse:site-locked）。
+  final void Function()? onSiteLocked;
 
   /// 单次请求总超时（上传、流式、回落各自计时），原站 120 秒。
   final Duration timeout;
@@ -287,17 +311,23 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
             question = content is String ? content : '';
           } else if (row['role'] == 'assistant') {
             final meta = row['metadata'];
-            final refs = row['kbRefs'] ?? (meta is Map ? meta['kbRefs'] : null);
-            final candidates =
-                row['kbCandidates'] ??
-                (meta is Map ? meta['kbCandidates'] : null);
+            // 原站 openConv 还原口径：kbRefs 优先 metadata 数组、
+            // 否则顶层；kbCandidates/citationStatus 只认 metadata。
+            final refs = (meta is Map && meta['kbRefs'] is List)
+                ? meta['kbRefs']
+                : row['kbRefs'];
+            final candidates = meta is Map ? meta['kbCandidates'] : null;
+            final status = meta is Map ? meta['citationStatus'] : null;
+            final answer = content is String ? content : '';
             final message = AssistantMessage(
               id: '${row['id'] ?? out.length}',
               question: question,
-              answer: content is String ? content : '',
+              answer: answer,
               modelName: '',
               citations: _citations(refs),
-              candidates: _candidates(candidates),
+              candidates: _citations(candidates),
+              sources: splitWebSources(answer)?.sources ?? const [],
+              citationStatus: status is String ? status : null,
             );
             question = '';
             _seen['$conversationId/${message.id}'] = message;
@@ -436,38 +466,62 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   }
 
   @override
-  Future<void> saveMistake(String conversationId, String messageId) =>
-      _guard(() async {
-        final pid = await _pid();
-        final message = await _lookup(conversationId, messageId);
-        // 原站科目：引用书名只认出一种科目才作默认，认不出请用户
-        // 手选且不静默归数学。Flutter 暂无手选下拉，认不出如实失败。
-        const subjects = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治'];
-        final found = {
-          for (final citation in message.citations)
-            for (final subject in subjects)
-              if (citation.book.contains(subject)) subject,
-        };
-        if (found.length != 1) {
-          lastErrorMessage = '请先选择科目';
-          throw AssistantFailure.failed;
+  Future<void> saveMistake(
+    String conversationId,
+    String messageId, {
+    String? subject,
+  }) => _guard(() async {
+    final pid = await _pid();
+    final message = await _lookup(conversationId, messageId);
+    const subjects = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治'];
+    // 手选/默认科目真正传入就按它存；未选或非法不静默归科
+    // （原站 saveToMistakes：请选择科目 → toast 请先选择科目）。
+    // 不传 subject 的旧调用按引用书名推断（别称思想政治/
+    // 道德与法治→政治），只认出一种才存，推不出同样失败。
+    var chosen = subject?.trim();
+    if (chosen == null) {
+      const aliases = <(String, String)>[
+        ('数学', '数学'),
+        ('物理', '物理'),
+        ('化学', '化学'),
+        ('英语', '英语'),
+        ('生物', '生物'),
+        ('语文', '语文'),
+        ('历史', '历史'),
+        ('地理', '地理'),
+        ('思想政治', '政治'),
+        ('道德与法治', '政治'),
+        ('政治', '政治'),
+      ];
+      final found = <String>{};
+      for (final citation in message.citations) {
+        for (final (alias, name) in aliases) {
+          if (citation.book.contains(alias)) {
+            found.add(name);
+            break;
+          }
         }
-        await _api.post(
-          '/mistakes',
-          body: {
-            'profileId': pid,
-            'subject': found.single,
-            'questionText': message.question.isEmpty
-                ? '（AI 问答）'
-                : message.question,
-            'questionImageUrl': '',
-            'answerText': message.answer,
-            'answerImageUrl': '',
-            'reason': '',
-            'mastered': false,
-          },
-        );
-      });
+      }
+      chosen = found.length == 1 ? found.single : null;
+    }
+    if (chosen == null || !subjects.contains(chosen)) {
+      lastErrorMessage = '请先选择科目';
+      throw AssistantFailure.failed;
+    }
+    await _api.post(
+      '/mistakes',
+      body: {
+        'profileId': pid,
+        'subject': chosen,
+        'questionText': message.question.isEmpty ? '（AI 问答）' : message.question,
+        'questionImageUrl': '',
+        'answerText': message.answer,
+        'answerImageUrl': '',
+        'reason': '',
+        'mastered': false,
+      },
+    );
+  });
 
   // ---- 我的模型（原站 Assistant.tsx MODELS 固定四行） ----
 
@@ -723,6 +777,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       final json = _tryJson(bytes);
       if (status == 401) {
         final code = json?['error'];
+        if (code == 'need_site_password') onSiteLocked?.call();
         throw _AskFailure(
           code == 'need_site_password'
               ? '请输入访问密码'
@@ -769,8 +824,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
 
     AssistantDone doneEvent(
       AssistantRequest request,
-      Map<String, Object?> json,
-    ) {
+      Map<String, Object?> json, {
+      bool typewriter = false,
+    }) {
       final answer = json['answer'];
       final conversationId = json['conversationId'];
       if (answer is! String || answer.trim().isEmpty) {
@@ -789,7 +845,11 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
           'local:$conversationId:'
           '${DateTime.now().microsecondsSinceEpoch}:${_messageSeq++}';
       final citations = _citations(json['kbRefs']);
-      final candidates = _candidates(json['kbCandidates']);
+      final candidates = _citations(json['kbCandidates']);
+      final status = json['citationStatus'];
+      final citationStatus = status is String ? status : null;
+      // 信息来源不是后端字段：原站从正文末尾拆（splitWebSources）。
+      final sources = splitWebSources(answer)?.sources ?? const <WebSource>[];
       // 正文留底：收藏（本地）/存错题只拿 id 来取，不调服务端
       // 消息接口（后端 done 不带 messageId，本地临时 ID 只供本机）。
       _seen['$conversationId/$messageId'] = AssistantMessage(
@@ -799,6 +859,8 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         modelName: request.model.name,
         citations: citations,
         candidates: candidates,
+        sources: sources,
+        citationStatus: citationStatus,
       );
       return AssistantDone(
         conversationId: conversationId,
@@ -806,6 +868,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         text: answer,
         citations: citations,
         candidates: candidates,
+        sources: sources,
+        citationStatus: citationStatus,
+        typewriter: typewriter,
       );
     }
 
@@ -813,6 +878,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       final json = _tryJson(bytes);
       final code = json?['error'];
       if (status == 401 && code == 'need_site_password') {
+        onSiteLocked?.call();
         return const _AskFailure('请输入访问密码', auth: true);
       }
       final message = json?['message'];
@@ -1001,7 +1067,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         if (json == null) {
           throw const _AskFailure('请求失败');
         }
-        finish(doneEvent(request, json));
+        finish(doneEvent(request, json, typewriter: true));
       } on _AskFailure catch (failure) {
         if (!cancelled) {
           fail(failure);
@@ -1044,75 +1110,93 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     }
   }
 
-  static List<VerifiedCitation> _citations(Object? refs) {
-    if (refs is! List) {
-      return const [];
-    }
-    final out = <VerifiedCitation>[];
+  /// KbRef 解析（流式 done 与历史 metadata 同口径）：结构化字段
+  /// chapter/section/page_start/page_end/sourceNo/faq 全保留；
+  /// 展示去重照原站 dedupeKbRefs（书/章/节/起止页，空白规范化）。
+  /// pdf 照原站 KB_PDF 书名表：表内 33 本给真实数据源，表外 null
+  /// （暂无 PDF）；无 JSON client（测试构造）同样 null，不编造。
+  List<KbCitation> _citations(Object? refs) {
+    if (refs is! List) return const [];
+    final out = <KbCitation>[];
     final seen = <String>{};
     for (final ref in refs) {
-      if (ref is! Map) {
-        continue;
-      }
+      if (ref is! Map) continue;
       final book = ref['book'];
-      if (book is! String || book.trim().isEmpty) {
-        continue;
-      }
+      if (book is! String || book.trim().isEmpty) continue;
+      String text(Object? v) => v is String ? v : '';
+      final chapter = text(ref['chapter']);
+      final section = text(ref['section']);
       final page = _page(ref['page_start']);
-      // 展示去重口径与原站 dedupeKbRefs 一致：书/章/节/起止页。
+      final pageEnd = ref['page_end'] == null
+          ? null
+          : _page(ref['page_end'], fallback: page);
+      String norm(String v) => v.replaceAll(RegExp(r'\s+'), ' ').trim();
       final key =
-          '$book|${ref['chapter']}|${ref['section']}|'
-          '$page|${_page(ref['page_end'], fallback: page)}';
-      if (seen.add(key)) {
-        out.add(
-          VerifiedCitation(book: book, page: page, excerpt: _refText(ref)),
-        );
-      }
+          '${norm(book)}|${norm(chapter)}|${norm(section)}|'
+          '$page|${pageEnd ?? page}';
+      if (!seen.add(key)) continue;
+      final sourceNo = ref['sourceNo'];
+      out.add(
+        KbCitation(
+          book: book,
+          page: page,
+          chapter: chapter,
+          section: section,
+          pageEnd: pageEnd,
+          sourceNo: sourceNo is num ? sourceNo.toInt() : null,
+          faq: ref['faq'] == true,
+          pdf: _pdfFor(book),
+          lastBookPage: _catalogBook(book)?.pages,
+        ),
+      );
     }
     return out;
   }
 
-  static List<UnverifiedCandidate> _candidates(Object? refs) {
-    if (refs is! List) {
-      return const [];
+  static KbBook? _catalogBook(String book) {
+    for (final meta in kbCatalog) {
+      if (meta.title == book) return meta;
     }
-    final out = <UnverifiedCandidate>[];
-    final seen = <String>{};
-    for (final ref in refs) {
-      if (ref is! Map) {
-        continue;
+    return null;
+  }
+
+  PdfBook? _pdfFor(String book) {
+    final meta = _catalogBook(book);
+    final api = client;
+    if (meta == null || api == null) return null;
+    return PdfBook(
+      offset: meta.offset,
+      source: HttpPdfSource(api, book),
+      download: () => _downloadPdf(api, book),
+    );
+  }
+
+  /// 与 kb 仓储同口径：download=1 计限额，超限 limited；
+  /// 原生无保存通道先报 unavailable，不白扣限额。
+  Future<DownloadResult> _downloadPdf(HttpApiClient api, String book) async {
+    if (!canSaveDownload) return DownloadResult.unavailable;
+    final bytes;
+    try {
+      bytes = await api.getBytes(
+        '/kb/pdf?book=${Uri.encodeQueryComponent(book)}&download=1',
+      );
+    } on ApiError catch (e) {
+      final message = e.message ?? '';
+      if (message.contains('300') ||
+          message.contains('上限') ||
+          message.contains('够多')) {
+        return DownloadResult.limited;
       }
-      final book = ref['book'];
-      if (book is! String || book.trim().isEmpty) {
-        continue;
-      }
-      final page = _page(ref['page_start']);
-      final key =
-          '$book|${ref['chapter']}|${ref['section']}|'
-          '$page|${_page(ref['page_end'], fallback: page)}';
-      if (seen.add(key)) {
-        out.add((title: book, excerpt: _refText(ref)));
-      }
+      return DownloadResult.failed;
+    } catch (_) {
+      return DownloadResult.failed;
     }
-    return out;
+    final saved = await saveDownloadedFile('$book.pdf', bytes);
+    return saved ? DownloadResult.saved : DownloadResult.unavailable;
   }
 
   static int _page(Object? value, {int fallback = 0}) =>
       value is num ? value.toInt() : int.tryParse('$value') ?? fallback;
-
-  static String _refText(Map<dynamic, dynamic> ref) {
-    final parts = [
-      for (final key in ['chapter', 'section'])
-        if (ref[key] is String && (ref[key] as String).trim().isNotEmpty)
-          (ref[key] as String).trim(),
-    ];
-    final start = _page(ref['page_start']);
-    final end = _page(ref['page_end'], fallback: start);
-    if (start > 0) {
-      parts.add(end > start ? '第 $start–$end 页' : '第 $start 页');
-    }
-    return parts.join(' · ');
-  }
 }
 
 /// SSE 分块解析：字节流可任意切分（含多字节 UTF-8 跨块），

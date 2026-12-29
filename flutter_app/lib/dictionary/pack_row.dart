@@ -142,7 +142,7 @@ class DictSeg extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: index == selected ? colors.blueDeep : colors.ink2,
                     ),
                   ),
@@ -203,7 +203,7 @@ class DictBtn extends StatelessWidget {
           softWrap: false,
           style: TextStyle(
             fontSize: 16,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: fg,
           ),
         ),
@@ -249,7 +249,7 @@ class DictMiniBtn extends StatelessWidget {
         softWrap: false,
         style: TextStyle(
           fontSize: fontSize,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: color ?? colors.blueDeep,
         ),
       ),
@@ -282,7 +282,7 @@ class DictTag extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: colors.blueDeep,
         ),
       ),

@@ -136,7 +136,7 @@ void main() {
     expect(fake.requests.single.deepThinking, isTrue);
     expect(fake.requests.single.webSearch, isTrue);
     await tester.label('个人中心');
-    expect(fake.cancellations, 1);
+    expect(fake.cancellations, 0); // 切 tab 常驻显隐，不取消流式
   });
 
   testWidgets('390 宽多行输入避开键盘，流式长文切到宽屏保持订阅', (tester) async {
@@ -176,8 +176,7 @@ void main() {
     fake.streams.single.add(const AssistantToken('乙'));
     await tester.pump();
     expect(find.text('甲乙'), findsOneWidget);
-    // 直接回答只在流式中出现，点跳过后收起。
-    await tester.label('直接回答');
+    // 原站流式中没有直接回答；它只在整段回落打字机中出现。
     expect(find.text('直接回答'), findsNothing);
     fake.streams.single.add(const AssistantError(AssistantFailure.interrupted));
     await tester.pumpAndSettle();
@@ -275,23 +274,16 @@ void main() {
         conversationId: 'one',
         messageId: 'answer',
         text: raw,
-        citations: [
-          VerifiedCitation(
-            book: '数学必修一',
-            page: 52,
-            excerpt: '第一章 · 集合 · 第 52 页',
-          ),
+        citationStatus: 'unverified',
+        candidates: [
+          KbCitation(book: '物理必修一', chapter: '第二章', section: '牛顿定律', page: 3),
         ],
-        candidates: [(title: '物理必修一', excerpt: '第二章 · 牛顿定律 · 第 3 页')],
         sources: [(title: '资料站', url: 'https://example.invalid/lesson')],
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text(raw), findsOneWidget);
-    expect(find.text('参考课本'), findsOneWidget);
-    expect(find.text('已核验'), findsNothing);
-    expect(find.text('数学必修一'), findsOneWidget);
-    expect(find.text('第一章 · 集合 · 第52页'), findsOneWidget);
+    expect(find.text('参考课本'), findsNothing);
     expect(find.text('物理必修一'), findsNothing);
     expect(find.text('信息来源'), findsOneWidget);
     expect(find.text('https://example.invalid/lesson'), findsOneWidget);
@@ -309,7 +301,7 @@ void main() {
     await tester.ask('原题');
     fake.streams.single.add(const AssistantToken('原回答'));
     await tester.pump();
-    expect(find.text('直接回答'), findsOneWidget);
+    expect(find.text('直接回答'), findsNothing);
     fake.streams.single.add(done);
     await tester.pumpAndSettle();
     expect(find.text('直接回答'), findsNothing);
@@ -388,7 +380,7 @@ void main() {
     expect(fake.deletions, isEmpty);
     await tester.inPane('确认删除');
     expect(fake.deletions.single, {'new'});
-    expect(fake.cancellations, 1);
+    expect(fake.cancellations, 1); // 删除当前会话取消流式
     await tester.inPane('管理');
     expect(find.text('全选'), findsOneWidget);
     expect(find.text('已选 0 个'), findsOneWidget);
@@ -493,7 +485,7 @@ void main() {
   testWidgets('桌面会话栏和导航栏并列，收起后保留消息，收藏列表刷新', (tester) async {
     fake.sessions.add(const ConversationSummary('one', '历史会话'));
     await tester.start(repository: fake, width: 1024);
-    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-sidebar')), findsOneWidget);
     expect(find.byType(LibraryPane), findsOneWidget);
     expect(find.byType(Drawer), findsNothing);
     await tester.inPane('历史会话');

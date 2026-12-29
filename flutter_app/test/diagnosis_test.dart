@@ -330,7 +330,9 @@ void main() {
           repository: fake,
           modelName: 'GPT',
           onExplain: (_) {},
-          onOpenTextbook: (book, page) => opened.add('$book|$page'),
+          onOpenTextbook: (request) => opened.add(
+            '${request.book}|${request.bookPage}|${request.overlayTitle}|${request.pdfPage}',
+          ),
         ),
       ),
     );
@@ -372,7 +374,8 @@ void main() {
     expect(find.text('集合的概念（第 3 页）'), findsOneWidget);
     expect(find.text('解析：2 的平方是 4'), findsWidgets);
     await tester.choose('看教材第 42 页');
-    expect(opened, ['人教A版高中数学必修第一册|42']);
+    // 浮层标题「{书名} · 第 {bookPage} 页」，PDF 页 = 42 + 偏移 7
+    expect(opened, ['人教A版高中数学必修第一册|42|人教A版高中数学必修第一册 · 第 42 页|49']);
   });
 
   group('HttpDiagnosisRepository 真实接口映射', () {

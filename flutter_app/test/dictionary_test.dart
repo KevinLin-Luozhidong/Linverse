@@ -8,7 +8,7 @@ import 'package:linverse_app/dictionary/repository.dart';
 
 const river = DictionaryEntry('river', '/ˈrɪvə/', '河流', 'The river flows.');
 
-class FakeDictionary implements DictionaryRepository {
+class FakeDictionary implements DictionaryRepository, DictionaryExtras {
   final words = <String, VocabularyWord>{};
   final calls = <DictionarySource>[];
   final packs = StreamController<OfflinePack>();
@@ -19,6 +19,38 @@ class FakeDictionary implements DictionaryRepository {
   bool saveFailure = false;
   int downloads = 0;
   int recoveries = 0;
+  List<WordHistoryItem> history = [];
+  bool historyFailure = false;
+  int historyLoads = 0;
+  int clearCalls = 0;
+  bool clearFailure = false;
+  bool checkedIn = false;
+  int checkins = 0;
+  bool checkinFailure = false;
+
+  @override
+  Future<List<WordHistoryItem>> wordHistory() async {
+    historyLoads++;
+    if (historyFailure) throw StateError('history');
+    return history;
+  }
+
+  @override
+  Future<void> clearWordHistory() async {
+    clearCalls++;
+    if (clearFailure) throw StateError('clear');
+    history = [];
+  }
+
+  @override
+  Future<void> checkin() async {
+    checkins++;
+    if (checkinFailure) throw StateError('checkin');
+    checkedIn = true;
+  }
+
+  @override
+  Future<bool> checkedInToday() async => checkedIn;
 
   @override
   Future<DictionaryEntry?> lookup(String query, DictionarySource source) async {
@@ -139,7 +171,7 @@ void main() {
     expect(fake.calls.last, DictionarySource.offline);
     fake.offlineFailure = true;
     await tester.tapLabel('查词');
-    expect(find.text('查词失败：请求失败'), findsOneWidget);
+    expect(find.text('查词失败：查词失败'), findsOneWidget);
     expect(find.text('离线词库'), findsNothing);
     expect(find.text('加入生词本'), findsNothing);
     // 词典页无返回钮（原站靠工具顶栏），系统返回回工具首页
@@ -211,10 +243,10 @@ void main() {
     await tester.settle();
     // 离线区按钮 + 包卡状态行同文案
     expect(find.text('下载中… 42%'), findsNWidgets(2));
-    fake.packs.add(const Installed('v3'));
+    fake.packs.add(const Installed('59000 词', count: 59000));
     await tester.settle();
-    expect(find.text('✓ 离线词典包已下载（断网可用）'), findsOneWidget);
-    expect(find.text('已下载（v3）'), findsOneWidget);
+    expect(find.text('✓ 离线词典包已下载（59000 词，断网可用）'), findsOneWidget);
+    expect(find.text('已下载（59000 词）'), findsOneWidget);
     fake.packs.add(const Corrupted());
     await tester.settle();
     expect(find.text('词库待接入'), findsOneWidget);

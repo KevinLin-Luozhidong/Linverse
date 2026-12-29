@@ -412,7 +412,7 @@ class _MathTab extends StatelessWidget {
                 name,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: on ? FontWeight.w600 : FontWeight.normal,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.normal,
                   color: on ? colors.blueDeep : colors.ink3,
                 ),
               ),

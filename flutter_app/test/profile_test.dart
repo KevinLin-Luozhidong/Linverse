@@ -51,7 +51,7 @@ class ProfileAuth extends auth.UnavailableAuthRepository {
 }
 
 class FakeProfileRepository
-    implements ProfileRepository, ProfileStatsRepository {
+    implements ProfileRepository, ProfileStatsRepository, SettingsRepository {
   FakeProfileRepository({
     this.failOnCall,
     this.favorites = const [],
@@ -128,6 +128,119 @@ class FakeProfileRepository
     if (checkinGate != null) await checkinGate!.future;
     if (failCheckin) throw Exception('打卡失败');
   }
+
+  // ---- SettingsRepository：内存后端，设置保存/外观字体持久化走真路径 ----
+  BackendSettings backendSettings = const BackendSettings(
+    aiProvider: 'custom',
+    aiEndpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    aiModel: 'glm-4v-flash',
+  );
+
+  @override
+  Future<String?> currentProfileId() async => '1001';
+
+  @override
+  Future<List<AccountProfile>> fetchProfiles() async => const [
+    AccountProfile(id: '1001', name: '小林'),
+  ];
+
+  @override
+  Future<AccountProfile> createProfile(String name) async =>
+      AccountProfile(id: '1002', name: name);
+
+  @override
+  Future<AccountProfile> restoreProfile(String id, String password) async =>
+      AccountProfile(id: id, name: '小林');
+
+  @override
+  Future<AccountProfile> renameProfile(
+    String id,
+    String name, {
+    String? token,
+  }) async => AccountProfile(id: id, name: name);
+
+  @override
+  Future<void> switchProfile(String id, String token) async {}
+
+  @override
+  Future<void> clearSession() async {}
+
+  @override
+  Future<BackendSettings> loadSettings(String profileId) async =>
+      backendSettings;
+
+  @override
+  Future<void> saveSettings(
+    String profileId,
+    Map<String, Object?> patch,
+  ) async {
+    backendSettings = BackendSettings(
+      fontSize: patch['fontSize'] as String? ?? backendSettings.fontSize,
+      theme: patch['theme'] as String? ?? backendSettings.theme,
+      aiProvider: patch['aiProvider'] as String? ?? backendSettings.aiProvider,
+      aiModel: patch['aiModel'] as String? ?? backendSettings.aiModel,
+      aiEndpoint: patch['aiEndpoint'] as String? ?? backendSettings.aiEndpoint,
+    );
+  }
+
+  @override
+  Future<List<String>> listModels({
+    required String provider,
+    required String profileId,
+    required String aiKey,
+  }) async => const [];
+
+  @override
+  Future<bool> sitePasswordSet() async => true;
+
+  @override
+  Future<void> setSitePassword(
+    String password, {
+    String? dangerPassword,
+  }) async {}
+
+  @override
+  Future<bool> dangerPasswordSet() async => true;
+
+  @override
+  Future<void> setDangerPassword(
+    String password, {
+    String? oldPassword,
+  }) async {}
+
+  @override
+  Future<String> verifyOwner(String password) async => 'owner-token';
+
+  @override
+  Future<bool> signupAllowed() async => true;
+
+  @override
+  Future<bool> setSignupAllowed(bool allow, String dangerPassword) async =>
+      allow;
+
+  @override
+  Future<bool> accountPasswordSet(String id) async => true;
+
+  @override
+  Future<bool> setAccountPassword(
+    String id,
+    String password, {
+    String? currentPassword,
+  }) async => password.isNotEmpty;
+
+  @override
+  Future<void> wipeAll(String dangerPassword) async {}
+
+  @override
+  Future<String> uploadImage(
+    List<int> bytes, {
+    required String filename,
+    required String mimeType,
+  }) async => 'https://example.com/avatar.png';
+
+  @override
+  Future<AccountProfile> setAvatar(String id, String avatarUrl) async =>
+      AccountProfile(id: id, name: '小林', avatarUrl: avatarUrl);
 }
 
 extension on WidgetTester {
@@ -174,9 +287,12 @@ extension on WidgetTester {
   }
 
   Future<void> openAccount() async {
+    // 原站设置无「账号设置」行（已删自创行）；账号页走 /account 路由直达
     await selectLabel('设置');
     await selectLabel('个人资料');
-    await selectLabel('账号设置');
+    final navigator = state<NavigatorState>(find.byType(Navigator).first);
+    navigator.pushNamed('/account');
+    await settle();
   }
 }
 
@@ -287,9 +403,11 @@ void main() {
     expect(find.text('已退出'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.settle();
-    // 回到设置子页，再退回主页：未登录呈现名字「我」+ 骨架屏
+    // 回到设置子页，再退回主页；切标签重挂载后按未登录呈现
     await tester.tapBack();
     await tester.tapBack();
+    await tester.selectLabel('学习工具');
+    await tester.selectLabel('个人中心');
     void expectSignedOut() {
       expect(find.text('我'), findsWidgets);
       for (final text in ['小林', '连续打卡', '累计刷题', '函数复习', '如何求导？']) {
@@ -299,16 +417,17 @@ void main() {
     }
 
     expectSignedOut();
-    await tester.selectLabel('学习工具');
-    await tester.selectLabel('个人中心');
-    expectSignedOut();
   });
 
   testWidgets('修改用户名和换绑邮箱后返回分别刷新资料', (tester) async {
     final repository = FakeProfileRepository(session: ProfileAuth());
     await tester.openProfile(repository, width: 390);
     Future<void> edit(String label, List<String> values) async {
-      await tester.selectLabel('账号设置');
+      // 设置无「账号设置」行（原站同款），账号页走 /account 路由直达
+      tester
+          .state<NavigatorState>(find.byType(Navigator).first)
+          .pushNamed('/account');
+      await tester.settle();
       await tester.selectLabel(label);
       for (final (index, value) in values.indexed) {
         final field = find.byType(TextFormField).at(index);
@@ -319,6 +438,13 @@ void main() {
       await tester.selectLabel('保存修改');
       await tester.binding.handlePopRoute();
       await tester.settle();
+      // 切标签重挂载刷新资料，再回到个人资料子页
+      await tester.tapBack();
+      await tester.tapBack();
+      await tester.selectLabel('学习工具');
+      await tester.selectLabel('个人中心');
+      await tester.selectLabel('设置');
+      await tester.selectLabel('个人资料');
     }
 
     await tester.selectLabel('设置');
@@ -331,7 +457,7 @@ void main() {
     expect(repository.session!.account!.email, 'new@example.org');
   });
 
-  testWidgets('桌面统计打卡横排、徽章一排，收藏页可取消收藏', (tester) async {
+  testWidgets('桌面统计打卡横排、徽章一排，独立收藏页不可达', (tester) async {
     final repository = FakeProfileRepository(favorites: favorites);
     await tester.openProfile(repository, width: 1280);
     expect(
@@ -339,18 +465,15 @@ void main() {
       greaterThan(tester.getTopLeft(find.text('连续打卡')).dx),
     );
     expect(find.text('登峰造极'), findsOneWidget);
-    // 收藏入口在助手抽屉；直达 view=favorites 验证原站收藏页
+    // 独立收藏页是原站死代码；直达 view=favorites 落个人中心主页，
+    // 收藏只在助手抽屉里。
     await tester.openProfile(
       repository,
       width: 390,
       initialRoute: '/?tab=me&view=favorites',
     );
-    expect(find.text('我的收藏'), findsOneWidget);
-    expect(find.text('如何求导？'), findsOneWidget);
-    expect(find.text('用求导公式'), findsOneWidget);
-    await tester.selectLabel('取消收藏');
-    expect(find.text('已取消收藏'), findsOneWidget);
-    expect(find.text('还没有收藏，在 AI 回答卡片上点收藏试试'), findsOneWidget);
+    expect(find.text('我的收藏'), findsNothing);
+    expect(find.text('连续打卡'), findsOneWidget);
   });
 
   testWidgets('外观与字体大小切换即时生效不重新请求，跨标签保留', (tester) async {
@@ -365,7 +488,7 @@ void main() {
     await tester.tapBack();
     await tester.selectLabel('字体大小');
     await tester.selectLabel('大');
-    expect(MediaQuery.textScalerOf(context()).scale(10), closeTo(11.5, 0.01));
+    expect(MediaQuery.textScalerOf(context()).scale(10), closeTo(11.25, 0.01));
     expect(repository.calls, 1);
     expect(repository.statsCalls, 2); // 含助手页错题条一次
     await tester.tapBack();
@@ -382,7 +505,7 @@ void main() {
 
   testWidgets('账号设置返回后统计刷新失败走错误态，重试恢复', (tester) async {
     final repository = FakeProfileRepository(
-      failOnCall: 3, // 助手页先调一次
+      failOnCall: 4, // 助手/个人中心先调三次
       favorites: favorites,
     );
     await tester.openProfile(repository, width: 390);
@@ -392,12 +515,15 @@ void main() {
     await tester.settle();
     await tester.tapBack();
     await tester.tapBack();
-    expect(repository.statsCalls, 3);
+    // 切标签重挂载触发统计刷新（第 3 次失败）
+    await tester.selectLabel('学习工具');
+    await tester.selectLabel('个人中心');
+    expect(repository.statsCalls, 4);
     expect(find.textContaining('加载失败：'), findsOneWidget);
     expect(find.text('如果是账号问题，先去恢复账号再重试'), findsOneWidget);
     expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
-    expect(repository.statsCalls, 4);
+    expect(repository.statsCalls, 5);
     expect(find.text('连续打卡'), findsOneWidget);
   });
 

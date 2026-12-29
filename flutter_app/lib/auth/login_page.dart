@@ -122,7 +122,7 @@ class _LoginState extends AuthState<LoginPage> {
                     '记住登录',
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: Tokens.palette(context).ink,
                     ),
                   ),

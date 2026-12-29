@@ -154,7 +154,7 @@ extension on WidgetTester {
   }
 
   void expectOnlyRoute(String name) {
-    final route = ModalRoute.of(element(find.byType(Scaffold)))!;
+    final route = ModalRoute.of(element(find.byType(Scaffold).last))!;
     expect(route.settings.name, name);
     expect(route.isFirst, isTrue);
   }
@@ -182,13 +182,9 @@ extension on WidgetTester {
 }
 
 void main() {
-  testWidgets('默认未接入；个人中心账号入口', (tester) async {
-    await tester.pumpWidget(const LinverseApp());
+  testWidgets('默认未接入；账号页直达入口', (tester) async {
+    await tester.pumpWidget(const LinverseApp(initialRoute: '/account'));
     await tester.settle();
-    await tester.tapLabel('个人中心');
-    await tester.tapLabel('设置');
-    await tester.tapLabel('个人资料');
-    await tester.tapLabel('账号设置');
     // 未接入走合理错误表达，不上屏「尚未接入」整屏
     expect(find.text('暂时无法读取账号。'), findsOneWidget);
     expect(find.text('重新读取'), findsOneWidget);
@@ -344,11 +340,8 @@ void main() {
     await tester.settle();
     tester.expectOnlyRoute('/login');
   });
-  testWidgets('从个人中心找回密码后系统返回进入登录页并清栈', (tester) async {
-    await tester.open('/?tab=me', FakeAuth());
-    await tester.tapLabel('设置');
-    await tester.tapLabel('个人资料');
-    await tester.tapLabel('账号设置');
+  testWidgets('从账号页找回密码后系统返回进入登录页并清栈', (tester) async {
+    await tester.open('/account', FakeAuth());
     await tester.tapLabel('去登录');
     await tester.tapLabel('忘记密码？');
     await tester.completeRecovery();
@@ -359,12 +352,10 @@ void main() {
   testWidgets('注入未登录账号，桌面显示学习装饰', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(LinverseApp(repository: FakeAuth()));
+    await tester.pumpWidget(
+      LinverseApp(repository: FakeAuth(), initialRoute: '/account'),
+    );
     await tester.settle();
-    await tester.tapLabel('个人中心');
-    await tester.tapLabel('设置');
-    await tester.tapLabel('个人资料');
-    await tester.tapLabel('账号设置');
     expect(find.byIcon(Icons.auto_stories_rounded), findsOneWidget);
     expect(find.text('AI 学习助手 · 33 本课本在库'), findsOneWidget);
     expect(find.text('请登录后管理账号。'), findsOneWidget);

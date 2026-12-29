@@ -15,7 +15,7 @@ class _Repo extends UnavailableAssistantRepository {
   final favs = <AssistantFavorite>[];
   final deletedFavs = <Set<String>>[];
   (String, String)? savedFav;
-  (String, String)? mistake;
+  (String, String, String?)? mistake;
   Completer<void>? mistakeDelay;
   String favQuestion = '';
   String favAnswer = '';
@@ -56,9 +56,13 @@ class _Repo extends UnavailableAssistantRepository {
   }
 
   @override
-  Future<void> saveMistake(String conversationId, String messageId) async {
+  Future<void> saveMistake(
+    String conversationId,
+    String messageId, {
+    String? subject,
+  }) async {
     await mistakeDelay?.future;
-    mistake = (conversationId, messageId);
+    mistake = (conversationId, messageId, subject);
   }
 }
 
@@ -68,6 +72,7 @@ class _Platform extends PlaceholderAdapter {
   Uri? opened;
   bool copyFails = false;
   bool shareUnsupported = false;
+  Object? shareError;
 
   @override
   Future<void> copyText(String text) async {
@@ -77,6 +82,7 @@ class _Platform extends PlaceholderAdapter {
 
   @override
   Future<void> shareText(String text) async {
+    if (shareError != null) throw shareError!;
     if (shareUnsupported) throw UnsupportedError('no share');
     shared = text;
   }
@@ -147,6 +153,8 @@ void main() {
     List<VerifiedCitation> citations = const [],
     List<UnverifiedCandidate> candidates = const [],
     List<WebSource> sources = const [],
+    String? citationStatus,
+    bool typewriter = false,
   }) async {
     repo.favQuestion = question;
     repo.favAnswer = answer;
@@ -161,6 +169,8 @@ void main() {
         citations: citations,
         candidates: candidates,
         sources: sources,
+        citationStatus: citationStatus,
+        typewriter: typewriter,
       ),
     );
     await tester.pumpAndSettle();
@@ -205,8 +215,17 @@ void main() {
     await pumpCard(tester);
     await complete(
       tester,
-      candidates: const [(title: '化学必修一', excerpt: '第一章 · 物质的量 · 第 5 页')],
+      candidates: const [
+        KbCitation(
+          book: '化学必修一',
+          chapter: '第一章',
+          section: '物质的量',
+          page: 5,
+          pageEnd: 5,
+        ),
+      ],
       sources: const [(title: '资料站', url: 'https://example.invalid/lesson')],
+      citationStatus: 'unverified',
     );
     expect(find.text('检索候选材料（未确认引用）'), findsOneWidget);
     expect(find.text('化学必修一'), findsNothing);
@@ -259,7 +278,7 @@ void main() {
     expect(find.text('存入中…'), findsOneWidget);
     repo.mistakeDelay!.complete();
     await tester.pumpAndSettle();
-    expect(repo.mistake, ('one', 'answer'));
+    expect(repo.mistake, ('one', 'answer', '物理'));
     expect(find.text('已存入错题本'), findsOneWidget);
 
     // 收藏 toggle：已收藏 ↔ 收藏，toast 逐字照原站。
@@ -286,7 +305,7 @@ void main() {
     expect(find.text('数学'), findsOneWidget);
     expect(find.text('请选择科目'), findsNothing);
     await tester.tapText('存入错题本');
-    expect(repo.mistake, ('one', 'answer'));
+    expect(repo.mistake, ('one', 'answer', '数学'));
     expect(find.text('已存入错题本'), findsOneWidget);
   });
 
@@ -309,30 +328,71 @@ void main() {
     platform.copyFails = true;
     await tester.tapText('分享');
     expect(find.text('分享失败'), findsOneWidget);
+
+    // Web 无 navigator.share 抛 TypeError 同样退回复制；
+    // 用户取消 AbortError 静默不复制不提示。
+    platform.copyFails = false;
+    platform.shareUnsupported = false;
+    platform.copied = null;
+    platform.shareError = StateError('navigator.share is not a function');
+    await tester.tapText('分享');
+    expect(platform.copied, '原回答');
+    expect(find.text('已复制，去别处粘贴分享'), findsOneWidget);
+    platform.copied = null;
+    platform.shareError = StateError('AbortError: Share canceled');
+    await tester.tapText('分享');
+    expect(platform.copied, isNull);
   });
 
-  testWidgets('直接回答只在流式中出现，跳过收起，完成后操作栏出现', (tester) async {
+  testWidgets('直接回答只在打字机中出现，跳过显全文；流式中无此按钮', (tester) async {
     await pumpCard(tester);
     chat.send('原题');
     await tester.pump();
-    repo.streams.last.add(const AssistantToken('部分回答'));
+    repo.streams.last.add(const AssistantToken('流式部分'));
     await tester.pump();
-    expect(find.text('部分回答'), findsOneWidget);
-    expect(find.text('直接回答'), findsOneWidget);
-    expect(find.text('复制'), findsNothing);
-    await tester.tapText('直接回答');
     expect(find.text('直接回答'), findsNothing);
     repo.streams.last.add(
       const AssistantDone(
         conversationId: 'one',
         messageId: 'answer',
-        text: '完整回答',
+        text: '流式完整回答',
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('完整回答'), findsOneWidget);
     expect(find.text('直接回答'), findsNothing);
     expect(find.text('复制'), findsOneWidget);
+
+    // 整段回落回答走打字机：6 字/28ms，未打完无操作栏/引用。
+    chat.send('第二问');
+    await tester.pump();
+    repo.streams.last.add(
+      const AssistantDone(
+        conversationId: 'one',
+        messageId: 'answer2',
+        text: '一二三四五六七八九十甲乙丙丁',
+        typewriter: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('直接回答'), findsOneWidget);
+    expect(find.text('一二三四五六七八九十甲乙丙丁'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 28));
+    expect(find.text('一二三四五六'), findsOneWidget);
+    await tester.tap(find.text('直接回答'));
+    await tester.pump();
+    expect(find.text('一二三四五六七八九十甲乙丙丁'), findsOneWidget);
+    expect(find.text('直接回答'), findsNothing);
+    expect(find.text('复制'), findsWidgets);
+  });
+
+  testWidgets('候选按 citationStatus 门控：verified 不展示候选块', (tester) async {
+    await pumpCard(tester);
+    await complete(
+      tester,
+      candidates: const [KbCitation(book: '化学必修一', page: 5)],
+      citationStatus: 'verified',
+    );
+    expect(find.text('检索候选材料（未确认引用）'), findsNothing);
   });
 
   testWidgets('错误态常驻报错文案，无重试行', (tester) async {

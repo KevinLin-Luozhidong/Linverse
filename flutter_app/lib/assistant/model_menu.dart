@@ -305,7 +305,7 @@ class _ModelMenuState extends State<ModelMenu> {
                       style: TextStyle(
                         color: colors.ink,
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

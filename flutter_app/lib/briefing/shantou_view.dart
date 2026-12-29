@@ -368,7 +368,7 @@ class _ShantouViewState extends State<ShantouView> {
                     name,
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: colors.ink,
                     ),
                   ),
@@ -744,7 +744,7 @@ class _ShantouViewState extends State<ShantouView> {
                         hero.place,
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                           color: Colors.white.withValues(alpha: .95),
                           shadows: shadow,
                         ),
@@ -769,7 +769,7 @@ class _ShantouViewState extends State<ShantouView> {
                               text: hero.condition,
                               style: const TextStyle(
                                 fontSize: 20,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             const TextSpan(
@@ -956,7 +956,7 @@ class _ShantouViewState extends State<ShantouView> {
                     tile.label,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: colors.ink2,
                     ),
                   ),
@@ -1003,7 +1003,7 @@ class _ShantouViewState extends State<ShantouView> {
                       tile.badge,
                       style: TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: isUv ? Colors.white : colors.blueDeep,
                       ),
                     ),
@@ -1120,7 +1120,7 @@ class _ShantouViewState extends State<ShantouView> {
                     item.name,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: colors.ink,
                     ),
                   ),
@@ -1175,7 +1175,7 @@ class _ShantouViewState extends State<ShantouView> {
                     option.label,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: metric == option ? Colors.white : colors.ink2,
                     ),
                   ),
@@ -1213,7 +1213,7 @@ class _ShantouViewState extends State<ShantouView> {
                     day.weekday,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: colors.ink,
                     ),
                   ),
@@ -1339,7 +1339,7 @@ class _ShantouViewState extends State<ShantouView> {
                           trip.theme,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: colors.blueDeep,
                           ),
                         ),
@@ -1491,7 +1491,7 @@ class _ShantouViewState extends State<ShantouView> {
                                 event.badge,
                                 style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                   color: colors.blueDeep,
                                 ),
                               ),

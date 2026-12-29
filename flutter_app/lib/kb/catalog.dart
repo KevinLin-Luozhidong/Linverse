@@ -35,3 +35,48 @@ const kbCatalog = [
   KbBook('人教版高中生物学选择性必修2 生物与环境', '生物学', '选择性必修2', 113, 9),
   KbBook('人教版高中生物学选择性必修3 生物技术与工程', '生物学', '选择性必修3', 117, 9),
 ];
+
+/// Kb.tsx KB_PDF 的 file/size（书名键逐字一致）。
+const kbPdfMeta = <String, ({String file, String size})>{
+  '人教A版高中数学必修第一册': (file: 'math-b1.pdf', size: '26.1MB'),
+  '人教A版高中数学必修第二册': (file: 'math-b2.pdf', size: '13.0MB'),
+  '人教版高中物理必修第一册': (file: 'phys-b1.pdf', size: '16.3MB'),
+  '人教版高中物理必修第二册': (file: 'phys-b2.pdf', size: '16.3MB'),
+  '人教版高中物理必修第三册': (file: 'phys-b3.pdf', size: '21.6MB'),
+  '人教版高中化学必修第一册': (file: 'chem-b1.pdf', size: '14.7MB'),
+  '人教版高中化学必修第二册': (file: 'chem-b2.pdf', size: '20.2MB'),
+  '人教版高中生物学必修1 分子与细胞': (file: 'bio-b1.pdf', size: '19.8MB'),
+  '人教版高中生物学必修2 遗传与进化': (file: 'bio-b2.pdf', size: '28.8MB'),
+  '人教版高中英语必修第一册': (file: 'eng-b1.pdf', size: '14.7MB'),
+  '人教版高中英语必修第二册': (file: 'eng-b2.pdf', size: '14.3MB'),
+  '人教版高中英语必修第三册': (file: 'eng-b3.pdf', size: '14.2MB'),
+  '人教版高中语文必修上册': (file: 'chin-b-shang.pdf', size: '6.4MB'),
+  '人教版高中语文必修下册': (file: 'chin-b-xia.pdf', size: '6.7MB'),
+  '人教版高中语文选择性必修上册': (file: 'chin-x-shang.pdf', size: '6.0MB'),
+  '人教版高中语文选择性必修中册': (file: 'chin-x-zhong.pdf', size: '7.5MB'),
+  '人教版高中语文选择性必修下册': (file: 'chin-x-xia.pdf', size: '5.2MB'),
+  '人教A版高中数学选择性必修第一册': (file: 'math-x1.pdf', size: '16.3MB'),
+  '人教A版高中数学选择性必修第二册': (file: 'math-x2.pdf', size: '13.2MB'),
+  '人教A版高中数学选择性必修第三册': (file: 'math-x3.pdf', size: '9.4MB'),
+  '人教版高中英语选择性必修第一册': (file: 'eng-x1.pdf', size: '12.8MB'),
+  '人教版高中英语选择性必修第二册': (file: 'eng-x2.pdf', size: '10.0MB'),
+  '人教版高中英语选择性必修第三册': (file: 'eng-x3.pdf', size: '12.7MB'),
+  '人教版高中英语选择性必修第四册': (file: 'eng-x4.pdf', size: '12.3MB'),
+  '人教版高中物理选择性必修第一册': (file: 'phys-x1.pdf', size: '10.4MB'),
+  '人教版高中物理选择性必修第二册': (file: 'phys-x2.pdf', size: '14.3MB'),
+  '人教版高中物理选择性必修第三册': (file: 'phys-x3.pdf', size: '12.3MB'),
+  '人教版高中化学选择性必修1 化学反应原理': (file: 'chem-x1.pdf', size: '12.3MB'),
+  '人教版高中化学选择性必修2 物质结构与性质': (file: 'chem-x2.pdf', size: '10.5MB'),
+  '人教版高中化学选择性必修3 有机化学基础': (file: 'chem-x3.pdf', size: '15.0MB'),
+  '人教版高中生物学选择性必修1 稳态与调节': (file: 'bio-x1.pdf', size: '21.8MB'),
+  '人教版高中生物学选择性必修2 生物与环境': (file: 'bio-x2.pdf', size: '28.1MB'),
+  '人教版高中生物学选择性必修3 生物技术与工程': (file: 'bio-x3.pdf', size: '38.6MB'),
+};
+
+/// 书名 → 封面 asset 路径（原站 kbCoverUrl 同口径：file 换 .jpg）；
+/// 不在 KB_PDF 白名单的书返回 null，页面走原站 fallback 封面。
+String? kbCoverAsset(String title) {
+  final meta = kbPdfMeta[title];
+  if (meta == null) return null;
+  return 'assets/covers/${meta.file.replaceAll('.pdf', '.jpg')}';
+}

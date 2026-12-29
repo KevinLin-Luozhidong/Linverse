@@ -364,7 +364,7 @@ class MiniChip extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: fg,
                 height: 1.2,
               ),

@@ -256,7 +256,7 @@ class _EntryEditorState extends State<EntryEditor> {
         text,
         style: TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: colors.ink2,
         ),
       ),
@@ -437,7 +437,7 @@ class _EntryEditorState extends State<EntryEditor> {
           label,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: color ?? colors.blueDeep,
             height: 1.2,
           ),
@@ -469,7 +469,7 @@ class _EntryEditorState extends State<EntryEditor> {
                   '∑ 数学符号盘',
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: colors.blue,
                   ),
                 ),
@@ -505,7 +505,7 @@ class _EntryEditorState extends State<EntryEditor> {
             label,
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: colors.ink,
             ),
           ),
@@ -536,7 +536,7 @@ class _EntryEditorState extends State<EntryEditor> {
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: Colors.white,
               height: 1.4,
             ),
@@ -687,7 +687,7 @@ class _EntryEditorState extends State<EntryEditor> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: fg,
               height: 1.4,
             ),

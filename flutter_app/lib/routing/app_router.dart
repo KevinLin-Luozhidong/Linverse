@@ -15,6 +15,7 @@ import '../dictionary/dictionary_page.dart';
 import '../dictionary/repository.dart';
 import '../kb/kb_page.dart';
 import '../kb/repository.dart';
+import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
 import '../profile/preferences.dart';
 import '../profile/profile_page.dart';
@@ -31,6 +32,10 @@ AppTab parseTab(String? value) => switch (value) {
 };
 
 abstract final class AppRouter {
+  // /login、/register、/recover、/account 是用户已拍板的新账号
+  // 邮箱未来规格（后端尚不存在，方法如实 unavailable），本批
+  // 站点门按原站实现但不删这些路由；生产入口先过站点门，
+  // 门后直达这些路径仍可达，待邮箱后端落地再定入口顺序。
   static const authPaths = {'/login', '/register', '/recover', '/account'};
   static const tools = {'mistakes', 'notes', 'dict', 'kb', 'diagnosis'};
 
@@ -57,12 +62,10 @@ abstract final class AppRouter {
     };
     return switch (tab) {
       'tools' when tools.contains(query['tool']) => query['tool']!,
-      'me'
-          when const {
-            'report',
-            'settings',
-            'favorites',
-          }.contains(query['view']) =>
+      // 独立收藏页是原站死代码（Favorites.tsx 未被 App.tsx 引用，
+      // 个人中心只有 profile/settings/report）：view=favorites
+      // 不可达，落回个人中心主页，不再渲染收藏页。
+      'me' when const {'report', 'settings'}.contains(query['view']) =>
         query['view']!,
       'assistant' when query['brief'] == '1' => 'briefing',
       'assistant' || 'tools' || 'me' || 'diagnosis' => tab,
@@ -155,13 +158,35 @@ abstract final class AppRouter {
         : repository;
     final prefs = preferences ?? ProfilePreferences();
     final conversation = uri.queryParameters['conv']?.trim();
-    Widget diagnosis(BuildContext context, String name) => DiagnosisPage(
+    Widget diagnosis(BuildContext context, ModelOption option) => DiagnosisPage(
       repository: diagnosisRepository,
-      modelName: name,
+      askModel: DiagnosisAskModel(
+        providerId: option.id,
+        storedModelName: option.name,
+      ),
       onExplain: (topic) {
-        final navigator = Navigator.of(context);
-        navigator.pop();
-        navigator.pushReplacementNamed('/assistant', arguments: (topic: topic));
+        // 不 pop 诊断页：结果状态留在导航栈下，助手页预填问题不自动发，
+        // 返回仍是查漏结果（原站 tab 常驻显隐的等价行为）。
+        Navigator.of(context)
+            .pushNamed('/assistant', arguments: (topic: topic));
+      },
+      onOpenTextbook: (request) {
+        final source = kbRepository;
+        final book = source is KbPdfBookSource
+            ? (source as KbPdfBookSource).pdfBook(request.book)
+            : null;
+        if (book == null) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PdfPage(
+              title: request.overlayTitle,
+              book: book,
+              initialPage: request.pdfPage,
+              bookPage: request.bookPage,
+              lastBookPage: request.lastBookPage,
+            ),
+          ),
+        );
       },
     );
     return MaterialPageRoute<void>(
@@ -173,6 +198,7 @@ abstract final class AppRouter {
         '/account' => AccountPage(repository: repository),
         'dict' || 'kb' => TabOverlay(
           tab: AppTab.tools,
+          profileRepository: profileRepository,
           child: Column(
             children: [
               SafeArea(bottom: false, child: ToolsWorkspaceBar(active: target)),
@@ -192,17 +218,20 @@ abstract final class AppRouter {
         ),
         'mistakes' || 'notes' => TabOverlay(
           tab: AppTab.tools,
+          profileRepository: profileRepository,
           child: BookPage(
             book: Book.values.byName(target),
             repository: toolsRepository,
             platform: platform,
           ),
         ),
-        'settings' || 'report' || 'favorites' => TabOverlay(
+        'settings' || 'report' => TabOverlay(
           tab: AppTab.me,
+          meView: ShellMeView.values.byName(target),
+          profileRepository: profileRepository,
           child: ProfilePage(
             view: target,
-            desktop: false,
+            desktop: MediaQuery.sizeOf(context).width >= 1024,
             preferences: prefs,
             authRepository: auth,
             repository: profileRepository,
@@ -211,6 +240,7 @@ abstract final class AppRouter {
         // 原站 brief-overlay 只盖聊天区，底部导航仍在（P-60 基线）；桌面无底栏
         'briefing' => TabOverlay(
           tab: AppTab.assistant,
+          profileRepository: profileRepository,
           child: BriefingPage(
             repository: briefingRepository,
             platform: platform,
@@ -222,12 +252,13 @@ abstract final class AppRouter {
         ),
         'diagnosis' => TabOverlay(
           tab: AppTab.tools,
+          profileRepository: profileRepository,
           child: model == null
-              ? diagnosis(context, builtInModels.options.first.name)
+              ? diagnosis(context, builtInModels.options.first)
               : ValueListenableBuilder(
                   valueListenable: model,
                   builder: (context, option, child) =>
-                      diagnosis(context, option.name),
+                      diagnosis(context, option),
                 ),
         ),
         _ => AppShell(

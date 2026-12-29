@@ -54,29 +54,9 @@ String? _inferSubject(List<VerifiedCitation> citations) {
   return found.length == 1 ? found.single : null;
 }
 
-bool _isPagePart(String part) =>
-    RegExp(r'^第\s*\d').hasMatch(part) && part.endsWith('页');
-
-/// 引用行第二行（原站 .ans-ref-loc）：章节 · 节 · 第X–Y页／前言。
-/// models.dart 无 chapter/section/page_end 字段，repository 把它们拼进
-/// excerpt（「章节 · 节 · 第 start–end 页」），这里只做原站格式归一
-/// （页码去空格）；excerpt 缺页码段时按 page 补第X页，page<=0 补前言。
-String _loc(String excerpt, int? page) {
-  final parts = [
-    for (final part in excerpt.split('·'))
-      if (part.trim().isNotEmpty)
-        _isPagePart(part.trim())
-            ? part.trim().replaceAll(' ', '')
-            : part.trim(),
-  ];
-  if (!parts.any(_isPagePart)) {
-    parts.add(page != null && page > 0 ? '第$page页' : '前言');
-  }
-  return parts.join(' · ');
-}
-
-/// 无 PDF 引用详情（原站 refDetail）：只带实际携带的书名/出处/页码。
-typedef _RefDetail = ({String book, String excerpt, int? page});
+/// 无 PDF 引用详情（原站 refDetail）：结构化字段原样带入，
+/// 缺失字段不补造。
+typedef _RefDetail = KbCitation;
 
 class AnswerCard extends StatefulWidget {
   const AnswerCard({
@@ -97,7 +77,6 @@ class AnswerCard extends StatefulWidget {
 class _AnswerCardState extends State<AnswerCard> {
   _RefDetail? _detail;
   bool _candidatesOpen = false;
-  bool _skipped = false;
 
   OverlayEntry? _toastEntry;
   Timer? _toastTimer;
@@ -166,7 +145,7 @@ class _AnswerCardState extends State<AnswerCard> {
     super.dispose();
   }
 
-  void _openCitation(VerifiedCitation citation) {
+  void _openCitation(KbCitation citation) {
     final pdf = citation.pdf;
     if (pdf != null) {
       Navigator.of(context).push(
@@ -174,20 +153,18 @@ class _AnswerCardState extends State<AnswerCard> {
           builder: (_) => PdfPage(
             title: citation.book,
             book: pdf,
-            initialPage: pdf.pdfPage(citation.page),
+            // 原站 openRef：书页>0 跳 page_start+off，前言跳第 1 页；
+            // bookPage/lastBookPage 传查看器做双口径页码。
+            initialPage: citation.page > 0 ? pdf.pdfPage(citation.page) : 1,
+            bookPage: citation.page,
+            lastBookPage: citation.lastBookPage,
           ),
         ),
       );
       return;
     }
     // 无 PDF：就地展开引用详情，不弹 AlertDialog（原站 refDetail）。
-    setState(
-      () => _detail = (
-        book: citation.book,
-        excerpt: citation.excerpt,
-        page: citation.page,
-      ),
-    );
+    setState(() => _detail = citation);
   }
 
   Future<void> _openSource(WebSource source) async {
@@ -212,6 +189,12 @@ class _AnswerCardState extends State<AnswerCard> {
     final turn = widget.turn;
     final message = turn.message;
     final streaming = turn.state == ReplyState.streaming;
+    final typing = turn.state == ReplyState.typing;
+    // 信息来源拆分只在输出完成时（原站 !typing 才 splitWebSources）；
+    // 打字机/流式中正文原样，完成后剥掉来源尾段单独成块。
+    final shownAnswer = (!streaming && !typing && message != null)
+        ? (splitWebSources(message.answer)?.body ?? turn.answer)
+        : turn.answer;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -253,8 +236,8 @@ class _AnswerCardState extends State<AnswerCard> {
               spacing: 12,
               children: [
                 for (final part in splitPhysicsDiagrams(
-                  turn.answer,
-                  streaming: streaming,
+                  shownAnswer,
+                  streaming: streaming || typing,
                 ))
                   if (part.diagram case final diagram?)
                     PhysicsDiagram(diagram)
@@ -263,7 +246,9 @@ class _AnswerCardState extends State<AnswerCard> {
                       part.text,
                       style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
                     ),
-                if (message != null) ...[
+                if (streaming || typing)
+                  const Align(alignment: Alignment.centerLeft, child: _Caret()),
+                if (message != null && !typing) ...[
                   // 参考课本：一个块多行（原站 .ans-refs），不逐条单独盒。
                   if (message.citations.isNotEmpty)
                     _FadeUp(
@@ -274,17 +259,18 @@ class _AnswerCardState extends State<AnswerCard> {
                           for (final citation in message.citations)
                             _RefRow(
                               book: citation.book,
-                              loc: _loc(citation.excerpt, citation.page),
+                              loc: citation.loc,
                               noPdf: citation.pdf == null,
                               onTap: () => _openCitation(citation),
                             ),
                         ],
                       ),
                     ),
-                  // 未核验候选：原站 <details> 折叠，标题行可点展开；
-                  // models 无 citationStatus，无法按原站 unverified 条件门控，
-                  // 有候选数据就展示（不丢数据）。
-                  if (message.candidates.isNotEmpty)
+                  // 未核验候选：原站门控——无已核验引用且
+                  // citationStatus=unverified 才折叠展示（Assistant.tsx:377）。
+                  if (message.citations.isEmpty &&
+                      message.citationStatus == 'unverified' &&
+                      message.candidates.isNotEmpty)
                     _FadeUp(
                       child: _RefsBlock(
                         title: '检索候选材料（未确认引用）',
@@ -296,16 +282,10 @@ class _AnswerCardState extends State<AnswerCard> {
                           if (_candidatesOpen)
                             for (final candidate in message.candidates)
                               _RefRow(
-                                book: candidate.title,
-                                loc: _loc(candidate.excerpt, null),
-                                noPdf: true,
-                                onTap: () => setState(
-                                  () => _detail = (
-                                    book: candidate.title,
-                                    excerpt: candidate.excerpt,
-                                    page: null,
-                                  ),
-                                ),
+                                book: candidate.book,
+                                loc: candidate.loc,
+                                noPdf: candidate.pdf == null,
+                                onTap: () => _openCitation(candidate),
                               ),
                         ],
                       ),
@@ -342,22 +322,22 @@ class _AnswerCardState extends State<AnswerCard> {
                       onToast: _toast,
                     ),
                   ),
+                ] else if (typing) ...[
+                  // 直接回答只在打字机中出现（原站 TypeMsg showSkip）；
+                  // 点击跳过打字机显全文，引用/操作栏随之出现。
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _CapButton(
+                      label: '直接回答',
+                      onTap: () => widget.chat.skipTyping(turn),
+                    ),
+                  ),
                 ] else if (streaming) ...[
                   Text(
                     turn.awaitingImage ? '图片上传中…' : '正在回答…',
                     style: TextStyle(color: palette.ink3),
                   ),
-                  // 直接回答只在打字机/流式中出现（原站 .type-tools）；
-                  // Flutter 流式 token 即时全文显示、无打字机延迟，
-                  // 点击即跳过（收起按钮），未到达的 token 无法提前显示。
-                  if (!_skipped)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: _CapButton(
-                        label: '直接回答',
-                        onTap: () => setState(() => _skipped = true),
-                      ),
-                    ),
+                  // 流式中原站 showSkip=false，无直接回答按钮。
                 ] else
                   // 错误态按原站：报错作为回答正文常驻显示，无重试行。
                   Semantics(
@@ -528,7 +508,7 @@ class _RefRow extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               height: 1.35,
                               color: palette.ink,
                             ),
@@ -584,18 +564,21 @@ class _RefDetailBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Tokens.palette(context);
-    final parts = [
-      for (final part in detail.excerpt.split('·'))
-        if (part.trim().isNotEmpty) part.trim(),
-    ];
-    final pagePart = parts.where(_isPagePart).firstOrNull;
-    final rest = parts.where((part) => !_isPagePart(part)).toList();
-    final pageText = pagePart != null
-        ? pagePart.replaceAll(' ', '')
-        : detail.page != null && detail.page! > 0
-        ? '第${detail.page}页'
-        : '前言';
     final style = TextStyle(fontSize: 13, height: 1.6, color: palette.ink3);
+    // 旧构造 excerpt 位置串兼容：结构化章节/节为空时才拆 excerpt。
+    var chapter = detail.chapter.trim();
+    var section = detail.section.trim();
+    if (chapter.isEmpty && section.isEmpty && detail.excerpt.isNotEmpty) {
+      final parts = [
+        for (final part in detail.excerpt.split('·'))
+          if (part.trim().isNotEmpty &&
+              !(part.trim().replaceAll(' ', '').startsWith('第') &&
+                  part.trim().endsWith('页')))
+            part.trim(),
+      ];
+      if (parts.isNotEmpty) chapter = parts.first;
+      if (parts.length > 1) section = parts.skip(1).join(' · ');
+    }
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -638,7 +621,7 @@ class _RefDetailBlock extends StatelessWidget {
                           '关闭',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: palette.blueDeep,
                           ),
                         ),
@@ -661,16 +644,25 @@ class _RefDetailBlock extends StatelessWidget {
             spacing: 2,
             children: [
               Text('书名：${detail.book}', style: style),
-              if (rest.isNotEmpty) Text('章节：${rest.first}', style: style),
-              if (rest.length > 1)
-                Text('节：${rest.skip(1).join(' · ')}', style: style),
-              Text('页码：$pageText', style: style),
+              if (chapter.isNotEmpty) Text('章节：$chapter', style: style),
+              if (section.isNotEmpty) Text('节：$section', style: style),
+              Text('页码：${detail.pageText}', style: style),
             ],
           ),
         ],
       ),
     );
   }
+}
+
+/// 原站 .caret：2px 蓝竖线跟在正文后（0.9s 闪烁为 P1 近似，
+/// 静态呈现避免无限动画卡住页面 settle）。
+class _Caret extends StatelessWidget {
+  const _Caret();
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: 2, height: 18, color: Tokens.palette(context).blue);
 }
 
 /// 原站 .cap-btn：gap6、border1.5、bg card、ink2、13px/600、
@@ -716,7 +708,7 @@ class _CapButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: color,
                 ),
               ),
@@ -802,17 +794,18 @@ class _ActionsState extends State<_Actions> {
   Future<void> _share() async {
     try {
       await widget.platform.shareText(widget.message.answer);
-      // 原站系统分享成功/取消都不提示。
-    } on UnsupportedError {
-      // 无系统分享时退回复制（原站 navigator.share 不存在分支）。
+      // 原站系统分享成功不提示。
+    } catch (error) {
+      // 用户取消（Web AbortError）不提示（原站 share catch 静默）；
+      // 其余失败含 Web 无 navigator.share（TypeError）与原生
+      // UnsupportedError，退回复制（原站 navigator.share 不存在分支）。
+      if ('$error'.contains('AbortError')) return;
       try {
         await widget.platform.copyText(widget.message.answer);
         if (mounted) widget.onToast('已复制，去别处粘贴分享');
       } catch (_) {
         if (mounted) widget.onToast('分享失败');
       }
-    } catch (_) {
-      // 用户取消分享不提示（原站 share catch 静默）。
     }
   }
 
@@ -827,11 +820,11 @@ class _ActionsState extends State<_Actions> {
     try {
       final conversationId = widget.chat.conversationId;
       if (conversationId == null) throw AssistantFailure.failed;
-      // 卡点：repository.saveMistake(conversationId, messageId) 无科目参数，
-      // 手选科目传不进去，实际存入科目仍由 repository 按引用书名推断。
+      // 科目 select 当前值（手选优先、推断作默认）真正传入仓储。
       await widget.chat.repository.saveMistake(
         conversationId,
         widget.message.id,
+        subject: _subject,
       );
       if (mounted) widget.onToast('已存入错题本');
     } on AssistantFailure catch (failure) {

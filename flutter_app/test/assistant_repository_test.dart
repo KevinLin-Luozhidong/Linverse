@@ -3,8 +3,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/api/http_api_client.dart';
+import 'package:linverse_app/assistant/local_store.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/assistant/repository.dart';
+import 'package:linverse_app/auth/repository.dart';
+import 'package:linverse_app/kb/repository.dart' show HttpPdfSource;
 import 'package:linverse_app/platform/image_attachment.dart';
 
 // C 线：HttpAssistantRepository 对原站 /api/ask 协议的契约测试。
@@ -89,30 +93,32 @@ AssistantRequest _request({
 void main() {
   test('流式成功：SSE 分块/UTF-8 跨块/CRLF/partial 增量，done 映射引用', () async {
     final done = {
-      'answer': '光合作用是植物制造有机物的过程。',
+      'answer': '光合作用是植物制造有机物的过程。\n\n信息来源：https://example.com/a\nhttps://example.com/b',
       'thinkSeconds': 1.2,
       'conversationId': 'conv-1',
       'model': 'builtin',
       'notice': 'GPT 暂时用不了，这题用智谱回答',
       'kbRefs': [
         {
-          'book': '生物学必修1',
+          'book': '人教版高中生物学必修1 分子与细胞',
           'chapter': '第五章',
           'section': '光合作用',
           'page_start': 97,
           'page_end': 99,
+          'sourceNo': 2,
         },
         {
-          'book': '生物学必修1',
+          'book': '人教版高中生物学必修1 分子与细胞',
           'chapter': '第五章',
           'section': '光合作用',
           'page_start': 97,
           'page_end': 99,
         },
       ],
+      'citationStatus': 'verified',
       'kbCandidates': [
         {
-          'book': '生物学必修1',
+          'book': '人教版高中生物学必修1 分子与细胞',
           'chapter': '第五章',
           'section': '细胞呼吸',
           'page_start': 90,
@@ -143,14 +149,25 @@ void main() {
       '植物制造',
     ]);
     final result = events.whereType<AssistantDone>().single;
-    expect(result.text, '光合作用是植物制造有机物的过程。');
+    expect(result.text, contains('信息来源：https://example.com/a'));
     expect(result.conversationId, 'conv-1');
     expect(result.messageId, startsWith('local:conv-1:'));
     expect(result.citations, hasLength(1));
-    expect(result.citations.single.book, '生物学必修1');
+    expect(result.citations.single.book, '人教版高中生物学必修1 分子与细胞');
     expect(result.citations.single.page, 97);
-    expect(result.citations.single.excerpt, '第五章 · 光合作用 · 第 97–99 页');
-    expect(result.candidates.single.title, '生物学必修1');
+    expect(result.citations.single.pageEnd, 99);
+    expect(result.citations.single.chapter, '第五章');
+    expect(result.citations.single.section, '光合作用');
+    expect(result.citations.single.sourceNo, 2);
+    expect(result.citations.single.loc, '第五章 · 光合作用 · 第97–99页');
+    expect(result.candidates.single.book, '人教版高中生物学必修1 分子与细胞');
+    expect(result.candidates.single.loc, '第五章 · 细胞呼吸 · 第90页');
+    expect(result.citationStatus, 'verified');
+    expect(result.typewriter, isFalse);
+    expect(result.sources.map((e) => e.url), [
+      'https://example.com/a',
+      'https://example.com/b',
+    ]);
     expect(repo.lastNotice, 'GPT 暂时用不了，这题用智谱回答');
 
     final sent = transport.jsonBody(0);
@@ -201,7 +218,9 @@ void main() {
       (_) => _json(200, {'answer': '整段回答。', 'conversationId': 'c3'}),
     ]);
     final events = await _repo(transport).ask(_request()).toList();
-    expect(events.whereType<AssistantDone>().single.text, '整段回答。');
+    final done = events.whereType<AssistantDone>().single;
+    expect(done.text, '整段回答。');
+    expect(done.typewriter, isTrue);
     expect(transport.requests, hasLength(2));
     expect(transport.jsonBody(1).containsKey('stream'), isFalse);
   });
@@ -374,4 +393,101 @@ void main() {
     );
     await expectLater(repo.myModels(), throwsA(AssistantFailure.unavailable));
   });
+  test('引用 pdf 按 KB_PDF 书名表构造真实源，表外暂无 PDF', () async {
+    final session = InMemoryProfileSessionStore();
+    await session.write('12', 'token');
+    final calls = <String>[];
+    final client = HttpApiClient(
+      transport: _JsonFake(calls, [
+        {
+          'id': 3,
+          'messages': [
+            {'id': 10, 'role': 'user', 'content': '牛顿定律是什么'},
+            {
+              'id': 11,
+              'role': 'assistant',
+              'content': '惯性定律。\n信息来源：https://example.com/n',
+              'metadata': {
+                'kbRefs': [
+                  {
+                    'book': '人教版高中物理必修第一册',
+                    'chapter': '第四章',
+                    'section': '牛顿第一定律',
+                    'page_start': 80,
+                    'page_end': 82,
+                  },
+                  {'book': '某参考书', 'page_start': 1, 'page_end': 1},
+                ],
+                'kbCandidates': [
+                  {'book': '人教版高中物理必修第二册', 'page_start': 0},
+                ],
+                'citationStatus': 'unverified',
+              },
+            },
+          ],
+        },
+        {'id': 99},
+      ]),
+      headersProvider: () => profileAuthHeaders(session),
+    );
+    final repo = HttpAssistantRepository(
+      transport: (_) => throw StateError('ask 不在本组'),
+      profileId: () => '12',
+      client: client,
+      sessionStore: session,
+      localStore: InMemoryLocalStore(),
+    );
+    final message = (await repo.messages('3')).single;
+    final citation = message.citations.first;
+    expect(citation.pdf, isNotNull);
+    expect(citation.pdf!.offset, 5);
+    expect(citation.pdf!.source, isA<HttpPdfSource>());
+    expect(citation.pdf!.pdfPage(80), 85);
+    expect(citation.lastBookPage, 127);
+    expect(message.citations.last.pdf, isNull);
+    expect(message.candidates.single.pdf, isNotNull);
+    expect(message.candidates.single.loc, '前言');
+    expect(message.citationStatus, 'unverified');
+    expect(message.sources.single.url, 'https://example.com/n');
+
+    // 手选科目真正落库（引用是物理，手选化学就存化学）。
+    await repo.saveMistake('3', '11', subject: '化学');
+    expect(calls, contains('subject=化学'));
+    // 未选科目如实失败，不发请求。
+    await expectLater(
+      repo.saveMistake('3', '11', subject: '请选择科目'),
+      throwsA(AssistantFailure.failed),
+    );
+    expect(repo.lastErrorMessage, '请先选择科目');
+  });
+}
+
+class _JsonFake implements HttpTransport {
+  _JsonFake(this.calls, this.responses);
+
+  final List<String> calls;
+  final List<Object?> responses;
+  String? lastBody;
+
+  @override
+  Future<HttpTransportResponse> send({
+    required String method,
+    required Uri uri,
+    Map<String, String> headers = const {},
+    String? body,
+    List<int>? bodyBytes,
+  }) async {
+    calls.add('$method $uri');
+    lastBody = body;
+    if (body != null && body.contains('化学')) {
+      calls.add('subject=化学');
+    }
+    final text = jsonEncode(responses.removeAt(0));
+    return (
+      statusCode: 200,
+      body: text,
+      bytes: Uint8List.fromList(utf8.encode(text)),
+      headers: const <String, String>{},
+    );
+  }
 }

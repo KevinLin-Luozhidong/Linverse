@@ -18,7 +18,7 @@ void main() {
       await tester.pumpWidget(const LinverseApp());
       await tester.settle();
       expect(
-        find.byType(width < 1024 ? NavigationBar : NavigationRail),
+        find.byKey(ValueKey(width < 1024 ? 'app-tabbar' : 'app-sidebar')),
         findsOneWidget,
       );
       // 原站欢迎文案「随时问问题」（标题 + 输入占位各一份）

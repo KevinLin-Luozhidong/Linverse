@@ -1,21 +1,29 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api/api_client.dart';
 import 'api/http_api_client.dart';
+import 'api/http_transport_stub.dart'
+    if (dart.library.io) 'api/http_transport_io.dart'
+    if (dart.library.js_interop) 'api/http_transport_web.dart'
+    as http_platform;
 import 'assistant/http_transport.dart';
 import 'assistant/models.dart';
 import 'assistant/repository.dart';
 import 'auth/repository.dart';
+import 'auth/site_gate.dart';
 import 'briefing/repository.dart';
 import 'diagnosis/repository.dart';
 import 'dictionary/repository.dart';
 import 'kb/repository.dart';
+import 'platform/local_storage.dart';
 import 'platform/platform_adapter.dart';
 import 'profile/preferences.dart';
 import 'profile/repository.dart';
+import 'profile/settings_local.dart';
 import 'routing/app_router.dart';
 import 'theme/app_theme.dart';
 import 'tools/repository.dart';
@@ -30,9 +38,12 @@ import 'tools/repository.dart';
 ///   [prime] 预热），流式传输走平台真实实现（Web fetch
 ///   ReadableStream + abort，原生 dart:io）。
 /// 新账号邮箱规格（邮箱+验证码登录、验邮注册、欢迎信、找回密码）
-/// 现有后端不存在，HttpAuthRepository 对应方法如实 unavailable，
-/// 不编假流程。站点密码门（need_site_password）暂无 UI，
-/// 只以错误文案呈现，登记待做。
+/// 是用户已拍板的未来规格，现有后端不存在，HttpAuthRepository
+/// 对应方法如实 unavailable，不编假流程，邮箱页路由保留。
+/// 本批先按原站唯一标准接站点门：启动查 /site/status、访问密码门、
+/// 门上找回账号、账号验证问题屏、注册关闭屏（auth/site_gate.dart）；
+/// 共用 client 与助手流式传输回 401 need_site_password 都弹回密码门，
+/// 与原站 api.ts 派 linverse:site-locked 事件同义。
 class ProductionWiring {
   ProductionWiring._({
     required this.store,
@@ -45,11 +56,13 @@ class ProductionWiring {
     required this.dictionaryRepository,
     required this.kbRepository,
     required this.briefingRepository,
+    required this.siteGate,
   });
 
   final CachedProfileSessionStore store;
   final HttpApiClient client;
   final HttpAuthRepository authRepository;
+  final SiteGateController siteGate;
   final HttpProfileRepository profileRepository;
   final HttpDiagnosisRepository diagnosisRepository;
   final HttpAssistantRepository assistantRepository;
@@ -64,6 +77,7 @@ class ProductionWiring {
   LinverseApp app({String? initialRoute}) => LinverseApp(
     initialRoute: initialRoute,
     repository: authRepository,
+    siteGate: siteGate,
     profileRepository: profileRepository,
     diagnosisRepository: diagnosisRepository,
     assistantRepository: assistantRepository,
@@ -83,11 +97,26 @@ ProductionWiring createProductionWiring({
   final store = CachedProfileSessionStore(
     sessionStore ?? createProfileSessionStore(),
   );
+  // 站点门控制器要等 authRepository 建好，传输层先拿回调占位：
+  // 任一共用 client 请求回 need_site_password 就弹回访问密码门。
+  SiteGateController? siteGate;
   final client = HttpApiClient(
     config: config,
-    transport: transport,
-    headersProvider: () => profileAuthHeaders(store),
+    transport: _SiteLockTransport(
+      transport ?? http_platform.createTransport(),
+      () => siteGate?.lock(),
+    ),
+    headersProvider: () async {
+      final headers = await profileAuthHeaders(store);
+      final ownerToken = SettingsLocal(createLocalStorage()).ownerToken;
+      return {
+        ...headers,
+        if (ownerToken.isNotEmpty) 'x-owner-token': ownerToken,
+      };
+    },
   );
+  final authRepository = HttpAuthRepository(client, sessionStore: store);
+  siteGate = SiteGateController(authRepository);
   // 助手仓储自己拼 `$baseUrl/api/ask`，base 不许带尾斜杠或 /api 后缀
   // （HttpApiClient 两种都容忍，这里归一到站点根）。
   final assistantBase = config.baseUrl
@@ -96,7 +125,8 @@ ProductionWiring createProductionWiring({
   return ProductionWiring._(
     store: store,
     client: client,
-    authRepository: HttpAuthRepository(client, sessionStore: store),
+    authRepository: authRepository,
+    siteGate: siteGate,
     profileRepository: HttpProfileRepository(client, sessionStore: store),
     diagnosisRepository: HttpDiagnosisRepository(transport: client.request),
     assistantRepository: HttpAssistantRepository(
@@ -104,19 +134,62 @@ ProductionWiring createProductionWiring({
       profileId: () => store.profileId,
       headers: () => store.authHeaders,
       baseUrl: assistantBase,
+      aiKeyFor: (provider) =>
+          SettingsLocal(createLocalStorage()).aiKey(provider, store.profileId),
+      modelNameFor: (provider) =>
+          SettingsLocal(createLocalStorage())
+              .aiModel(provider, store.profileId),
+      searchKey: () =>
+          SettingsLocal(createLocalStorage()).aiKey('custom', store.profileId),
+      onSiteLocked: () => siteGate?.lock(),
       // 会话/模型/存错题走同一 JSON 客户端与会话 store；
       // 收藏走本地存储（Web 与原站共用 localStorage 键）。
       client: client,
       sessionStore: store,
     ),
     toolsRepository: HttpToolsRepository(client, sessionStore: store),
-    dictionaryRepository: HttpDictionaryRepository(
-      client,
-      sessionStore: store,
-    ),
+    dictionaryRepository: HttpDictionaryRepository(client, sessionStore: store),
     kbRepository: HttpKbRepository(client),
     briefingRepository: HttpBriefingRepository(client),
   );
+}
+
+/// 401 need_site_password 拦截：原站 api.ts 在 req/upload/ask 三处
+/// 统一派 linverse:site-locked 事件弹门；Flutter 共用 client 的
+/// 请求都在这一层过，响应照原样返回，调用方仍拿到原错误。
+class _SiteLockTransport implements HttpTransport {
+  _SiteLockTransport(this.inner, this.onSiteLocked);
+
+  final HttpTransport inner;
+  final VoidCallback onSiteLocked;
+
+  @override
+  Future<HttpTransportResponse> send({
+    required String method,
+    required Uri uri,
+    Map<String, String> headers = const {},
+    String? body,
+    List<int>? bodyBytes,
+  }) async {
+    final response = await inner.send(
+      method: method,
+      uri: uri,
+      headers: headers,
+      body: body,
+      bodyBytes: bodyBytes,
+    );
+    if (response.statusCode == 401) {
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map && data['error'] == 'need_site_password') {
+          onSiteLocked();
+        }
+      } on FormatException {
+        // 非 JSON 响应不弹门，交给调用方按原错误处理。
+      }
+    }
+    return response;
+  }
 }
 
 class LinverseApp extends StatefulWidget {
@@ -142,8 +215,13 @@ class LinverseApp extends StatefulWidget {
     this.diagnosisRepository = const UnavailableDiagnosisRepository(),
     this.profileRepository = const UnavailableProfileRepository(),
     this.platform = const PlatformAdapter(),
+    this.siteGate,
   });
   final AuthRepository repository;
+
+  /// 原站站点门控制器；生产装配必传。null 时不设门，
+  /// 供测试/预览与未来邮箱规格页面直达（路由保留不删）。
+  final SiteGateController? siteGate;
   final String? initialRoute;
   final AssistantRepository assistantRepository;
   final ToolsRepository toolsRepository;
@@ -158,9 +236,33 @@ class LinverseApp extends StatefulWidget {
   State<LinverseApp> createState() => _LinverseAppState();
 }
 
+/// 记下当前路由名：过门/切账号重挂载 Navigator 时回到原地，
+/// 对应原站 App 组件常驻、tab 状态不因弹门丢失。
+class _RouteTracker extends NavigatorObserver {
+  String? lastRoute;
+
+  void _record(Route<dynamic>? route) {
+    final name = route?.settings.name;
+    if (name != null && name.isNotEmpty) lastRoute = name;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _record(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _record(newRoute);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _record(previousRoute);
+}
+
 class _LinverseAppState extends State<LinverseApp> {
   final model = ValueNotifier(builtInModels.options.first);
   final preferences = ProfilePreferences();
+  final routeTracker = _RouteTracker();
   late final String initialRoute;
 
   @override
@@ -178,13 +280,38 @@ class _LinverseAppState extends State<LinverseApp> {
     if (theme == 'dark' || theme == 'light') {
       preferences.setDark(theme == 'dark');
     }
+    widget.siteGate?.addListener(_onSiteGateChanged);
+    widget.siteGate?.start();
+  }
+
+  void _onSiteGateChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.siteGate?.removeListener(_onSiteGateChanged);
     model.dispose();
     preferences.dispose();
     super.dispose();
+  }
+
+  /// 门屏优先于主界面，顺序同原站 App.tsx：
+  /// loading > 访问密码门 > 账号问题屏 > 注册关闭屏 > 主界面。
+  Widget? _gateScreen() {
+    final gate = widget.siteGate;
+    if (gate == null) return null;
+    return switch (gate.phase) {
+      SiteGatePhase.loading => const GateLoadingScreen(),
+      SiteGatePhase.open => SiteGateScreen(controller: gate),
+      SiteGatePhase.pass when gate.accountError != null => AccountProblemScreen(
+        controller: gate,
+      ),
+      SiteGatePhase.pass when gate.signupBlocked => SignupBlockedScreen(
+        controller: gate,
+      ),
+      SiteGatePhase.pass => null,
+    };
   }
 
   @override
@@ -192,18 +319,48 @@ class _LinverseAppState extends State<LinverseApp> {
     return ListenableBuilder(
       listenable: preferences,
       builder: (context, child) => MaterialApp(
+        // 过门/切账号后按账号重挂载主界面（原站 tabview key 带
+        // profileId，账号变了各页重新拉数据）；门未过时 key 不变，
+        // 门屏输入状态不被账号预读打断。
+        key: ValueKey(switch (widget.siteGate) {
+          null => 'app',
+          final gate when gate.phase != SiteGatePhase.pass => 'gate',
+          final gate => 'app-${gate.profileId}',
+        }),
         title: 'Linverse',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: preferences.mode,
-        builder: (context, child) => preferences.size == FontSize.standard
-            ? child!
-            : MediaQuery.withClampedTextScaling(
-                minScaleFactor: preferences.size.scale,
-                child: child!,
-              ),
-        initialRoute: initialRoute,
+        navigatorObservers: [routeTracker],
+        builder: (context, child) {
+          // 门屏替换 Navigator（主界面不挂载、不发请求），但输入框
+          // 选区需要 Overlay 祖先，单独给门屏套一层 Overlay。
+          final gateScreen = _gateScreen();
+          final gate = widget.siteGate;
+          final content = gateScreen == null
+              ? child!
+              : Overlay(
+                  // Overlay 只认首次 initialEntries，门状态变了靠
+                  // key 重挂载换屏；同一屏内（如找回模式）状态保留。
+                  key: ValueKey(
+                    'gate-${gate!.phase}-${gate.accountError != null}'
+                    '-${gate.signupBlocked}',
+                  ),
+                  initialEntries: [
+                    OverlayEntry(builder: (context) => gateScreen),
+                  ],
+                );
+          return preferences.size == FontSize.standard
+              ? content
+              : MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(preferences.size.scale),
+                  ),
+                  child: content,
+                );
+        },
+        initialRoute: routeTracker.lastRoute ?? initialRoute,
         onGenerateInitialRoutes: (name) => AppRouter.initialRoutes(
           name,
           briefingRepository: widget.briefingRepository,

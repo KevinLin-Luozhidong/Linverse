@@ -33,6 +33,12 @@ abstract interface class KbRepository {
   Future<List<KbBook>> books();
 }
 
+/// 按书名直构原书 PDF（查漏看教材/引用打开）：不依赖后端书单
+/// 交集，白名单内书名即可打开，与原站 kbPdfUrl 按书名请求一致。
+abstract interface class KbPdfBookSource {
+  PdfBook? pdfBook(String title);
+}
+
 class KbUnavailable implements Exception {}
 
 class UnavailableKbRepository implements KbRepository {
@@ -41,7 +47,6 @@ class UnavailableKbRepository implements KbRepository {
   @override
   Future<List<KbBook>> books() async => throw KbUnavailable();
 }
-
 
 /// 原书 PDF 数据源：GET /api/kb/pdf?book=（原站 kbPdfUrl 同口径，
 /// 后端代理 Supabase 私有桶，带账号头；Range 在线查阅不计下载限额，
@@ -61,12 +66,13 @@ class HttpPdfSource implements PdfSource {
   );
 }
 
-/// 真实知识库仓储：GET /api/kb/books 拿已入库书名，与原站 KB_PDF
-/// 白名单（catalog 33 本，含页数/偏移）取交集，顺序按后端返回
-/// （原站 books.map 原序）。后端有、catalog 没有的书原站也不显示
-/// PDF 入口，这里同样不编造页数。下载走 download=1 计限额，
+/// 真实知识库仓储：GET /api/kb/books 拿已入库书名，顺序按后端返回
+/// （原站 books.map 原序）。在原站 KB_PDF 白名单（catalog 33 本，
+/// 含页数/偏移）内的书带 PDF 源与下载；后端有、白名单没有的书
+/// 原站照样列出并显示「该书暂无原书 PDF」无按钮（Kb.tsx:163-165），
+/// 这里同样保留书名、不编造页数/源。下载走 download=1 计限额，
 /// 超限映射 DownloadResult.limited（原站后端大白话口径）。
-class HttpKbRepository implements KbRepository {
+class HttpKbRepository implements KbRepository, KbPdfBookSource {
   HttpKbRepository(this.client);
 
   final HttpApiClient client;
@@ -79,8 +85,13 @@ class HttpKbRepository implements KbRepository {
     final books = <KbBook>[];
     for (final row in data['books'] as List) {
       if (row is! Map) continue;
-      final meta = byTitle[row['book']];
-      if (meta == null) continue;
+      final title = row['book'];
+      if (title is! String || title.isEmpty) continue;
+      final meta = byTitle[title];
+      if (meta == null) {
+        books.add(KbBook(title, '', '', 0, 0));
+        continue;
+      }
       books.add(
         KbBook(
           meta.title,
@@ -94,6 +105,17 @@ class HttpKbRepository implements KbRepository {
       );
     }
     return books;
+  }
+
+  @override
+  PdfBook? pdfBook(String title) {
+    final meta = kbCatalog.where((book) => book.title == title).firstOrNull;
+    if (meta == null) return null;
+    return PdfBook(
+      offset: meta.offset,
+      source: HttpPdfSource(client, title),
+      download: () => _download(title),
+    );
   }
 
   Future<DownloadResult> _download(String book) async {
@@ -115,7 +137,11 @@ class HttpKbRepository implements KbRepository {
     } catch (_) {
       return DownloadResult.failed;
     }
-    final saved = await saveDownloadedFile('$book.pdf', bytes);
+    // 原站 downloadKbPdf 的 a.download 是 KB_PDF 的 file（如 math-b1.pdf）
+    final saved = await saveDownloadedFile(
+      kbPdfMeta[book]?.file ?? '$book.pdf',
+      bytes,
+    );
     return saved ? DownloadResult.saved : DownloadResult.unavailable;
   }
 }

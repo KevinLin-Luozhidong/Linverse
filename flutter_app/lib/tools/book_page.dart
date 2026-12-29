@@ -358,7 +358,7 @@ class _BookPageState extends State<BookPage> {
           label,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: color ?? colors.blueDeep,
             height: 1.2,
           ),
@@ -660,7 +660,7 @@ class _BookPageState extends State<BookPage> {
                         _sorts.firstWhere((s) => s.$1 == sort).$2,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                           color: colors.blueDeep,
                           height: 1.4,
                         ),
@@ -807,7 +807,7 @@ class _BookPageState extends State<BookPage> {
                                   t,
                                   style: TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w700,
                                     color: colors.blueDeep,
                                     height: 1.2,
                                   ),
@@ -1132,7 +1132,7 @@ class _BookPageState extends State<BookPage> {
                               label,
                               style: TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 color: sort == value
                                     ? colors.blueDeep
                                     : colors.ink,

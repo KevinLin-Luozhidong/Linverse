@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/api/api_client.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/kb/catalog.dart';
+import 'package:linverse_app/kb/kb_page.dart';
+import 'package:linverse_app/kb/recent_store.dart';
 import 'package:linverse_app/kb/repository.dart';
 import 'package:linverse_app/pdf/pdf_page.dart';
 import 'package:linverse_app/pdf/pdf_source.dart';
@@ -13,9 +19,22 @@ class FakeKb implements KbRepository {
 
   @override
   Future<List<KbBook>> books() async {
-    if (fail) throw StateError('load');
+    // 后端失败带 message（api.ts get 抛 Error(message) 同口径）
+    if (fail) throw const ApiError('kb_down', message: '书库维护中，稍后再来');
     return data;
   }
+}
+
+/// 假最近阅读存储：同一实例跨 KbPage 实例共享，模拟刷新后读 localStorage。
+class FakeRecentStore implements KbRecentStore {
+  FakeRecentStore([List<String> seed = const []]) : titles = List.of(seed);
+  List<String> titles;
+
+  @override
+  Future<List<String>> load() async => List.of(titles);
+
+  @override
+  Future<void> save(List<String> next) async => titles = List.of(next);
 }
 
 extension on WidgetTester {
@@ -133,7 +152,7 @@ void main() {
   testWidgets('书行传递 B2d 源、偏移和下载状态', (tester) async {
     final source = PendingPdfSource.sameOrigin('/api/book');
     final book = KbBook(
-      '课本',
+      kbCatalog.first.title,
       '数学',
       '下册',
       100,
@@ -142,7 +161,7 @@ void main() {
       download: () async => DownloadResult.limited,
     );
     await tester.openKb(FakeKb([book]));
-    expect(find.text('《课本》'), findsOneWidget);
+    expect(find.text('《${kbCatalog.first.title}》'), findsOneWidget);
     // 整卡不可点，点「在线查阅」打开
     await tester.tap(find.text('在线查阅'));
     await tester.settle();
@@ -160,17 +179,133 @@ void main() {
     );
   });
 
-  testWidgets('读取失败 toast 加空态，重进恢复', (tester) async {
+  testWidgets('读取失败 toast 显示后端 message 加空态，重进恢复', (tester) async {
     final fake = FakeKb([])..fail = true;
     await tester.openKb(fake);
-    // 原站失败：toast「加载失败」+ 0 本空态，无重试按钮
-    expect(find.text('加载失败'), findsOneWidget);
+    // 原站失败：toast 为后端 message（非统一「加载失败」）+ 0 本空态，无重试按钮
+    expect(find.text('书库维护中，稍后再来'), findsOneWidget);
+    expect(find.text('加载失败'), findsNothing);
     expect(find.text('还没有入库的书，把 PDF 发给助手即可入库'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
     fake.fail = false;
     await tester.systemBack();
     await tester.openKbCard();
     expect(find.text('还没有入库的书，把 PDF 发给助手即可入库'), findsOneWidget);
-    expect(find.text('加载失败'), findsNothing);
+    expect(find.text('书库维护中，稍后再来'), findsNothing);
+  });
+
+  test('33 本封面 asset 齐全且书名映射一一对应', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    expect(kbPdfMeta, hasLength(33));
+    expect(kbCatalog.map((b) => b.title).toSet(), kbPdfMeta.keys.toSet());
+    final assets = <String>{};
+    for (final book in kbCatalog) {
+      final asset = kbCoverAsset(book.title);
+      expect(asset, isNotNull, reason: book.title);
+      assets.add(asset!);
+      final bytes = await rootBundle.load(asset);
+      // 真 JPEG（原站 public/covers 同一批图），不是渐变 fallback 冒充
+      expect(bytes.lengthInBytes, greaterThan(5000), reason: asset);
+      expect(bytes.getUint8(0), 0xff, reason: asset);
+      expect(bytes.getUint8(1), 0xd8, reason: asset);
+    }
+    expect(assets, hasLength(33));
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final covers = manifest
+        .listAssets()
+        .where((a) => a.startsWith('assets/covers/'))
+        .toSet();
+    expect(covers, assets);
+    expect(kbCoverAsset('不在白名单的书'), isNull);
+  });
+
+  testWidgets('无 PDF 书显示该书暂无原书 PDF 且无按钮', (tester) async {
+    const noPdf = KbBook('新入库教辅', '', '', 0, 0);
+    await tester.openKb(FakeKb([kbCatalog.first, noPdf]));
+    expect(find.text('《新入库教辅》'), findsOneWidget);
+    expect(find.text('该书暂无原书 PDF'), findsOneWidget);
+    // 只有有 PDF 的那本有在线查阅/下载
+    expect(find.text('在线查阅'), findsOneWidget);
+    expect(find.text('下载'), findsOneWidget);
+    // 序号角标照常：两本分别为 1、2（2 与页头「2 本书」同名）
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsNWidgets(2));
+  });
+
+  testWidgets('下载忙态：下载中…且不可重复点', (tester) async {
+    final gate = Completer<DownloadResult>();
+    var calls = 0;
+    final book = KbBook(
+      kbCatalog.first.title,
+      '数学',
+      '必修第一册',
+      259,
+      7,
+      download: () {
+        calls++;
+        return gate.future;
+      },
+    );
+    await tester.openKb(FakeKb([book]));
+    await tester.tap(find.text('下载'));
+    await tester.pump();
+    expect(find.text('下载中…'), findsOneWidget);
+    await tester.tap(find.text('下载中…'));
+    await tester.pump();
+    expect(calls, 1);
+    gate.complete(DownloadResult.saved);
+    await tester.settle();
+    expect(find.text('下载'), findsOneWidget);
+    expect(find.text('下载中…'), findsNothing);
+  });
+
+  testWidgets('最近阅读持久化：刷新（新实例）保留、最多 6 本、点击打开', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1920, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 0.7;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // 存储里已有 7 本（含一本不在白名单的脏数据）：只留白名单内前 6 本
+    final store = FakeRecentStore([
+      '脏数据书名',
+      for (var i = 0; i < 7; i++) kbCatalog[i].title,
+    ]);
+    Future<void> pumpPage() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KbPage(
+            repository: FakeKb(),
+            recentTitles: <String>[],
+            recentStore: store,
+          ),
+        ),
+      );
+      await tester.settle();
+    }
+
+    await pumpPage();
+    expect(find.text('最近阅读'), findsOneWidget);
+    // 第 1~6 本在主列表+右栏各一份；第 7 本被截断，只在主列表
+    for (var i = 0; i < 6; i++) {
+      expect(find.text('《${kbCatalog[i].title}》'), findsNWidgets(2));
+    }
+    expect(find.text('《${kbCatalog[6].title}》'), findsOneWidget);
+    // 打开第 8 本（不在最近阅读里）：记录置顶并写回存储、截到 6 本
+    final eighth = kbCatalog[7].title;
+    await tester.tap(find.text('在线查阅').at(7));
+    await tester.settle();
+    expect(find.byType(PdfPage), findsOneWidget);
+    expect(store.titles.first, eighth);
+    expect(store.titles, hasLength(6));
+    await tester.closePdf();
+    // 模拟刷新：全新页面实例 + 空内存列表，靠存储恢复右栏
+    await tester.pumpWidget(const SizedBox());
+    await pumpPage();
+    expect(find.text('最近阅读'), findsOneWidget);
+    expect(find.text('《$eighth》'), findsNWidgets(2));
+    // 点右栏条目（.last）打开 PDF
+    await tester.tap(find.text('《$eighth》').last);
+    await tester.settle();
+    expect(find.byType(PdfPage), findsOneWidget);
+    expect(tester.widget<PdfPage>(find.byType(PdfPage)).title, eighth);
   });
 }

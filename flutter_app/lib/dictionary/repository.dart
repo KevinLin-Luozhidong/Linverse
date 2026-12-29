@@ -6,6 +6,41 @@ import '../auth/repository.dart' show ProfileSessionStore;
 
 enum DictionarySource { online, offline }
 
+/// 义项例句（原站 DictMeaning.examples：en + zh）。
+class DictExample {
+  const DictExample(this.en, [this.zh = '']);
+  final String en;
+  final String zh;
+}
+
+/// 一条义项（原站 DictMeaning：pos 完整英文词性 + zh + en + 例句）。
+class DictMeaning {
+  const DictMeaning({
+    this.pos = '',
+    this.zh = '',
+    this.en = '',
+    this.examples = const [],
+  });
+  final String pos;
+  final String zh;
+  final String en;
+  final List<DictExample> examples;
+}
+
+/// 词形变化（原站 wordForms：form + label，如 abandoned 过去式）。
+class DictWordForm {
+  const DictWordForm(this.form, [this.label = '']);
+  final String form;
+  final String label;
+}
+
+/// 常用搭配（原站 phrases：phrase + zh）。
+class DictPhrase {
+  const DictPhrase(this.phrase, [this.zh = '']);
+  final String phrase;
+  final String zh;
+}
+
 class DictionaryEntry {
   const DictionaryEntry(
     this.word,
@@ -13,14 +48,43 @@ class DictionaryEntry {
     this.definition,
     this.example, {
     this.saveMeaning = '',
+    this.audioUrl = '',
+    this.meanings = const [],
+    this.examples = const [],
+    this.synonyms = const [],
+    this.antonyms = const [],
+    this.wordForms = const [],
+    this.phrases = const [],
   });
   final String word;
   final String phonetic;
+
+  /// 义项拼成的纯文本（生词本列表/复习卡用；结果卡走 [meanings] 结构化渲染）。
   final String definition;
+
+  /// 第一条例句纯文本（兼容旧展示；结果卡走结构化例句）。
   final String example;
 
   /// 加入生词本存的释义（原站只存第一条中文、无则第一条英文）。
   final String saveMeaning;
+
+  /// 发音音频地址（原站 audioUrl；后端当前恒为空串，见文件尾登记）。
+  final String audioUrl;
+  final List<DictMeaning> meanings;
+
+  /// 顶层例句（原站 examples 字符串数组；义项无例句时才展示）。
+  final List<String> examples;
+  final List<String> synonyms;
+  final List<String> antonyms;
+  final List<DictWordForm> wordForms;
+  final List<DictPhrase> phrases;
+}
+
+/// 查词历史一行（原站 getWordHistory：word + createdAt）。
+class WordHistoryItem {
+  const WordHistoryItem(this.word, this.createdAt);
+  final String word;
+  final DateTime? createdAt;
 }
 
 class VocabularyWord {
@@ -46,7 +110,13 @@ class VocabularyWord {
     final delay = known
         ? Duration(days: _days[next - 1])
         : const Duration(minutes: 10);
-    return VocabularyWord(entry, now.add(delay), level: next, id: id, mastered: mastered);
+    return VocabularyWord(
+      entry,
+      now.add(delay),
+      level: next,
+      id: id,
+      mastered: mastered,
+    );
   }
 }
 
@@ -64,8 +134,11 @@ class Downloading extends OfflinePack {
 }
 
 class Installed extends OfflinePack {
-  const Installed(this.version);
+  const Installed(this.version, {this.count});
   final String version;
+
+  /// 包内词数（原站「✓ 离线词典包已下载（{count} 词，断网可用）」）。
+  final int? count;
 }
 
 class Corrupted extends OfflinePack {
@@ -81,11 +154,25 @@ abstract interface class DictionaryRepository {
   Future<void> recoverPack();
 }
 
+/// 历史/打卡扩展接口（原站 getWordHistory/clearWordHistory/checkin/
+/// isCheckedInToday）。单独成接口：不实现它的仓储页面走原站失败态，
+/// 不假成功；真实仓储 HttpDictionaryRepository 实现。
+abstract interface class DictionaryExtras {
+  Future<List<WordHistoryItem>> wordHistory();
+  Future<void> clearWordHistory();
+  Future<void> checkin();
+
+  /// 今天是否已打卡（服务端 /stats recentCheckins 为准，
+  /// 跨设备一致；原站只读 localStorage 本机标记）。
+  Future<bool> checkedInToday();
+}
+
 class DictionaryUnavailable implements Exception {
   const DictionaryUnavailable();
 }
 
-class UnavailableDictionaryRepository implements DictionaryRepository {
+class UnavailableDictionaryRepository
+    implements DictionaryRepository, DictionaryExtras {
   const UnavailableDictionaryRepository();
 
   @override
@@ -106,8 +193,16 @@ class UnavailableDictionaryRepository implements DictionaryRepository {
   Future<void> downloadPack() async => throw const DictionaryUnavailable();
   @override
   Future<void> recoverPack() async => throw const DictionaryUnavailable();
+  @override
+  Future<List<WordHistoryItem>> wordHistory() async =>
+      throw const DictionaryUnavailable();
+  @override
+  Future<void> clearWordHistory() async => throw const DictionaryUnavailable();
+  @override
+  Future<void> checkin() async => throw const DictionaryUnavailable();
+  @override
+  Future<bool> checkedInToday() async => throw const DictionaryUnavailable();
 }
-
 
 /// 真实词典仓储：在线查词 GET /api/dictionary（原站 lookupWord，
 /// source=dict 带 profileId）、生词本 /api/vocabulary 全套
@@ -115,7 +210,8 @@ class UnavailableDictionaryRepository implements DictionaryRepository {
 /// 离线包：下载站点根 ecdict.v2.json（原站同文件，5.9 万词 v2）
 /// 解析进内存真查；原站存 IndexedDB 跨会话保留，本实现会话内保留，
 /// 持久化登记 P1，不假装已存。
-class HttpDictionaryRepository implements DictionaryRepository {
+class HttpDictionaryRepository
+    implements DictionaryRepository, DictionaryExtras {
   HttpDictionaryRepository(this.client, {required this.sessionStore});
 
   final HttpApiClient client;
@@ -128,56 +224,82 @@ class HttpDictionaryRepository implements DictionaryRepository {
   // （页面接口只有一个 save，语义由 due/level 变化表达）。
   final _vocabCache = <String, VocabularyWord>{}; // 键 profileId:word
 
-  Future<String?> _profileId() async =>
-      (await sessionStore.read())?.profileId;
+  Future<String?> _profileId() async => (await sessionStore.read())?.profileId;
 
   Future<String> _id() async =>
       await _profileId() ?? (throw const DictionaryUnavailable());
 
   static String _s(Object? v) => v is String ? v : '';
 
+  static List<String> _strings(Object? v) => v is List
+      ? [
+          for (final e in v)
+            if (e is String && e.isNotEmpty) e,
+        ]
+      : const [];
+
+  /// 在线接口 DictResult 全字段解析（api.ts 契约）：
+  /// word/phonetic/audioUrl/meanings(pos,zh,en,examples[{en,zh}])/
+  /// examples[]/synonyms[]/wordForms[{form,label}]/antonyms[]/
+  /// phrases[{phrase,zh}]。后端当前不下发 antonyms/phrases、
+  /// audioUrl 恒空、synonyms 恒空数组、义项无 examples（例句在顶层），
+  /// 缺字段如实为空，不编造（登记见报告）。
   DictionaryEntry _entry(Map<dynamic, dynamic> data) {
-    final lines = <String>[];
-    String example = '';
-    final meanings = data['meanings'];
-    if (meanings is List) {
-      for (final m in meanings) {
+    final meanings = <DictMeaning>[];
+    final rawMeanings = data['meanings'];
+    if (rawMeanings is List) {
+      for (final m in rawMeanings) {
         if (m is! Map) continue;
-        final parts = [
-          _s(m['pos']),
-          _s(m['zh']),
-          _s(m['en']),
+        final examples = <DictExample>[];
+        final rawExamples = m['examples'];
+        if (rawExamples is List) {
+          for (final e in rawExamples) {
+            if (e is Map && _s(e['en']).isNotEmpty) {
+              examples.add(DictExample(_s(e['en']), _s(e['zh'])));
+            } else if (e is String && e.isNotEmpty) {
+              examples.add(DictExample(e));
+            }
+          }
+        }
+        meanings.add(
+          DictMeaning(
+            pos: _s(m['pos']),
+            zh: _s(m['zh']),
+            en: _s(m['en']),
+            examples: examples,
+          ),
+        );
+      }
+    }
+    final topExamples = _strings(data['examples']);
+    final lines = [
+      for (final m in meanings)
+        [m.pos, m.zh, m.en].where((part) => part.isNotEmpty).join(' '),
+    ].where((line) => line.isNotEmpty).toList();
+    var example = '';
+    for (final m in meanings) {
+      if (m.examples.isNotEmpty) {
+        final first = m.examples.first;
+        example = [
+          first.en,
+          first.zh,
         ].where((part) => part.isNotEmpty).join(' ');
-        if (parts.isNotEmpty) lines.add(parts);
-        final examples = m['examples'];
-        if (example.isEmpty && examples is List && examples.isNotEmpty) {
-          final first = examples.first;
-          if (first is Map) {
-            example = [_s(first['en']), _s(first['zh'])]
-                .where((part) => part.isNotEmpty)
-                .join(' ');
-          }
-        }
+        break;
       }
     }
-    if (example.isEmpty && data['examples'] is List) {
-      final examples = (data['examples'] as List).whereType<String>();
-      if (examples.isNotEmpty) example = examples.first;
-    }
+    if (example.isEmpty && topExamples.isNotEmpty) example = topExamples.first;
     var saveMeaning = '';
-    if (meanings is List) {
-      for (final m in meanings) {
-        if (m is Map && _s(m['zh']).isNotEmpty) {
-          saveMeaning = _s(m['zh']);
-          break;
-        }
+    for (final m in meanings) {
+      if (m.zh.isNotEmpty) {
+        saveMeaning = m.zh;
+        break;
       }
-      if (saveMeaning.isEmpty) {
-        for (final m in meanings) {
-          if (m is Map && _s(m['en']).isNotEmpty) {
-            saveMeaning = _s(m['en']);
-            break;
-          }
+    }
+    if (saveMeaning.isEmpty) {
+      for (final m in meanings) {
+        if (m.en.isNotEmpty) {
+          saveMeaning = m.en;
+          break;
         }
       }
     }
@@ -187,14 +309,28 @@ class HttpDictionaryRepository implements DictionaryRepository {
       lines.join('\n'),
       example,
       saveMeaning: saveMeaning,
+      audioUrl: _s(data['audioUrl']),
+      meanings: meanings,
+      examples: topExamples,
+      synonyms: _strings(data['synonyms']),
+      antonyms: _strings(data['antonyms']),
+      wordForms: [
+        if (data['wordForms'] is List)
+          for (final w in data['wordForms'] as List)
+            if (w is Map && _s(w['form']).isNotEmpty)
+              DictWordForm(_s(w['form']), _s(w['label'])),
+      ],
+      phrases: [
+        if (data['phrases'] is List)
+          for (final ph in data['phrases'] as List)
+            if (ph is Map && _s(ph['phrase']).isNotEmpty)
+              DictPhrase(_s(ph['phrase']), _s(ph['zh'])),
+      ],
     );
   }
 
   @override
-  Future<DictionaryEntry?> lookup(
-    String query,
-    DictionarySource source,
-  ) async {
+  Future<DictionaryEntry?> lookup(String query, DictionarySource source) async {
     if (source == DictionarySource.offline) {
       return _offlineWords?[query.trim().toLowerCase()];
     }
@@ -330,28 +466,61 @@ class HttpDictionaryRepository implements DictionaryRepository {
         if (row is! Map) continue;
         final word = _s(row['w']).toLowerCase();
         if (word.isEmpty) continue;
-        final zh = _s(row['t'])
+        // 与原站 queryOfflineDict 同口径：t 中文行在前、e 英文义项在后
+        // 各自成义项（不按下标硬配）；x 串解析词形变化（d/p/i/3/r/t/s）。
+        final zhLines = _s(row['t'])
             .split('\n')
             .where((line) => line.trim().isNotEmpty)
             .take(5)
-            .join('\n');
-        final en = row['e'] is List
+            .map((line) => line.trim())
+            .toList();
+        final enLines = row['e'] is List
             ? (row['e'] as List)
                   .whereType<String>()
                   .take(5)
-                  .join('\n')
-            : '';
+                  .map((line) => line.trim())
+                  .where((line) => line.isNotEmpty)
+                  .toList()
+            : <String>[];
+        final meanings = [
+          for (final zh in zhLines) DictMeaning(zh: zh),
+          for (final en in enLines) DictMeaning(en: en),
+        ];
+        const labelMap = {
+          'p': '过去式',
+          'd': '过去分词',
+          'i': '现在分词',
+          '3': '第三人称单数',
+          'r': '比较级',
+          't': '最高级',
+          's': '复数',
+        };
+        final wordForms = <DictWordForm>[];
+        for (final part in _s(row['x']).split('/')) {
+          final kv = part.split(':');
+          if (kv.length >= 2 &&
+              labelMap.containsKey(kv[0]) &&
+              kv[1].isNotEmpty) {
+            wordForms.add(DictWordForm(kv[1], labelMap[kv[0]]!));
+          }
+        }
         words[word] = DictionaryEntry(
           word,
           _s(row['p']),
-          [zh, en].where((part) => part.isNotEmpty).join('\n'),
+          [...zhLines, ...enLines].join('\n'),
           '',
-          saveMeaning: zh.split('\n').first,
+          saveMeaning: zhLines.isNotEmpty
+              ? zhLines.first
+              : (enLines.isNotEmpty ? enLines.first : ''),
+          meanings: meanings.isEmpty
+              ? const [DictMeaning(zh: '(暂无释义)')]
+              : meanings,
+          wordForms: wordForms.take(8).toList(),
         );
       }
       if (words.isEmpty) throw const DictionaryUnavailable();
       _offlineWords = words;
-      _setPack(Installed('${words.length} 词'));
+      _setPack(Installed('${words.length} 词', count: words.length));
     } catch (_) {
       _setPack(const NotDownloaded());
       rethrow;
@@ -360,4 +529,52 @@ class HttpDictionaryRepository implements DictionaryRepository {
 
   @override
   Future<void> recoverPack() => downloadPack();
+
+  // ---- 历史 / 打卡（原站 getWordHistory/clearWordHistory/checkin） ----
+
+  @override
+  Future<List<WordHistoryItem>> wordHistory() async {
+    final data = await client.get(
+      '/word-history?profileId=${Uri.encodeQueryComponent(await _id())}',
+    );
+    if (data is! List) throw const DictionaryUnavailable();
+    return [
+      for (final row in data)
+        if (row is Map && _s(row['word']).isNotEmpty)
+          WordHistoryItem(
+            _s(row['word']),
+            DateTime.tryParse(_s(row['createdAt'])),
+          ),
+    ];
+  }
+
+  @override
+  Future<void> clearWordHistory() async {
+    await client.delete(
+      '/word-history?profileId=${Uri.encodeQueryComponent(await _id())}',
+    );
+  }
+
+  @override
+  Future<void> checkin() async {
+    await client.post('/checkin', body: {'profileId': await _id()});
+  }
+
+  @override
+  Future<bool> checkedInToday() async {
+    final data = await client.get(
+      '/stats?profileId=${Uri.encodeQueryComponent(await _id())}',
+    );
+    if (data is! Map) throw const DictionaryUnavailable();
+    final recent = data['recentCheckins'];
+    if (recent is! List) return false;
+    // 服务端 today() 是服务器本地日期；客户端按本地日期对（与个人中心
+    // 同口径），日期串可能带时间部分，取前 10 位比。
+    final now = DateTime.now();
+    final today =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return recent.any(
+      (d) => d is String && d.length >= 10 && d.substring(0, 10) == today,
+    );
+  }
 }

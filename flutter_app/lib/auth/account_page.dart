@@ -136,7 +136,7 @@ class _AccountState extends AuthState<AccountPage> {
                         ),
                         textStyle: const TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       onPressed: () => Navigator.pop(dialog, false),
@@ -158,7 +158,7 @@ class _AccountState extends AuthState<AccountPage> {
                         ),
                         textStyle: const TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       onPressed: () => Navigator.pop(dialog, true),
@@ -225,7 +225,7 @@ class _AccountState extends AuthState<AccountPage> {
               label,
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: colors.ink,
               ),
             ),

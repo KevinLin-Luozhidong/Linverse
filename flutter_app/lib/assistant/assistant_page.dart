@@ -528,7 +528,7 @@ class _Welcome extends StatelessWidget {
                         style: TextStyle(
                           color: colors.ink,
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -796,7 +796,7 @@ class _Composer extends StatelessWidget {
                               style: TextStyle(
                                 color: colors.blue,
                                 fontSize: 18,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),

@@ -340,7 +340,7 @@ class _LibraryPaneState extends State<LibraryPane> {
             text,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: color ?? colors.blueDeep,
             ),
           ),
@@ -453,7 +453,7 @@ class _LibraryPaneState extends State<LibraryPane> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: on ? colors.blueDeep : colors.ink2,
                 ),
               ),
@@ -498,7 +498,7 @@ class _LibraryPaneState extends State<LibraryPane> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: colors.blueDeep,
                           ),
                         ),

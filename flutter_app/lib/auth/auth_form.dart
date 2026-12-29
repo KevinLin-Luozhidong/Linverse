@@ -312,7 +312,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             textStyle: const TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
           onPressed: enabled ? send : null,
@@ -350,7 +350,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             label,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: colors.ink2,
             ),
           ),
@@ -507,7 +507,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           minimumSize: const Size(0, 42),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         onPressed: enabled ? action : null,
         child: Text(label),
@@ -531,7 +531,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           minimumSize: const Size(0, 42),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         onPressed: busy ? null : action,
         child: Text(label),
@@ -551,7 +551,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           minimumSize: Size.zero,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         onPressed: busy ? null : action,
         child: Text(label),
@@ -609,7 +609,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                           color: value == selected
                               ? colors.blueDeep
                               : colors.ink2,
@@ -921,7 +921,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
               'AI 学习助手 · 33 本课本在库',
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: colors.ink2,
               ),
             ),

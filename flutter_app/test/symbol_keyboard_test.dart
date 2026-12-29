@@ -67,7 +67,7 @@ void main() {
       // 选中 tab：blue-deep + 600；未选中 ink3 + 400（.math-tabs button.on）
       final style = tester.widget<Text>(find.text(entry.key)).style!;
       expect(style.color, Tokens.light.blueDeep, reason: entry.key);
-      expect(style.fontWeight, FontWeight.w600, reason: entry.key);
+      expect(style.fontWeight, FontWeight.w700, reason: entry.key);
       expect(style.fontSize, 13);
     }
     expect(total, 112);
