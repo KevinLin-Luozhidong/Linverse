@@ -88,7 +88,7 @@ extension ToolsSteps on WidgetTester {
   Future<void> settle() async {
     await pump();
     await pump(const Duration(milliseconds: 100));
-    await pump(const Duration(milliseconds: 650)); // 等卡片 560ms 放大走完
+    await pump(const Duration(milliseconds: 1050)); // 等卡片 950ms 放大走完
     await pump(const Duration(milliseconds: 350)); // chip 滚入可见区
   }
 
