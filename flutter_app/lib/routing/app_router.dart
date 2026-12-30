@@ -23,6 +23,7 @@ import '../profile/repository.dart';
 import '../shell/app_shell.dart';
 import '../tools/book_page.dart';
 import '../tools/tools_home.dart';
+import '../theme/glass.dart' show GlassBlur;
 import '../theme/tokens.dart';
 import '../tools/repository.dart';
 
@@ -93,6 +94,289 @@ class InstantPageRoute extends PageRouteBuilder<void> {
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             child,
       );
+}
+
+/// 卡片/chip 渐渐放大成整页（2026-12-30 用户令；此前三版教训：
+/// 480ms 空卡拉伸、340ms 裁剪窗口+原站 ease 前冲、原站 fly-card
+/// 缩小飞入，用户都要的是「渐渐放大感」）。
+///
+/// 做法：窗口 rect 从卡片/chip 原位慢慢长满全屏，目标页内容
+/// 本身同步缩放长大（scale 从卡宽/屏宽 → 1），不是静态内容被
+/// 窗口揭开——眼睛能一路追着它长。560ms（chip 500ms），
+/// 曲线对称慢起慢收 Cubic(0.42,0,0.58,1)：原站 ease 前 25% 时间
+/// 已走完 55% 路程，所以看不见渐渐长；这条前 25% 只走约
+/// 13%、50% 走一半、末段收稳，全程都看得见在长。
+/// 克隆卡面盖在最上层前半程淡掉，内容不拉伸不变形。
+/// 返回反向缩回卡片原位；chip 互切旧页静止垫底不打架。
+///
+/// 防卡：转场期间暂停全站玻璃 BackdropFilter 模糊（每帧重采样
+/// 整页是卡顿主因），克隆卡无大阴影模糊，目标页 RepaintBoundary
+/// 缓存栅格只做 transform 缩放，不重排不重绘。
+class CardExpandPageRoute extends PageRouteBuilder<void> {
+  CardExpandPageRoute({
+    super.settings,
+    required this.data,
+    required WidgetBuilder builder,
+  }) : super(
+         opaque: false,
+         transitionDuration: Duration(milliseconds: data.fromChip ? 500 : 560),
+         reverseTransitionDuration: const Duration(milliseconds: 460),
+         pageBuilder: (context, animation, secondaryAnimation) =>
+             RepaintBoundary(child: builder(context)),
+         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+             child,
+       );
+
+  final ToolExpandTransition data;
+  bool _counted = false;
+
+  void _begin() {
+    if (_counted) return;
+    _counted = true;
+    ToolExpandTransition.activeCount++;
+    GlassBlur.suspend();
+  }
+
+  void _end() {
+    if (!_counted) return;
+    _counted = false;
+    ToolExpandTransition.activeCount--;
+    GlassBlur.resume();
+  }
+
+  @override
+  void install() {
+    super.install();
+    _begin();
+    animation!.addStatusListener((status) {
+      switch (status) {
+        case AnimationStatus.forward:
+        case AnimationStatus.reverse:
+          _begin();
+        case AnimationStatus.completed:
+        case AnimationStatus.dismissed:
+          _end();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _end();
+    super.dispose();
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return AnimatedBuilder(
+      animation: Listenable.merge([animation, secondaryAnimation]),
+      child: child,
+      builder: (context, child) => LayoutBuilder(
+        builder: (context, constraints) {
+          final raw = animation.value.clamp(0.0, 1.0);
+          // 被下一页覆盖 / chip 互切的旧页：静止垫底不叠动画。
+          // 全程保持同一棵树（Stack>窗口>缩放>页），长满后也不
+          // 换结构——换结构会让整页状态重建（滚动/草稿全丢、
+          // 结束瞬间跳一下），是此前卡顿跳动来源之一。
+          final settled =
+              raw >= 1 ||
+              secondaryAnimation.value > 0 ||
+              (animation.status == AnimationStatus.reverse &&
+                  identical(ToolExpandTransition.suppressReverseRoute, this));
+          const ease = Cubic(0.42, 0, 0.58, 1); // 对称慢起慢收，渐渐长
+          final t = settled ? 1.0 : ease.transform(raw);
+          final colors = Tokens.palette(context);
+          final size = constraints.biggest;
+          final full = Offset.zero & size;
+          final rect = Rect.lerp(data.source, full, t)!;
+          final radius = (data.fromChip ? 18.0 : 28.0) * (1 - t);
+          // 内容缩放：与窗口同速长大，窗口宽恒等于缩放后页宽。
+          final scale = rect.width / size.width;
+          // 克隆卡面 15%–55% 淡掉，内容前 30% 淡掉，不拉伸。
+          final surfaceAlpha = settled
+              ? 0.0
+              : 1 - ease.transform(((raw - .15) / .4).clamp(0.0, 1.0));
+          final contentAlpha = 1 - (raw / .3).clamp(0.0, 1.0);
+          final startColor = data.fromChip
+              ? Color.alphaBlend(colors.blueSoft, colors.bg)
+              : Color.alphaBlend(colors.card, colors.bg);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // 首页在窗口外微微压暗，突出正在长大的卡。
+              IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: .10 * t),
+                ),
+              ),
+              Positioned.fromRect(
+                rect: rect,
+                child: IgnorePointer(
+                  ignoring: !settled,
+                  child: ClipRRect(
+                    key: const ValueKey('tool-expand-window'),
+                    borderRadius: BorderRadius.circular(radius),
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: size.width,
+                      maxWidth: size.width,
+                      minHeight: size.height,
+                      maxHeight: size.height,
+                      child: Transform(
+                        alignment: Alignment.topLeft,
+                        transform: Matrix4.diagonal3Values(scale, scale, 1),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (surfaceAlpha > 0)
+                Positioned.fromRect(
+                  rect: rect,
+                  child: IgnorePointer(
+                    child: Container(
+                      key: const ValueKey('tool-expand-clone'),
+                      decoration: BoxDecoration(
+                        color: startColor.withValues(alpha: surfaceAlpha),
+                        border: Border.all(
+                          color: (data.fromChip ? colors.blue : colors.line)
+                              .withValues(alpha: surfaceAlpha),
+                          width: data.fromChip ? 1.5 : 1,
+                        ),
+                        borderRadius: BorderRadius.circular(radius),
+                      ),
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: data.source.width,
+                        maxWidth: data.source.width,
+                        minHeight: data.source.height,
+                        maxHeight: data.source.height,
+                        child: contentAlpha <= 0
+                            ? null
+                            : Opacity(
+                                opacity: contentAlpha,
+                                child: data.fromChip
+                                    ? _chipClone(colors)
+                                    : _cardClone(colors),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _chipClone(GlassPalette colors) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LineIcon(data.icon, size: 14, color: colors.blueDeep),
+        const SizedBox(width: 6),
+        Text(
+          data.name,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: colors.blueDeep,
+            height: 1.2,
+            decoration: TextDecoration.none,
+            fontFamily: 'NotoSansSC',
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _cardClone(GlassPalette colors) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: data.gradient,
+            ),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Center(
+            child: LineIcon(data.icon, size: 30, color: Colors.white),
+          ),
+        ),
+        const Spacer(),
+        Padding(
+          padding: const EdgeInsets.only(top: 24, bottom: 8),
+          child: Text(
+            data.name,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: colors.ink,
+              height: 1.2,
+              decoration: TextDecoration.none,
+              fontFamily: 'NotoSansSC',
+            ),
+          ),
+        ),
+        Text(
+          data.desc,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            color: colors.ink2,
+            height: 1.7,
+            decoration: TextDecoration.none,
+            fontFamily: 'NotoSansSC',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                data.count,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: colors.blueDeep,
+                  decoration: TextDecoration.none,
+                  fontFamily: 'NotoSansSC',
+                ),
+              ),
+              const SizedBox(width: 4),
+              LineIcon(LineIconName.chev, size: 16, color: colors.blueDeep),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 abstract final class AppRouter {
@@ -216,7 +500,7 @@ abstract final class AppRouter {
     final arguments = settings.arguments;
     final recent = arguments is List<String>
         ? arguments
-        : arguments is ToolFlyTransition
+        : arguments is ToolExpandTransition
         ? arguments.recentTitles
         : <String>[];
     final auth = identical(repository, const UnavailableAuthRepository())
@@ -351,18 +635,17 @@ abstract final class AppRouter {
         platform: platform,
       ),
     };
-    // 工具工作区与主 tab：原站 display 显隐瞬间切换，动效在页内
-    // （panelIn/fly-card/tabIn）；查漏卡片不飞（原站切 tab）。
+    // 工具工作区：点卡/chip 渐渐放大成整页（用户令）；深链直达
+    // 无来源位置时瞬间切换，页内 panelIn 入场。
     if (tools.contains(target)) {
-      final fly = arguments is ToolFlyTransition && target != 'diagnosis'
-          ? arguments
-          : null;
-      return InstantPageRoute(
-        settings: settings,
-        builder: (context) => fly == null
-            ? page(context)
-            : ToolFlyOverlay(data: fly, child: page(context)),
-      );
+      if (arguments is ToolExpandTransition) {
+        return CardExpandPageRoute(
+          settings: settings,
+          data: arguments,
+          builder: page,
+        );
+      }
+      return InstantPageRoute(settings: settings, builder: page);
     }
     if (const {'assistant', 'tools', 'me'}.contains(target) &&
         arguments is! AssistantFavorite) {

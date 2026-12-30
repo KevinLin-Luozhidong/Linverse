@@ -19,6 +19,21 @@ import 'tokens.dart';
 /// CSS blur 半径 ≈ Flutter sigma×2，故 sigma = blur/2（12/7/16）。
 enum GlassTier { g1, g2, g2Pseudo, g3, menu, page }
 
+/// 转场期间暂停 BackdropFilter 模糊（2026-12-30 用户报放大略卡）：
+/// 模糊每帧要把底下整页重新采样高斯，iPhone Safari 上是转场
+/// 卡顿主因。暂停时玻璃退回同色半透明伪玻璃（底色/边/高光
+/// 不变，肉眼几乎无差），转场结束自动恢复真模糊。
+abstract final class GlassBlur {
+  static final suspended = ValueNotifier<bool>(false);
+  static int _count = 0;
+  static void suspend() {
+    if (++_count == 1) suspended.value = true;
+  }
+  static void resume() {
+    if (_count > 0 && --_count == 0) suspended.value = false;
+  }
+}
+
 class _Spec {
   const _Spec(this.sigma, this.saturate, this.bg, this.border, this.hi,
       this.shadow);
@@ -94,7 +109,14 @@ class GlassSurface extends StatelessWidget {
   final bool highlight;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: GlassBlur.suspended,
+        child: child,
+        builder: (context, suspended, child) =>
+            _build(context, child!, suspended),
+      );
+
+  Widget _build(BuildContext context, Widget child, bool suspended) {
     final colors = Tokens.palette(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final spec = _spec(tier, colors, dark);
@@ -145,7 +167,7 @@ class GlassSurface extends StatelessWidget {
         Padding(padding: padding ?? EdgeInsets.zero, child: child),
       ],
     );
-    if (spec.sigma > 0) {
+    if (spec.sigma > 0 && !suspended) {
       inner = BackdropFilter(
         filter: glassFilter(spec.sigma, spec.saturate),
         child: inner,

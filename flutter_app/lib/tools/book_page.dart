@@ -1214,6 +1214,7 @@ class _FabState extends State<_Fab> {
       button: true,
       label: widget.label,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onTapDown: (_) => setState(() => down = true),
         onTapUp: (_) => setState(() => down = false),
