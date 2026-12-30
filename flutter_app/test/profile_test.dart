@@ -179,15 +179,6 @@ class FakeProfileRepository
   }) async => const [];
 
   @override
-  Future<bool> sitePasswordSet() async => true;
-
-  @override
-  Future<void> setSitePassword(
-    String password, {
-    String? dangerPassword,
-  }) async {}
-
-  @override
   Future<bool> dangerPasswordSet() async => true;
 
   @override

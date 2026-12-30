@@ -140,7 +140,17 @@ class ProfilePage extends StatefulWidget {
 
 enum _MeView { profile, settings, report }
 
-enum _SetView { menu, profile, ai, appearance, font, storage, about, account }
+enum _SetView {
+  menu,
+  profile,
+  ai,
+  appearance,
+  font,
+  storage,
+  about,
+  account,
+  admin,
+}
 
 /// 关于页版本：原站 v{__APP_VERSION__}（frontend/package.json version，
 /// 当前 0.5.0）。构建时可用 --dart-define=APP_VERSION=x.y.z 注入同步，
@@ -159,6 +169,7 @@ const _setTitles = {
   _SetView.storage: '存储空间',
   _SetView.about: '关于',
   _SetView.account: '账号安全',
+  _SetView.admin: '管理员',
 };
 
 class _BadgeDef {
@@ -309,30 +320,23 @@ class _ProfilePageState extends State<ProfilePage>
   bool _wiping = false;
   final _wipePw = TextEditingController();
 
-  // 设置：管理员区（默认折叠；展开后先验证所有者密码，
-  // 验证通过才显示管理员菜单，收起/离开/过期即重新锁定）
-  bool _adminOpen = false;
+  // 设置：管理员单独入口（不在账号安全里；点进去先验证所有者密码，
+  // 验证通过才显示管理员菜单，离开/过期即重新锁定）
   bool _ownerVerified = false;
   bool _dangerLoaded = false;
   Timer? _ownerLockTimer;
-  bool _pwSet = false;
-  bool _pwLoaded = false;
   bool _dangerSet = false;
   bool _signupAllow = true;
   final _oldDanger = TextEditingController();
   final _newDanger = TextEditingController();
   final _ownerVerifyPw = TextEditingController();
   final _signupPw = TextEditingController();
-  final _newSitePw = TextEditingController();
-  final _sitePwDanger = TextEditingController();
   bool _savingDangerPw = false;
   bool _verifyingOwner = false;
   bool _togglingSignup = false;
-  bool _savingSitePw = false;
   String _dangerPwErr = '';
   String _ownerVerifyErr = '';
   String _signupErr = '';
-  String _sitePwErr = '';
 
   // 收藏
 
@@ -445,7 +449,6 @@ class _ProfilePageState extends State<ProfilePage>
   void _resetSettings() {
     _sub = _SetView.menu;
     _leaving = null;
-    _adminOpen = false;
     _lockAdmin();
     _subDragX = 0;
     _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
@@ -469,8 +472,6 @@ class _ProfilePageState extends State<ProfilePage>
       _newDanger,
       _ownerVerifyPw,
       _signupPw,
-      _newSitePw,
-      _sitePwDanger,
     ]) {
       c.dispose();
     }
@@ -725,28 +726,12 @@ class _ProfilePageState extends State<ProfilePage>
       // 接口未接入：与原站请求失败后的呈现一致（加载中结束、初始值）
       if (mounted) {
         setState(() {
-          _pwLoaded = true;
           _dangerLoaded = true;
           _providerLoaded = true;
         });
       }
       return;
     }
-    unawaited(
-      source
-          .sitePasswordSet()
-          .then((value) {
-            if (!stale()) {
-              setState(() {
-                _pwSet = value;
-                _pwLoaded = true;
-              });
-            }
-          })
-          .catchError((Object _) {
-            if (!stale()) setState(() => _pwLoaded = true);
-          }),
-    );
     unawaited(
       source
           .dangerPasswordSet()
@@ -1102,7 +1087,6 @@ class _ProfilePageState extends State<ProfilePage>
         setState(() {
           _profileId = null;
           _account = null;
-          _adminOpen = false;
           _lockAdmin();
           _profile = null;
           _stats = null;
@@ -1121,24 +1105,11 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
-  /// 进账号安全页 / 展开管理员区时刷新管理员状态：
-  /// 访问密码、所有者密码、注册开关三项一起读，别显示旧状态。
+  /// 进管理员页时刷新管理员状态：
+  /// 所有者密码、注册开关两项一起读，别显示旧状态。
   void _refreshAdminStatus() {
     final source = _settingsSource;
     if (source == null) return;
-    unawaited(
-      source
-          .sitePasswordSet()
-          .then((value) {
-            if (mounted) {
-              setState(() {
-                _pwSet = value;
-                _pwLoaded = true;
-              });
-            }
-          })
-          .catchError((Object _) {}),
-    );
     unawaited(
       source
           .dangerPasswordSet()
@@ -1164,15 +1135,13 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  /// 管理员区收起 / 离开账号安全页时清掉已输入的密码，不留在页面上。
+  /// 离开管理员页时清掉已输入的密码，不留在页面上。
   void _clearAdminSecrets() {
     for (final c in [
       _oldDanger,
       _newDanger,
       _ownerVerifyPw,
       _signupPw,
-      _newSitePw,
-      _sitePwDanger,
       _wipePw,
     ]) {
       c.clear();
@@ -1180,66 +1149,16 @@ class _ProfilePageState extends State<ProfilePage>
     _dangerPwErr = '';
     _ownerVerifyErr = '';
     _signupErr = '';
-    _sitePwErr = '';
     _confirmWipe = false;
   }
 
-  /// 锁定管理员区：菜单收起、已输入密码清掉，下次展开重新验证。
+  /// 锁定管理员：菜单收起、已输入密码清掉，下次进入重新验证。
   /// 只改字段不 setState，调用方负责刷新界面。
   void _lockAdmin() {
     _ownerVerified = false;
     _ownerLockTimer?.cancel();
     _ownerLockTimer = null;
     _clearAdminSecrets();
-  }
-
-  void _toggleAdmin() {
-    setState(() {
-      _adminOpen = !_adminOpen;
-      if (!_adminOpen) _lockAdmin();
-    });
-    if (_adminOpen) _refreshAdminStatus();
-  }
-
-  Future<void> _saveSitePw() async {
-    final password = _newSitePw.text.trim();
-    if (password.length < 8) {
-      _toast('密码至少 8 位');
-      return;
-    }
-    if (_pwSet && _sitePwDanger.text.trim().isEmpty) {
-      _toast('请输入所有者密码');
-      return;
-    }
-    if (_savingSitePw) return;
-    setState(() {
-      _sitePwErr = '';
-      _savingSitePw = true;
-    });
-    try {
-      final source = _settingsSource;
-      if (source == null) throw const SettingsFailure('设置失败');
-      await source.setSitePassword(
-        password,
-        dangerPassword: _pwSet ? _sitePwDanger.text.trim() : null,
-      );
-      _local.storage.write('linverse.sitePwSet', '1');
-      if (!mounted) return;
-      final wasSet = _pwSet;
-      setState(() {
-        _pwSet = true;
-        _newSitePw.clear();
-        _sitePwDanger.clear();
-      });
-      _toast(wasSet ? '访问密码已修改，记得告诉朋友新密码' : '访问密码已设置，朋友打开网址要先输这个密码');
-    } catch (e) {
-      if (mounted) {
-        setState(() => _sitePwErr = _ownerPwErrorText(e));
-        _toast(_settingsErr(e, '设置失败'));
-      }
-    } finally {
-      if (mounted) setState(() => _savingSitePw = false);
-    }
   }
 
   Future<void> _verifyOwner() async {
@@ -1312,10 +1231,6 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Future<void> _saveDangerPw() async {
-    if (!_pwSet) {
-      _toast('请先设置访问密码，再设置所有者密码');
-      return;
-    }
     final password = _newDanger.text.trim();
     if (password.length < 8) {
       _toast('密码至少 8 位');
@@ -1422,8 +1337,7 @@ class _ProfilePageState extends State<ProfilePage>
       _subDragX = 0;
       _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
     });
-    if (sub == _SetView.account) {
-      _adminOpen = false;
+    if (sub == _SetView.admin) {
       _lockAdmin();
       _refreshAdminStatus();
     }
@@ -1438,8 +1352,7 @@ class _ProfilePageState extends State<ProfilePage>
       _subDragX = 0;
       _cacheMB = _local.cacheMB();
     });
-    if (sub == _SetView.account) {
-      _adminOpen = false;
+    if (sub == _SetView.admin) {
       _lockAdmin();
       _refreshAdminStatus();
     }
@@ -1456,8 +1369,7 @@ class _ProfilePageState extends State<ProfilePage>
       _leaving = leaving;
       _sub = _SetView.menu;
       _subDragX = 0;
-      if (leaving == _SetView.account) {
-        _adminOpen = false;
+      if (leaving == _SetView.admin) {
         _lockAdmin();
       }
     });
@@ -2371,7 +2283,8 @@ class _ProfilePageState extends State<ProfilePage>
       value: val,
       onTap: () => _goSub(v),
     );
-    final g1 = group([
+    // 设置按逻辑重排：个人与账号 → AI → 外观 → 存储 → 关于 → 管理员（单独最底）
+    final gAccount = group([
       row(
         _SetView.profile,
         Icons.person_outline,
@@ -2380,6 +2293,15 @@ class _ProfilePageState extends State<ProfilePage>
         _displayName.text,
       ),
       row(
+        _SetView.account,
+        Icons.lock_outline,
+        _sqGray,
+        '账号安全',
+        _account?.email ?? (_signedOut ? '未登录' : null),
+      ),
+    ]);
+    final gAi = group([
+      row(
         _SetView.ai,
         Icons.vpn_key_outlined,
         _sqGreen,
@@ -2387,7 +2309,7 @@ class _ProfilePageState extends State<ProfilePage>
         _providerLoaded ? providerLabel : '加载中…',
       ),
     ]);
-    final g2 = group([
+    final gLook = group([
       row(
         _SetView.appearance,
         Icons.dark_mode_outlined,
@@ -2396,13 +2318,8 @@ class _ProfilePageState extends State<ProfilePage>
         themeLabel,
       ),
       row(_SetView.font, Icons.text_fields, _sqGreen, '字体大小', fontLabel),
-      row(
-        _SetView.account,
-        Icons.lock_outline,
-        _sqGray,
-        '账号安全',
-        _account?.email ?? (_signedOut ? '未登录' : null),
-      ),
+    ]);
+    final gStorage = group([
       row(
         _SetView.storage,
         Icons.storage_outlined,
@@ -2411,20 +2328,31 @@ class _ProfilePageState extends State<ProfilePage>
         '缓存 $_cacheMB MB',
       ),
     ]);
-    final g3 = group([row(_SetView.about, Icons.info_outline, _sqGray, '关于')]);
+    final gAbout = group([
+      row(_SetView.about, Icons.info_outline, _sqGray, '关于'),
+    ]);
+    final gAdmin = group([
+      row(
+        _SetView.admin,
+        Icons.admin_panel_settings_outlined,
+        _sqGray,
+        '管理员',
+        '网站主人专用',
+      ),
+    ]);
     final menu = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
-      // 桌面一级菜单三组卡两列（grid 2 列、gap 16）
+      // 桌面两列仍按同一逻辑分组，管理员落在右列最底
       child: desktop
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: Column(children: [g1, g3])),
+                Expanded(child: Column(children: [gAccount, gAi, gStorage])),
                 const SizedBox(width: 16),
-                Expanded(child: g2),
+                Expanded(child: Column(children: [gLook, gAbout, gAdmin])),
               ],
             )
-          : Column(children: [g1, g2, g3]),
+          : Column(children: [gAccount, gAi, gLook, gStorage, gAbout, gAdmin]),
     );
     final overlayView = _sub != _SetView.menu ? _sub : _leaving;
     return Column(
@@ -2503,6 +2431,7 @@ class _ProfilePageState extends State<ProfilePage>
     _SetView.storage => _subStorage(pal),
     _SetView.about => _subAbout(pal),
     _SetView.account => _subAccount(pal),
+    _SetView.admin => _adminSection(pal),
     _SetView.menu => const SizedBox.shrink(),
   };
 
@@ -2905,32 +2834,24 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  /// 账号安全：普通用户区在上（邮箱/用户名/改密码/换绑邮箱/退出登录，
-  /// 复用 auth 的 AccountPage 内嵌模式），管理员区在下单独折叠，
-  /// 普通用户不用看、也不会误碰。
+  /// 账号安全：只放普通用户自己的账号（邮箱/用户名/改密码/换绑邮箱/
+  /// 退出登录，复用 auth 的 AccountPage 内嵌模式）。管理员不在这里，
+  /// 是设置菜单最底的单独入口。
   Widget _subAccount(_Pal pal) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AccountPage(
-          key: const ValueKey('account-security'),
-          repository:
-              widget.authRepository ?? const UnavailableAuthRepository(),
-          embedded: true,
-          // 改密/换绑/退出后刷新登录态与菜单行邮箱
-          onAccountChanged: () => unawaited(_load(settings: false)),
-        ),
-        const SizedBox(height: 16),
-        _adminSection(pal),
-      ],
+    return AccountPage(
+      key: const ValueKey('account-security'),
+      repository: widget.authRepository ?? const UnavailableAuthRepository(),
+      embedded: true,
+      // 改密/换绑/退出后刷新登录态与菜单行邮箱
+      onAccountChanged: () => unawaited(_load(settings: false)),
     );
   }
 
-  /// 管理员区：网站主人专用，默认折叠。
-  /// 展开后先验证所有者密码，验证通过才显示管理员菜单
-  /// （访问密码 → 所有者密码 → 注册开关 → 危险清空）；
-  /// 未验证时只显示验证入口。还没设所有者密码时没有可验证的
-  /// 密码，先走首次设置（访问密码 → 所有者密码），设完再验证进入。
+  /// 管理员页：网站主人专用，设置菜单单独入口。
+  /// 点进来先验证所有者密码，验证通过才显示管理员菜单
+  /// （所有者密码 → 注册开关 → 危险清空）；
+  /// 未验证时只显示验证入口。还没设所有者密码时先走首次设置，
+  /// 设完再验证进入。
   Widget _adminSection(_Pal pal) {
     Widget note(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -2973,53 +2894,8 @@ class _ProfilePageState extends State<ProfilePage>
       ],
     );
 
-    Widget siteSection({bool first = false}) => section('访问密码', [
-      note(
-        !_pwLoaded
-            ? '正在读取…'
-            : _pwSet
-            ? '已设置。打开网站时要先输入它，改完记得告诉朋友新密码。'
-            : '未设置。设置后，打开网站时要先输入它。',
-      ),
-      _Field(
-        pal: pal,
-        label: '新访问密码（至少 8 位）',
-        controller: _newSitePw,
-        hint: '输入新访问密码',
-        obscure: true,
-      ),
-      if (_pwSet)
-        _Field(
-          key: const ValueKey('admin-site-owner-pw'),
-          pal: pal,
-          label: '所有者密码',
-          controller: _sitePwDanger,
-          hint: '输入所有者密码',
-          obscure: true,
-          onChanged: (_) => setState(() => _sitePwErr = ''),
-        ),
-      _Btn(
-        pal: pal,
-        label: _savingSitePw
-            ? '保存中…'
-            : _pwSet
-            ? '修改访问密码'
-            : '设置访问密码',
-        full: true,
-        enabled: !_savingSitePw,
-        onTap: _saveSitePw,
-      ),
-      err(_sitePwErr),
-    ], first: first);
-
     Widget ownerSection({bool first = false}) => section('所有者密码', [
-      note(
-        !_pwSet
-            ? '先设置上面的访问密码，再设置所有者密码。'
-            : _dangerSet
-            ? '已设置。改完要用新密码重新验证。'
-            : '未设置。设置后，管理员菜单要用它验证进入。',
-      ),
+      note(_dangerSet ? '已设置。改完要用新密码重新验证。' : '未设置。设置后，管理员菜单要用它验证进入。'),
       if (_dangerSet)
         _Field(
           key: const ValueKey('admin-owner-old-pw'),
@@ -3046,7 +2922,7 @@ class _ProfilePageState extends State<ProfilePage>
             ? '修改所有者密码'
             : '设置所有者密码',
         full: true,
-        enabled: !_savingDangerPw && _pwSet,
+        enabled: !_savingDangerPw,
         onTap: _saveDangerPw,
       ),
       err(_dangerPwErr),
@@ -3100,7 +2976,7 @@ class _ProfilePageState extends State<ProfilePage>
     ]);
 
     Widget wipeSection() => section('危险清空', [
-      note('清空所有账号、错题、笔记、生词和会话，不能恢复。访问密码保留。'),
+      note('清空所有账号、错题、笔记、生词和会话，不能恢复。'),
       _Field(
         key: const ValueKey('admin-wipe-pw'),
         pal: pal,
@@ -3126,10 +3002,10 @@ class _ProfilePageState extends State<ProfilePage>
 
     final subtitle = !_dangerLoaded
         ? '网站主人专用'
-        : !_dangerSet || (_pwLoaded && !_pwSet)
+        : !_dangerSet
         ? '网站主人专用，先完成设置'
         : _ownerVerified
-        ? '已验证 · 访问密码、注册开关、清空数据'
+        ? '已验证 · 所有者密码、注册开关、清空数据'
         : '网站主人专用，先验证所有者密码';
 
     return _GlassCard(
@@ -3138,90 +3014,68 @@ class _ProfilePageState extends State<ProfilePage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            button: true,
-            label: '管理员',
-            expanded: _adminOpen,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggleAdmin,
-              child: Row(
-                children: [
-                  const _Sq(
-                    colors: _sqGray,
-                    size: 40,
-                    radius: 13,
-                    icon: Icons.admin_panel_settings_outlined,
-                    iconSize: 21,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '管理员',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: pal.colors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: pal.colors.ink2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    _adminOpen ? Icons.expand_less : Icons.expand_more,
-                    size: 20,
-                    color: pal.colors.ink3,
-                  ),
-                ],
+          Row(
+            children: [
+              const _Sq(
+                colors: _sqGray,
+                size: 40,
+                radius: 13,
+                icon: Icons.admin_panel_settings_outlined,
+                iconSize: 21,
               ),
-            ),
-          ),
-          if (_adminOpen) ...[
-            const SizedBox(height: 20),
-            if (!_dangerLoaded)
-              note('正在读取…')
-            else if (!_dangerSet || (_pwLoaded && !_pwSet)) ...[
-              // 首次设置/访问密码缺失：还没有可验证的组合，
-              // 先把缺的那道密码设好，设完再验证进入
-              if (!_pwSet) siteSection(first: true),
-              if (!_dangerSet) ownerSection(first: _pwSet),
-            ] else if (!_ownerVerified)
-              verifySection()
-            else ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Row(
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '已验证，30 分钟内有效',
-                        style: TextStyle(fontSize: 13, color: pal.colors.ink2),
+                    Text(
+                      '管理员',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: pal.colors.ink,
                       ),
                     ),
-                    _MiniBtn(
-                      pal: pal,
-                      label: '锁定',
-                      onTap: () => setState(_lockAdmin),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 12, color: pal.colors.ink2),
                     ),
                   ],
                 ),
               ),
-              siteSection(first: true),
-              ownerSection(),
-              signupSection(),
-              wipeSection(),
             ],
+          ),
+          const SizedBox(height: 20),
+          if (!_dangerLoaded)
+            note('正在读取…')
+          else if (!_dangerSet)
+            // 首次设置：还没有可验证的所有者密码，设完再验证进入
+            ownerSection(first: true)
+          else if (!_ownerVerified)
+            verifySection()
+          else ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '已验证，30 分钟内有效',
+                      style: TextStyle(fontSize: 13, color: pal.colors.ink2),
+                    ),
+                  ),
+                  _MiniBtn(
+                    pal: pal,
+                    label: '锁定',
+                    onTap: () => setState(_lockAdmin),
+                  ),
+                ],
+              ),
+            ),
+            ownerSection(first: true),
+            signupSection(),
+            wipeSection(),
           ],
         ],
       ),

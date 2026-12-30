@@ -4,7 +4,7 @@ import {
   listProfiles, createProfile, renameProfile, removeProfileFromDevice,
   getSettings, saveSettings, getAiKey, setAiKey, getLegacyKeyMap, getAiModel, effectiveModelName, setAiModel as saveAiModel, getCustomName, setCustomName as saveCustomName, deriveCustomName, seedCustomModel, setCustomModelOrigin, customModelOriginKey, listModels, getCachedProfiles, type Profile as P,
   setCurrentModel, clearStoredModel,
-  siteStatus, siteSetPassword, siteReset,
+  siteReset,
   dangerStatus, setDangerPassword,
   signupStatus, setSignupAllow, clearPid, setPid, getProfileToken, setProfileToken, clearProfileAuth,
   verifyOwnerPassword, clearOwnerToken,
@@ -55,7 +55,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   // 每次进入密码页面都刷新状态，避免内外显示不一致
   useEffect(() => {
     if (view === 'password') {
-      siteStatus().then((s) => setPwSet(s.passwordSet)).catch(() => {})
       if (profileId) accountPasswordStatus(profileId).then((s) => setAcctPwSet(s.passwordSet)).catch(() => {})
     }
   }, [view])
@@ -341,8 +340,8 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   }
 
   // 清空所有数据（恢复出厂设置）：删掉全部账号、错题、笔记、生词、会话，ID 从 1 重来。
-  // 访问密码保留；本地存的账号 ID 也清掉，App 重启后会自动建新账号
-  // 必须输入所有者密码：只有网站主人能操作，朋友知道访问密码也清空不了
+  // 本地存的账号 ID 也清掉，App 重启后会自动建新账号
+  // 必须输入所有者密码：只有网站主人能操作，别人清空不了
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [wipePw, setWipePw] = useState('')
   const [wiping, setWiping] = useState(false)
@@ -366,47 +365,15 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } finally { setWiping(false) }
   }
 
-  // 访问密码：网站大门的密码锁。设好后别人打开网址要先输对密码才能用。
-  // 密码只存后端的 SHA256，前端不存原文；验证通过后存 token，后续请求自动带上
-  const [pwSet, setPwSet] = useState(false)
-  const [pwLoaded, setPwLoaded] = useState(false) // 同上：密码状态读回来之前不显示「未设置」
   const [savingName, setSavingName] = useState(false)
   const [savingAi, setSavingAi] = useState(false)
-  const [savingSitePw, setSavingSitePw] = useState(false)
   const [savingDangerPw, setSavingDangerPw] = useState(false)
   const [renameBusy, setRenameBusy] = useState(false) // 改名提交中：防连点
   const [findBusy, setFindBusy] = useState(false) // 账号恢复提交中：防连点
-  const [newSitePw, setNewSitePw] = useState('') // 要改成的新访问密码
-  const [sitePwDanger, setSitePwDanger] = useState('') // 改访问密码时验证用的所有者密码
   // 所有者密码输错的行内报错：常驻显示在表单下方（toast 只闪 2 秒看不清），重输即清
-  const [sitePwErr, setSitePwErr] = useState('')
   const [dangerPwErr, setDangerPwErr] = useState('')
   const [ownerVerifyErr, setOwnerVerifyErr] = useState('')
   const [signupErr, setSignupErr] = useState('')
-  useEffect(() => {
-    siteStatus().then((s) => { setPwSet(s.passwordSet); setPwLoaded(true) }).catch(() => { setPwLoaded(true) })
-  }, [])
-  const saveSitePw = async () => {
-    const p = newSitePw.trim()
-    if (p.length < 8) { setToast('密码至少 8 位'); return }
-    // 已设过访问密码时改密码只认所有者密码（访问密码朋友都知道，不能凭它改）；
-    // 还没设过时直接设（这时所有者密码也还没法设，先设访问密码再设所有者密码）。
-    if (pwSet && !sitePwDanger.trim()) { setToast('请输入所有者密码'); return }
-    if (savingSitePw) return
-    setSitePwErr('')
-    setSavingSitePw(true)
-    try {
-      await siteSetPassword(p, pwSet ? sitePwDanger.trim() : undefined) // 成功后服务端按新密码种 cookie，不用本地存 token
-      setPwSet(true)
-      try { localStorage.setItem('linverse.sitePwSet', '1') } catch {}
-      setNewSitePw(''); setSitePwDanger('')
-      setToast(pwSet ? '访问密码已修改，记得告诉朋友新密码' : '访问密码已设置，朋友打开网址要先输这个密码')
-    } catch (e) {
-      setSitePwErr(ownerPwErrorText(e))
-      setToast(e instanceof Error ? e.message : '设置失败')
-    } finally { setSavingSitePw(false) }
-  }
-
   // 账号密码：给自己的账号设密码，换设备时用账号 ID 加密码就能登录。
   // 只存后端 scrypt 哈希，前端不存原文；返回只说是否已设置。
   const [acctPwSet, setAcctPwSet] = useState(false)
@@ -487,7 +454,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     } finally { setTogglingSignup(false) }
   }
 
-  // 所有者密码：只属于网站主人的密码，专管"清空所有数据"。朋友知道访问密码也动不了数据。
+  // 所有者密码：只属于网站主人的密码，专管"清空所有数据"。
   const [dangerSet, setDangerSet] = useState(false)
   const [ownerVerifyPw, setOwnerVerifyPw] = useState('')
   const [verifyingOwner, setVerifyingOwner] = useState(false)
@@ -497,7 +464,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
     dangerStatus().then((s) => setDangerSet(s.dangerSet)).catch(() => {})
   }, [])
   const saveDangerPw = async () => {
-    if (!pwSet) { setToast('请先设置访问密码，再设置所有者密码'); return }
     const p = newDanger.trim()
     if (p.length < 8) { setToast('密码至少 8 位'); return }
     if (savingDangerPw) return
@@ -737,7 +703,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   {confirmClear ? '再点一次确认清理' : '清理缓存'}
   </button>
   <div className="safe-note" style={{ marginTop: 16, color: 'var(--red)' }}>危险区</div>
-  <div className="safe-note">清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始，访问密码保留。必须输入所有者密码，只有网站主人能操作。</div>
+  <div className="safe-note">清空所有账号、错题、笔记、生词和会话，账号 ID 从 1 重新开始。必须输入所有者密码，只有网站主人能操作。</div>
   <div className="field" style={{ marginTop: 12 }}>
   <div className="field-label">所有者密码</div>
   <input className="input" type="password" value={wipePw}
@@ -751,12 +717,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
 
   password: (<>
   <div className="set-group" style={{ padding: 16 }}>
-  <div className="field-label">访问密码</div>
-  <div className="safe-note" style={{ marginBottom: 12 }}>
-  {pwSet
-  ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。改访问密码去下面「所有者密码」那一节，只有网站主人能改。'
-  : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。去下面「所有者密码」那一节设置。'}
-  </div>
   <div className="field-label" style={{ marginTop: 8 }}>我的账号密码</div>
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {acctPwSet
@@ -789,7 +749,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   <div className="safe-note" style={{ marginBottom: 12 }}>
   {dangerSet
   ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它，别人不知道这个密码就动不了数据。'
-  : (pwSet ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它。' : '请先设置访问密码，再设置所有者密码')}
+  : '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据、帮别人找回账号时必须输对它。'}
   </div>
   {dangerSet && (
   <div className="field">
@@ -835,27 +795,6 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
   {togglingSignup ? '设置中…' : (signupAllow ? '关闭新账号注册' : '允许新账号注册')}
   </button>
   {signupErr && <div className="gate-err" style={{ marginTop: 8 }}>{signupErr}</div>}
-  {/* 改访问密码：只认所有者密码（访问密码朋友都知道，不能凭它改） */}
-  <div className="field-label" style={{ marginTop: 16 }}>修改访问密码</div>
-  <div className="safe-note" style={{ marginBottom: 12 }}>
-  只有网站主人能改。访问密码是进站的大门钥匙，朋友都知道，改完记得告诉他们新密码。
-  </div>
-  <div className="field">
-  <div className="field-label">新访问密码（至少 8 位）</div>
-  <input className="input" type="password" value={newSitePw}
-  onChange={(e) => setNewSitePw(e.target.value)} placeholder="输入新访问密码" />
-  </div>
-  {pwSet && (
-  <div className="field">
-  <div className="field-label">所有者密码（改访问密码要验证）</div>
-  <input className="input" type="password" value={sitePwDanger}
-  onChange={(e) => { setSitePwDanger(e.target.value); setSitePwErr('') }} placeholder="输入所有者密码" />
-  </div>
-  )}
-  <button className="btn" style={{ width: '100%' }} onClick={saveSitePw} disabled={savingSitePw}>
-  {savingSitePw ? '保存中…' : (pwSet ? '修改访问密码' : '设置访问密码')}
-  </button>
-  {sitePwErr && <div className="gate-err" style={{ marginTop: 8 }}>{sitePwErr}</div>}
   </div>
   </>),
 
@@ -894,7 +833,7 @@ export default function Settings({ profileId, initialView, onBack, onProfileChan
             <div className="set-group">
               {row('appearance', 'moon', 'blue', '外观', themeLabel)}
               {row('font', 'textsize', 'green', '字体大小', fontLabel)}
-              {row('password', 'lock', 'gray', '密码', pwLoaded ? (pwSet ? '已设置' : '未设置') : '加载中…')}
+              {row('password', 'lock', 'gray', '密码', dangerSet ? '已设置' : '未设置')}
               {row('storage', 'db', 'orange', '存储空间', `缓存 ${cacheMB} MB`)}
             </div>
             <div className="set-group">

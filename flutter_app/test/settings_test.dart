@@ -53,7 +53,6 @@ class FakeSettingsRepository
     ),
     '2': const BackendSettings(aiProvider: 'deepseek'),
   };
-  bool sitePw = true;
   bool danger = true;
   bool signup = true;
   String dangerPw = 'ownerpass123';
@@ -147,20 +146,6 @@ class FakeSettingsRepository
     required String profileId,
     required String aiKey,
   }) async => const ['glm-4-plus', 'glm-4-air'];
-
-  @override
-  Future<bool> sitePasswordSet() async => sitePw;
-
-  @override
-  Future<void> setSitePassword(
-    String password, {
-    String? dangerPassword,
-  }) async {
-    if (sitePw && dangerPassword != dangerPw) {
-      throw const SettingsFailure('所有者密码不对：只有本人能改访问密码');
-    }
-    sitePw = true;
-  }
 
   @override
   Future<bool> dangerPasswordSet() async => danger;
@@ -514,10 +499,17 @@ void main() {
     expect(find.text('在新设备恢复账号'), findsNothing);
     expect(find.text('验证并恢复'), findsNothing);
     expect(find.text('密码'), findsNothing);
+    // 设置按逻辑重排，管理员单独入口在最底，不在账号安全里
+    final labels = ['个人资料', '账号安全', 'AI 接口', '外观', '字体大小', '存储空间', '关于', '管理员'];
+    final ys = [
+      for (final l in labels) tester.getTopLeft(find.text(l).first).dy,
+    ];
+    expect(ys, orderedEquals([...ys]..sort()));
     await tester.tapText('账号安全');
     expect(find.text('我的账号密码'), findsNothing);
     expect(find.text('设置账号密码'), findsNothing);
-    // 管理员默认折叠，菜单不露面
+    // 子页盖在菜单上，菜单的管理员入口还在树里；账号安全页内不能再有第二个
+    expect(find.text('管理员'), findsOneWidget);
     expect(find.text('验证并显示管理员菜单'), findsNothing);
     expect(find.text('清空所有数据'), findsNothing);
   });
@@ -674,10 +666,11 @@ void main() {
       '修改用户名',
       '换绑邮箱',
       '退出登录',
-      '管理员',
     ]) {
       expect(find.text(text), findsWidgets, reason: text);
     }
+    // 子页盖在菜单上，菜单的管理员入口还在树里；账号安全页内不能再有第二个
+    expect(find.text('管理员'), findsOneWidget);
     // 改密码走 auth account_page 同一套表单
     await tester.tapText('修改密码');
     await tester.enterHint('原密码', 'oldpass123');
@@ -697,16 +690,14 @@ void main() {
     expect(fakeAuth.logoutAll, isFalse);
   });
 
-  testWidgets('管理员先验证才显示菜单：锁定/改所有者密码/访问密码/注册开关/危险清空', (tester) async {
+  testWidgets('管理员先验证才显示菜单：锁定/改所有者密码/注册开关/危险清空，无访问密码设置', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage();
     await tester.openSettings(repo, storage);
-    await tester.tapText('账号安全');
-    // 折叠时什么都不显示；展开后未验证只有验证入口
-    expect(find.text('验证并显示管理员菜单'), findsNothing);
     await tester.tapText('管理员');
+    // 单独入口点进来未验证只有验证入口
     expect(find.text('验证并显示管理员菜单'), findsOneWidget);
-    for (final text in ['修改访问密码', '修改所有者密码', '关闭新账号注册', '清空所有数据']) {
+    for (final text in ['修改所有者密码', '关闭新账号注册', '清空所有数据']) {
       expect(find.text(text), findsNothing, reason: text);
     }
     // 错密码进不去
@@ -719,7 +710,7 @@ void main() {
     await tester.tapText('验证并显示管理员菜单');
     expect(find.text('所有者验证通过，管理权限 30 分钟有效'), findsOneWidget);
     expect(storage.read('linverse.ownerToken'), 'owner-token');
-    for (final text in ['修改访问密码', '修改所有者密码', '关闭新账号注册', '清空所有数据']) {
+    for (final text in ['修改所有者密码', '关闭新账号注册', '清空所有数据']) {
       expect(find.text(text), findsWidgets, reason: text);
     }
     // 手动锁定后菜单立刻收起，重新验证才回来
@@ -742,11 +733,6 @@ void main() {
     expect(find.text('修改访问密码'), findsNothing);
     await tester.enterKey('admin-verify-pw', 'newownerpass1');
     await tester.tapText('验证并显示管理员菜单');
-    // 修改访问密码
-    await tester.enterHint('输入新访问密码', 'newsitepass1');
-    await tester.enterKey('admin-site-owner-pw', 'newownerpass1');
-    await tester.tapText('修改访问密码');
-    expect(find.text('访问密码已修改，记得告诉朋友新密码'), findsOneWidget);
     // 注册开关
     await tester.enterKey('admin-signup-pw', 'newownerpass1');
     await tester.tapText('关闭新账号注册');
@@ -768,21 +754,15 @@ void main() {
     expect(storage.read('linverse.profileIndex'), isNull);
   });
 
-  testWidgets('管理员首次设置：先设访问密码再设所有者密码，设完验证进入', (tester) async {
-    final repo = FakeSettingsRepository()
-      ..sitePw = false
-      ..danger = false;
+  testWidgets('管理员首次设置：直接设所有者密码，设完验证进入', (tester) async {
+    final repo = FakeSettingsRepository()..danger = false;
     await tester.openSettings(repo, seededStorage());
-    await tester.tapText('账号安全');
     await tester.tapText('管理员');
     // 还没有所有者密码可验证，只给首次设置，不给菜单
     expect(find.text('验证并显示管理员菜单'), findsNothing);
-    expect(find.text('设置访问密码'), findsOneWidget);
+    expect(find.text('设置访问密码'), findsNothing);
     expect(find.text('设置所有者密码'), findsOneWidget);
     expect(find.text('清空所有数据'), findsNothing);
-    await tester.enterHint('输入新访问密码', 'sitepass123');
-    await tester.tapText('设置访问密码');
-    expect(find.textContaining('访问密码已设置'), findsOneWidget);
     await tester.enterKey('admin-owner-new-pw', 'ownerpass123');
     await tester.tapText('设置所有者密码');
     expect(find.textContaining('所有者密码已设置'), findsOneWidget);

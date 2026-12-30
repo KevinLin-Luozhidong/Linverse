@@ -240,22 +240,6 @@ class HttpProfileRepository
   });
 
   @override
-  Future<bool> sitePasswordSet() => _settings(() async {
-    final data = await client.get('/site/status');
-    if (data case {'passwordSet': final bool value}) return value;
-    throw const SettingsFailure('请求失败');
-  });
-
-  @override
-  Future<void> setSitePassword(String password, {String? dangerPassword}) =>
-      _settings(() async {
-        await client.post(
-          '/site/password',
-          body: {'password': password, 'dangerPassword': dangerPassword},
-        );
-      });
-
-  @override
   Future<bool> dangerPasswordSet() => _settings(() async {
     final data = await client.get('/site/danger-status');
     if (data case {'dangerSet': final bool value}) return value;
@@ -392,8 +376,6 @@ abstract interface class SettingsRepository {
     required String aiKey,
   });
 
-  Future<bool> sitePasswordSet();
-  Future<void> setSitePassword(String password, {String? dangerPassword});
   Future<bool> dangerPasswordSet();
   Future<void> setDangerPassword(String password, {String? oldPassword});
 

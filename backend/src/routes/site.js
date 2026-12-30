@@ -1,4 +1,4 @@
-// 全站访问密码：GET /api/site/status、POST /api/site/verify、POST /api/site/password
+// 全站访问密码门：GET /api/site/status、POST /api/site/verify（设置入口已删，不再提供改密码接口）
 //
 // 用人话讲：这是网站大门的"密码锁"。主人（用户）在 App 设置页里定一个密码，
 // 之后任何人打开网址都要先输对密码才能用。后端只存密码的 SHA256（单向算出来的
@@ -15,7 +15,7 @@ const { readSiteToken, setSiteCookie } = require('../siteAuth');
 const router = express.Router();
 const HASH_KEY = 'site_password_hash';
 // 所有者密码：只有用户本人知道，专管"清空所有数据"这种危险操作。
-// 访问密码是发给朋友的"大门钥匙"，所有者密码是只属于本人的"保险柜钥匙"。
+// 所有者密码是只属于本人的"保险柜钥匙"。
 const DANGER_KEY = 'danger_password_hash';
 // 新账号注册开关：'1'=允许新设备自动建账号（默认），'0'=关闭。
 // 用户不想走登录系统、又不想让拿到网址的人随便建账号时，关掉它。
@@ -160,42 +160,11 @@ router.post('/verify', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// 设置/修改访问密码：第一次直接设（库里没有）；之后改密码只认所有者密码，
-// 不再认旧访问密码——访问密码是全站共用的大门钥匙，朋友都知道，任何人都能改；
-// 只有站主知道所有者密码，改完就算访问密码被人动过，站主也能凭所有者密码改回来。
-// 所有者密码还没设时先去设它（设所有者密码要先过访问密码门，站主本人不会被锁在外面）。
-router.post('/password', ah(async (req, res) => {
-  const pw = (req.body.password || '').trim();
-  if (need(res, pw && pw.length >= 8, '密码至少 8 位')) return;
-  if (need(res, pw.length <= 64, '密码太长了')) return;
-  const old = await dao.getSiteConfig(HASH_KEY);
-  if (old) {
-    const dh = await dao.getSiteConfig(DANGER_KEY);
-    if (!dh) return res.status(403).json({ error: 'owner_password_not_set', message: '请先设置所有者密码' });
-    if (await pwChangeLocked(req, res, 'sitepw')) return;
-    const dangerPw = (req.body.dangerPassword || '').trim();
-    if (!dangerPw || !verifyPw(dangerPw, dh)) {
-      await pwChangeFail(req, 'sitepw');
-      return res.status(401).json({ error: '所有者密码不对：只有本人能改访问密码' });
-    }
-    await pwChangeClear(req, 'sitepw');
-  }
-  const h = hashPw(pw);
-  await dao.setSiteConfig(HASH_KEY, h);
-  // 访问密码变化后，撤销已有所有者管理会话，要求重新验证。
-  await dao.setSiteConfig(OWNER_SESSION_KEY, '');
-  await dao.setSiteConfig(OWNER_SESSION_EXPIRES_KEY, '0');
-  // 改完密码直接按新凭证种 cookie（用户刚证明过自己，不用重登）
-  setSiteCookie(res, h);
-  res.json({ ok: true });
-}));
-
 // 所有者密码：设置/修改。第一次直接设；之后必须带对旧的所有者密码。
-// 这个密码只属于用户本人，朋友知道访问密码也清空不了数据。
+// 这个密码只属于用户本人，别人清空不了数据。
 router.post('/danger-password', ah(async (req, res) => {
   const siteHash = await dao.getSiteConfig(HASH_KEY);
-  if (!siteHash) return res.status(403).json({ error: 'site_password_required', message: '请先设置访问密码，再设置所有者密码' });
-  if (!safeEqual(readSiteToken(req), siteHash)) {
+  if (siteHash && !safeEqual(readSiteToken(req), siteHash)) {
     return res.status(401).json({ error: 'need_site_password', message: '请先验证访问密码' });
   }
   const pw = (req.body.password || '').trim();
@@ -228,8 +197,7 @@ router.get('/danger-status', ah(async (req, res) => {
 // 验证所有者密码，签发 30 分钟有效的随机管理会话令牌。
 router.post('/owner-verify', ah(async (req, res) => {
   const siteHash = await dao.getSiteConfig(HASH_KEY);
-  if (!siteHash) return res.status(403).json({ error: 'site_password_required', message: '请先设置访问密码' });
-  if (!safeEqual(readSiteToken(req), siteHash)) {
+  if (siteHash && !safeEqual(readSiteToken(req), siteHash)) {
     return res.status(401).json({ error: 'need_site_password', message: '请先验证访问密码' });
   }
   const ip = clientIp(req);
@@ -260,14 +228,13 @@ router.post('/owner-verify', ah(async (req, res) => {
 }));
 
 // 清空所有数据（恢复出厂设置）：账号、错题、笔记、生词、会话全删，ID 从 1 重来。
-// 四重保护：必须已设访问密码 + 请求头带对 token + 所有者密码 + body 二次确认，缺一个都不执行。
+// 保护：站点门开着时先过门 + 所有者密码 + body 二次确认，缺一个都不执行。
 // 注意 need() 的语义：验证失败时返回 true（已回 400），所以用 if (need(...)) return
 router.post('/reset', ah(async (req, res) => {
   const h = await dao.getSiteConfig(HASH_KEY);
-  if (need(res, h, '还没设访问密码，不能清空')) return;
-  if (need(res, safeEqual(readSiteToken(req), h), '访问密码不对')) return;
+  if (h && need(res, safeEqual(readSiteToken(req), h), '访问密码不对')) return;
   const dh = await dao.getSiteConfig(DANGER_KEY);
-  if (need(res, dh, '还没设所有者密码，不能清空（去设置 → 访问密码里设置）')) return;
+  if (need(res, dh, '还没设所有者密码，不能清空（去设置 → 管理员里设置）')) return;
   if (await pwChangeLocked(req, res, 'reset')) return;
   const danger = (req.body.danger || '').trim();
   if (need(res, danger && verifyPw(danger, dh), '所有者密码不对：只有本人能清空数据')) {
@@ -290,10 +257,10 @@ router.get('/signup-status', ah(async (req, res) => {
   res.json({ allow: v !== '0' });
 }));
 
-// 改开关：只有所有者密码能改（朋友知道访问密码也改不了）
+// 改开关：只有所有者密码能改
 router.post('/signup-allow', ah(async (req, res) => {
   const dh = await dao.getSiteConfig(DANGER_KEY);
-  if (need(res, dh, '请先去设置 → 访问密码里设置所有者密码')) return;
+  if (need(res, dh, '请先去设置 → 管理员里设置所有者密码')) return;
   if (await pwChangeLocked(req, res, 'signup')) return;
   const pw = (req.body.dangerPassword || '').trim();
   if (need(res, pw && verifyPw(pw, dh), '所有者密码不对：只有本人能改这个开关')) {
