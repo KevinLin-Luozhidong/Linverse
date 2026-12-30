@@ -2,33 +2,41 @@
 // 邮件 UI：只借 OpenCELST 的结构想法（一套壳三封信、关键信息卡、编号小节、安全段落、页脚交代为什么收到），
 // 视觉全用 Linverse 自己主题（frontend/src/styles.css 浅色 token）：底 #eef4ff + 四团光晕（蓝.34/紫.30/青.26/橙.16，
 // 装饰加强版原值）、液态玻璃卡 rgba(255,255,255,.62)+白边.70+高光顶线、ink #0f1b2d/ink2 #5b6b85/ink3 #8fa0ba、
-// 主色 --blue-deep #2563eb、助手页渐变光球做品牌标记。邮件客户端不支持 backdrop-filter，玻璃靠半透明+光晕底近似；
+// 主色 --blue-deep #2563eb。渐变元素全抄原站 styles.css 装饰加强版：顶部横幅 .me-top
+// linear-gradient(120deg,#2563eb,#7c3aed 62%,#c026d3 125%)、光球 .w-orb（高光 radial +
+// linear 140deg #38bdf8/#3b82f6 38%/#8b5cf6 78%/#d946ef 115%）、编号块 .w-chip 四色图标渐变、
+// 关键卡顶条同光球色序。邮件不支持 backdrop-filter，玻璃靠半透明+光晕近似；
 // 不支持渐变/半透明的客户端回退纯色（bgcolor）。
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const BLUE='#2563eb',INK='#0f1b2d',GRAY='#5b6b85',FAINT='#8fa0ba',LINE='rgba(101,134,190,.25)',AMBER='#d97706';
 const GLOW='radial-gradient(760px at 6% -6%, rgba(59,130,246,.34), transparent 68%),radial-gradient(680px at 102% 30%, rgba(139,92,246,.30), transparent 68%),radial-gradient(720px at -4% 104%, rgba(34,211,238,.26), transparent 68%),radial-gradient(560px at 88% 108%, rgba(245,158,11,.16), transparent 70%)';
+const HERO='linear-gradient(120deg,#2563eb 0%,#7c3aed 62%,#c026d3 125%)';
+const ORB='radial-gradient(circle at 32% 26%,rgba(255,255,255,.85),rgba(255,255,255,0) 42%),linear-gradient(140deg,#38bdf8 0%,#3b82f6 38%,#8b5cf6 78%,#d946ef 115%)';
+const STRIP='linear-gradient(90deg,#38bdf8,#3b82f6,#8b5cf6,#d946ef)';
 function shell({tag,title,intro,body,footer}){
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:24px 12px;background-color:#eef4ff;background-image:${GLOW};font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:560px;width:100%;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.70);border-radius:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90),0 8px 32px rgba(31,64,140,.10)">
-<tr><td style="padding:28px 32px 0">
+<tr><td bgcolor="#2563eb" style="padding:26px 32px 24px;background-color:#2563eb;background-image:radial-gradient(circle at 92% -30%,rgba(255,255,255,.34),rgba(255,255,255,0) 55%),${HERO};border-radius:20px 20px 0 0;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td style="font-size:18px;font-weight:800;color:${INK}"><span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;vertical-align:-8px;margin-right:8px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:#ffffff;font-size:14px">✦</span>Linverse</td>
-<td align="right"><span style="display:inline-block;padding:4px 12px;background:rgba(59,130,246,.12);border:1px solid ${LINE};border-radius:999px;font-size:12px;font-weight:700;color:${BLUE}">${esc(tag)}</span></td>
+<td style="font-size:18px;font-weight:800;color:#ffffff"><span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;vertical-align:-11px;margin-right:9px;border-radius:50%;background-color:#3b82f6;background-image:${ORB};box-shadow:0 8px 20px rgba(76,29,149,.45),inset 0 -4px 8px rgba(76,29,149,.35);color:#ffffff;font-size:15px">✦</span>Linverse</td>
+<td align="right"><span style="display:inline-block;padding:4px 12px;background:rgba(255,255,255,.20);border:1px solid rgba(255,255,255,.35);border-radius:999px;font-size:12px;font-weight:700;color:#ffffff">${esc(tag)}</span></td>
 </tr></table>
-<h1 style="margin:24px 0 8px;font-size:26px;line-height:1.35;color:${INK}">${esc(title)}</h1>
-<p style="margin:0;font-size:15px;line-height:1.7;color:${GRAY}">${intro}</p>
+<h1 style="margin:22px 0 8px;font-size:26px;line-height:1.35;color:#ffffff">${esc(title)}</h1>
+<p style="margin:0;font-size:15px;line-height:1.7;color:rgba(255,255,255,.86)">${intro}</p>
 </td></tr>
-<tr><td style="padding:20px 32px 0">${body}</td></tr>
+<tr><td style="padding:22px 32px 0">${body}</td></tr>
 <tr><td style="padding:24px 32px 28px">
-<p style="margin:0;padding-top:16px;border-top:1px solid ${LINE};font-size:12px;line-height:1.7;color:${FAINT}">${footer}</p>
+<div style="height:3px;border-radius:999px;background-color:#3b82f6;background-image:${STRIP};margin-bottom:16px"></div>
+<p style="margin:0;font-size:12px;line-height:1.7;color:${FAINT}">${footer}</p>
 </td></tr>
 </table></td></tr></table></body></html>`;
 }
 function keyCard({label,status,value,hint,size=40,spacing=8}){
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background:rgba(59,130,246,.12);border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
-<tr><td style="padding:18px 20px 4px">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.16),rgba(59,130,246,.12) 38%,rgba(139,92,246,.16) 78%,rgba(217,70,239,.10));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
+<tr><td style="padding:0"><div style="height:5px;border-radius:16px 16px 0 0;background-color:#3b82f6;background-image:${STRIP}"></div></td></tr>
+<tr><td style="padding:16px 20px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="font-size:12px;color:${GRAY}">${esc(label)}</td>
 <td align="right" style="font-size:12px;color:${AMBER}">${esc(status)}</td>
@@ -37,15 +45,17 @@ function keyCard({label,status,value,hint,size=40,spacing=8}){
 <tr><td align="center" style="padding:4px 20px 18px;font-size:12px;color:${FAINT}">${esc(hint)}</td></tr>
 </table>`;
 }
+const CHIPS=['linear-gradient(140deg,#38bdf8,#2563eb)','linear-gradient(140deg,#a78bfa,#7c3aed)','linear-gradient(140deg,#fbbf24,#f97316)','linear-gradient(140deg,#34d399,#059669)'];
 function section(no,title,text){
+  const chip=CHIPS[(parseInt(no,10)-1)%CHIPS.length]||CHIPS[0];
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px"><tr>
-<td width="34" valign="top" style="font-size:13px;font-weight:700;color:${BLUE}">${no}</td>
+<td width="44" valign="top"><span style="display:inline-block;width:32px;height:32px;line-height:32px;text-align:center;border-radius:10px;background-color:#2563eb;background-image:${chip};box-shadow:0 4px 12px rgba(31,64,140,.22);font-size:12px;font-weight:800;color:#ffffff">${no}</span></td>
 <td><div style="font-size:15px;font-weight:700;color:${INK}">${esc(title)}</div>
 <div style="margin-top:4px;font-size:14px;line-height:1.7;color:${GRAY}">${text}</div></td>
 </tr></table>`;
 }
 function button(href,label){
-  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background:${BLUE};border-radius:999px;box-shadow:0 4px 16px rgba(37,99,235,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
+  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background-color:#2563eb;background-image:linear-gradient(120deg,#2563eb,#7c3aed);border-radius:999px;box-shadow:0 8px 22px rgba(99,102,241,.38),inset 0 1px 0 rgba(255,255,255,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
 }
 const SITE='https://next.linverse.us.ci/';
 const templates={
