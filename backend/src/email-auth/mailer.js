@@ -1,18 +1,21 @@
 // 邮件发送抽象层：Brevo（现行，mail.linverse.us.ci 已认证）/ Resend + 测试假发送。默认关闭时根本不会构造发送。
-// 邮件 UI 按 OpenCELST 学习笔记（2026-12-28）P0：一套壳三封信——白卡细边框大圆角、
-// 顶部品牌+右侧小标签、大标题一句话、关键信息卡（左上标签/右上琥珀状态/中间超大主色数字/下方操作提示）、
-// 编号小节、主色实心胶囊按钮、安全段落、页脚交代为什么收到。主色用 Linverse 自己的 --blue-deep #2563eb，不抄对方品牌色/文案。
+// 邮件 UI：只借 OpenCELST 的结构想法（一套壳三封信、关键信息卡、编号小节、安全段落、页脚交代为什么收到），
+// 视觉全用 Linverse 自己主题（frontend/src/styles.css 浅色 token）：底 #eef4ff + 四团光晕（蓝.34/紫.30/青.26/橙.16，
+// 装饰加强版原值）、液态玻璃卡 rgba(255,255,255,.62)+白边.70+高光顶线、ink #0f1b2d/ink2 #5b6b85/ink3 #8fa0ba、
+// 主色 --blue-deep #2563eb、助手页渐变光球做品牌标记。邮件客户端不支持 backdrop-filter，玻璃靠半透明+光晕底近似；
+// 不支持渐变/半透明的客户端回退纯色（bgcolor）。
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-const BLUE='#2563eb',INK='#111827',GRAY='#4b5563',FAINT='#9ca3af',LINE='#e5e7eb',AMBER='#d97706';
+const BLUE='#2563eb',INK='#0f1b2d',GRAY='#5b6b85',FAINT='#8fa0ba',LINE='rgba(101,134,190,.25)',AMBER='#d97706';
+const GLOW='radial-gradient(760px at 6% -6%, rgba(59,130,246,.34), transparent 68%),radial-gradient(680px at 102% 30%, rgba(139,92,246,.30), transparent 68%),radial-gradient(720px at -4% 104%, rgba(34,211,238,.26), transparent 68%),radial-gradient(560px at 88% 108%, rgba(245,158,11,.16), transparent 70%)';
 function shell({tag,title,intro,body,footer}){
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:24px 12px;background:#f3f6fc;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">
+<body style="margin:0;padding:24px 12px;background-color:#eef4ff;background-image:${GLOW};font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid ${LINE};border-radius:24px">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:560px;width:100%;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.70);border-radius:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90),0 8px 32px rgba(31,64,140,.10)">
 <tr><td style="padding:28px 32px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td style="font-size:18px;font-weight:800;color:${INK}">Linverse</td>
-<td align="right"><span style="display:inline-block;padding:4px 12px;border:1px solid ${LINE};border-radius:999px;font-size:12px;color:${GRAY}">${esc(tag)}</span></td>
+<td style="font-size:18px;font-weight:800;color:${INK}"><span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;vertical-align:-8px;margin-right:8px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:#ffffff;font-size:14px">✦</span>Linverse</td>
+<td align="right"><span style="display:inline-block;padding:4px 12px;background:rgba(59,130,246,.12);border:1px solid ${LINE};border-radius:999px;font-size:12px;font-weight:700;color:${BLUE}">${esc(tag)}</span></td>
 </tr></table>
 <h1 style="margin:24px 0 8px;font-size:26px;line-height:1.35;color:${INK}">${esc(title)}</h1>
 <p style="margin:0;font-size:15px;line-height:1.7;color:${GRAY}">${intro}</p>
@@ -24,7 +27,7 @@ function shell({tag,title,intro,body,footer}){
 </table></td></tr></table></body></html>`;
 }
 function keyCard({label,status,value,hint,size=40,spacing=8}){
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid ${LINE};border-radius:18px">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background:rgba(59,130,246,.12);border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
 <tr><td style="padding:18px 20px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="font-size:12px;color:${GRAY}">${esc(label)}</td>
@@ -42,7 +45,7 @@ function section(no,title,text){
 </tr></table>`;
 }
 function button(href,label){
-  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background:${BLUE};border-radius:999px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
+  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background:${BLUE};border-radius:999px;box-shadow:0 4px 16px rgba(37,99,235,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
 }
 const SITE='https://next.linverse.us.ci/';
 const templates={
