@@ -816,6 +816,11 @@ class ToolExpandTransition {
   final String count;
   final bool fromChip;
   final List<String> recentTitles;
+
+  /// chip 互切/切 tab 前置 true：旧工具页不反向缩回，
+  /// 静止垫在新页放大窗口下面，避免双向动画打架；
+  /// 切换方负责约 450ms 后复位，正常返回仍缩回卡片。
+  static bool suppressReverseShrink = false;
 }
 
 Rect? _globalRect(GlobalKey key) {
@@ -1245,6 +1250,11 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
     if (mounted) {
       final rect = _globalRect(_chipKeys[id]!);
       final tool = _tools.firstWhere((t) => t.id == id);
+      // 旧页静止垫底、新 chip 窗口放大接管，不双向打架
+      ToolExpandTransition.suppressReverseShrink = true;
+      Timer(const Duration(milliseconds: 450), () {
+        ToolExpandTransition.suppressReverseShrink = false;
+      });
       navigator.pushReplacementNamed(
         '/?tab=tools&tool=$id',
         arguments: rect == null

@@ -29,7 +29,7 @@ void main() {
     expect(find.text('新页'), findsOneWidget);
   });
 
-  testWidgets('卡片放大 FLIP：克隆卡从卡位放大、目标页后半程接管', (tester) async {
+  testWidgets('卡片放大重做：340ms 窗口放大、目标页同步显现不拉伸', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -57,9 +57,12 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 180));
+    await tester.pump(const Duration(milliseconds: 120));
     final clone = find.byKey(const ValueKey('tool-expand-clone'));
     expect(clone, findsOneWidget);
+    // 目标页第一帧起就在放大窗口里，不是后半程才出现
+    expect(find.byKey(const ValueKey('tool-expand-clip')), findsOneWidget);
+    expect(find.text('错题页'), findsOneWidget);
     final mid = tester.getRect(clone);
     // 已离开卡位在放大，但还没铺满全屏
     expect(mid.width, greaterThan(source.width));
@@ -72,12 +75,15 @@ void main() {
     nav.currentState!.pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
+    // 窗口先缩，克隆卡面后段才淡回（与进入对称）
+    expect(find.byKey(const ValueKey('tool-expand-clip')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(clone, findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.text('工具首页'), findsOneWidget);
   });
 
-  testWidgets('顶部 chip 放大：小胶囊放大成整页', (tester) async {
+  testWidgets('顶部 chip 放大：280ms 小胶囊放大成整页', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -104,12 +110,52 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 90));
     final clone = find.byKey(const ValueKey('tool-expand-clone'));
     expect(clone, findsOneWidget);
     expect(tester.getRect(clone).width, greaterThan(92));
     await tester.pumpAndSettle();
     expect(find.text('笔记页'), findsOneWidget);
+  });
+
+  testWidgets('chip 互切旧页不反向缩回', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() => ToolExpandTransition.suppressReverseShrink = false);
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        home: const Scaffold(body: Text('工具首页')),
+      ),
+    );
+    nav.currentState!.push(
+      CardExpandPageRoute(
+        data: const ToolExpandTransition(
+          source: Rect.fromLTWH(20, 120, 266, 300),
+          id: 'mistakes',
+          name: '错题本',
+          desc: '',
+          icon: LineIconName.notebook,
+          gradient: [Color(0xff3b82f6), Color(0xff60a5fa)],
+          count: '',
+          fromChip: false,
+        ),
+        builder: (_) => const Scaffold(body: Text('错题页')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    ToolExpandTransition.suppressReverseShrink = true;
+    nav.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    // 静止垫底：无克隆卡缩回、无裁剪窗口
+    expect(find.byKey(const ValueKey('tool-expand-clone')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-expand-clip')), findsNothing);
+    expect(find.text('错题页'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('工具首页'), findsOneWidget);
   });
 
   test('tab 参数解析', () {

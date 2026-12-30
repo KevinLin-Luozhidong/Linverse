@@ -470,6 +470,11 @@ class _TabOverlayState extends State<TabOverlay> with _CheckinMixin {
       }
       return;
     }
+    // 工具页切走不反向缩回卡片，快速淡切（原站 tabIn 量级）
+    ToolExpandTransition.suppressReverseShrink = true;
+    Timer(const Duration(milliseconds: 450), () {
+      ToolExpandTransition.suppressReverseShrink = false;
+    });
     navigator.pushNamedAndRemoveUntil('/?tab=${next.name}', (r) => false);
   }
 

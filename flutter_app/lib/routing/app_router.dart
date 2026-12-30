@@ -79,18 +79,34 @@ class FadeThroughPageRoute extends PageRouteBuilder<void> {
       );
 }
 
-/// 卡片/chip 放大成目标页（FLIP）：克隆卡从被点位置大小
-/// 放大到全屏，目标页在后半程淡入接管；返回时反向缩回卡片。
-/// 顶部 chip 同理：小圆角胶囊放大成整页。450ms 苹果式缓出。
+/// 卡片/chip 放大成目标页（重做版，2026-12-30 用户判上一版差）。
+///
+/// 上一版差在哪：480ms 太慢；克隆卡用 rect 拉伸重排版，内容被
+/// Spacer 撑成空白大卡；目标页 50% 后才淡入，前半程只有一张
+/// 空卡在涨；顶部 chip 切换时旧页还反向缩回、新页同时放大打架。
+///
+/// 重做按原站数值与手感（frontend/src/pages/Tools.tsx fly-card
+/// 150ms + styles.css --ease cubic-bezier(0.32,0.72,0,1)，
+/// panelIn 280ms）：卡片 340ms、chip 280ms 快速放大，不拖。
+/// 目标页从第一帧就在放大中的圆角窗口里（ClipPath 裁剪，
+/// 内容按最终版式、不拉伸不变形），克隆卡内容不缩放不重排、
+/// 只在原位快速淡出，卡面随窗口扩大淡掉，目标页同步显现——
+/// 是卡片本身长成页面，不是空白卡盖上去再换页。
+/// 路由不透明关闭：窗口外仍看得见工具首页/上一工具页，
+/// 返回时窗口缩回卡片原位，首页在外面等着，不闪底色。
+/// chip 互切/切 tab 时旧页不反向缩回（suppressReverseShrink），
+/// 静止垫在新窗口下面，新页长满即接管，不双向打架。
 class CardExpandPageRoute extends PageRouteBuilder<void> {
   CardExpandPageRoute({
     super.settings,
     required this.data,
     required WidgetBuilder builder,
   }) : super(
-         opaque: true,
-         transitionDuration: const Duration(milliseconds: 480),
-         reverseTransitionDuration: const Duration(milliseconds: 380),
+         opaque: false,
+         transitionDuration: Duration(milliseconds: data.fromChip ? 280 : 340),
+         reverseTransitionDuration: Duration(
+           milliseconds: data.fromChip ? 300 : 320,
+         ),
          pageBuilder: (context, animation, secondaryAnimation) =>
              RepaintBoundary(child: builder(context)),
          transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -99,70 +115,86 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
              animation: Listenable.merge([animation, secondaryAnimation]),
              child: child,
              builder: (context, child) {
-               const ease = Cubic(0.32, 0.72, 0, 1);
-               // 放大曲线慢起慢收（苹果式），不用原站 ease 的冲劲
-               const expandEase = Cubic(0.42, 0, 0.2, 1);
+               const ease = Cubic(0.32, 0.72, 0, 1); // 原站 --ease
                final raw = animation.value.clamp(0.0, 1.0);
-               final t = expandEase.transform(raw);
+               final secondary = secondaryAnimation.value;
+               // 被下一页覆盖（PDF/助手等 push 上来）：整页先淡出，
+               // 不缩回、不与新页并排。
+               if (secondary > 0) {
+                 final out = ease.transform((secondary / .45).clamp(0.0, 1.0));
+                 return Opacity(opacity: 1 - out, child: child);
+               }
+               // chip 互切/切 tab：旧页静止垫底，等新窗口长满接管，
+               // 不反向缩回与新页放大打架。
+               if (ToolExpandTransition.suppressReverseShrink &&
+                   animation.status == AnimationStatus.reverse) {
+                 return child!;
+               }
+               if (raw >= 1) return child!;
+               final t = ease.transform(raw);
                final colors = Tokens.palette(context);
                final size = MediaQuery.sizeOf(context);
                final full = Offset.zero & size;
                final rect = Rect.lerp(data.source, full, t)!;
-               // 目标页后半程才淡入，前半程只有放大的卡，不重叠撕裂
-               final destT = ease.transform(((raw - .5) / .45).clamp(0.0, 1.0));
-               final contentT = data.fromChip
-                   ? 1 - (raw / .35).clamp(0.0, 1.0)
-                   : 1 - ((raw - .45) / .35).clamp(0.0, 1.0);
                final radius = (data.fromChip ? 18.0 : 28.0) * (1 - t);
+               // 克隆卡面：10%–55% 淡掉，放大过程看得见，目标页
+               // 同步透显、无空白期；内容淡得更快（前 35%），
+               // 不拉伸、不重排。
+               final surfaceOpacity =
+                   1 - ease.transform(((raw - .10) / .45).clamp(0.0, 1.0));
+               final contentOpacity =
+                   1 - ease.transform((raw / .35).clamp(0.0, 1.0));
                final startColor = data.fromChip
                    ? Color.alphaBlend(colors.blueSoft, colors.bg)
                    : Color.alphaBlend(colors.card, colors.bg);
-               // 被下一页覆盖时整页先淡出（同 FadeThrough），不并排
-               final secondary = secondaryAnimation.value;
-               final coverOpacity = secondary > 0
-                   ? 1 - ease.transform((secondary / .45).clamp(0.0, 1.0))
-                   : 1.0;
                return Stack(
                  fit: StackFit.expand,
                  children: [
-                   ColoredBox(color: colors.bg),
-                   Opacity(
-                     opacity: (destT * coverOpacity).clamp(0.0, 1.0),
-                     child: Transform.scale(
-                       scale: .985 + .015 * destT,
-                       child: child,
-                     ),
+                   // 目标页：最终版式，只被放大中的圆角窗口裁剪显现
+                   ClipPath(
+                     key: const ValueKey('tool-expand-clip'),
+                     clipper: _ExpandClipper(rect, radius),
+                     child: child,
                    ),
-                   if (t < .995 && secondary == 0)
+                   if (surfaceOpacity > 0)
                      Positioned.fromRect(
                        rect: rect,
                        child: IgnorePointer(
-                         child: Container(
-                           key: const ValueKey('tool-expand-clone'),
-                           decoration: BoxDecoration(
-                             color: Color.lerp(startColor, colors.bg, t),
-                             border: Border.all(
-                               color:
-                                   (data.fromChip ? colors.blue : colors.line)
-                                       .withValues(alpha: 1 - t),
-                               width: data.fromChip ? 1.5 : 1,
-                             ),
-                             borderRadius: BorderRadius.circular(radius),
-                             boxShadow: [
-                               BoxShadow(
-                                 color: colors.cardShadow.withValues(
-                                   alpha: colors.cardShadow.a * (1 - t),
-                                 ),
-                                 offset: const Offset(0, 12),
-                                 blurRadius: 32,
+                         child: Opacity(
+                           opacity: surfaceOpacity.clamp(0.0, 1.0),
+                           child: Container(
+                             key: const ValueKey('tool-expand-clone'),
+                             decoration: BoxDecoration(
+                               color: startColor,
+                               border: Border.all(
+                                 color: data.fromChip
+                                     ? colors.blue
+                                     : colors.line,
+                                 width: data.fromChip ? 1.5 : 1,
                                ),
-                             ],
-                           ),
-                           child: Opacity(
-                             opacity: (contentT * (1 - destT)).clamp(0.0, 1.0),
-                             child: data.fromChip
-                                 ? _chipClone(data, colors)
-                                 : _cardClone(data, colors),
+                               borderRadius: BorderRadius.circular(radius),
+                               boxShadow: [
+                                 BoxShadow(
+                                   color: colors.cardShadow,
+                                   offset: const Offset(0, 12),
+                                   blurRadius: 32,
+                                 ),
+                               ],
+                             ),
+                             // 内容固定原卡尺寸锚在左上，不随窗口拉伸
+                             child: OverflowBox(
+                               alignment: Alignment.topLeft,
+                               minWidth: data.source.width,
+                               maxWidth: data.source.width,
+                               minHeight: data.source.height,
+                               maxHeight: data.source.height,
+                               child: Opacity(
+                                 opacity: contentOpacity.clamp(0.0, 1.0),
+                                 child: data.fromChip
+                                     ? _chipClone(data, colors)
+                                     : _cardClone(data, colors),
+                               ),
+                             ),
                            ),
                          ),
                        ),
@@ -278,6 +310,22 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
       ),
     );
   }
+}
+
+/// 放大窗口裁剪：目标页只在 rect 圆角矩形内可见，
+/// rect 从卡片/chip 位置长到全屏，圆角同步收掉。
+class _ExpandClipper extends CustomClipper<Path> {
+  const _ExpandClipper(this.rect, this.radius);
+  final Rect rect;
+  final double radius;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+
+  @override
+  bool shouldReclip(_ExpandClipper old) =>
+      old.rect != rect || old.radius != radius;
 }
 
 abstract final class AppRouter {
