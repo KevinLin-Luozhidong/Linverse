@@ -102,15 +102,21 @@ class InstantPageRoute extends PageRouteBuilder<void> {
 ///
 /// 做法：窗口 rect 从卡片/chip 原位慢慢长满全屏，目标页内容
 /// 本身同步缩放长大（scale 从卡宽/屏宽 → 1），不是静态内容被
-/// 窗口揭开——眼睛能一路追着它长。600ms（chip 530ms；2026-12-30 晚 560ms 太快、950ms 动画对了、
-/// 700ms 仍偏慢，用户令保持效果再加快），曲线 Cubic(0.3,0,0.7,1) 接近匀速慢起慢收：
-/// 前 25% 只走约 19%、50% 走一半、末段收稳，全程看得见在长。
-/// 克隆卡面盖在最上层前半程淡掉，内容不拉伸不变形。
-/// 返回反向缩回卡片原位；chip 互切旧页静止垫底不打架。
+/// 窗口揭开——眼睛能一路追着它长。450ms（chip 400ms、返回 380ms；
+/// 950ms 动画对了、700/600ms 用户仍嫌慢），曲线 Cubic(0.3,0,0.7,1)
+/// 接近匀速慢起慢收，全程看得见在长。
+///
+/// 错位乱码修（2026-12-31 用户录屏）：①目标页不套 RepaintBoundary
+/// ——边界缓存 1x 栅格再被 transform 缩放，文字整段发糊像乱码；
+/// 去掉后每帧按缩放尺寸重绘矢量文字，保持清晰。②克隆卡内容与
+/// 卡面分开淡：内容 0–18% 先淡完，卡面保持不透明盖住目标页，
+/// 18–48% 才淡卡面——任何一帧都不会有克隆文字和页面文字重叠
+/// 双影。③克隆内容随窗口同比例放大，不再钉在左上角与长大的
+/// 卡面错位。
 ///
 /// 防卡：转场期间暂停全站玻璃 BackdropFilter 模糊（每帧重采样
-/// 整页是卡顿主因），克隆卡无大阴影模糊，目标页 RepaintBoundary
-/// 缓存栅格只做 transform 缩放，不重排不重绘。
+/// 整页是卡顿主因），克隆卡无大阴影模糊。
+/// 返回反向缩回卡片原位；chip 互切旧页静止垫底不打架。
 class CardExpandPageRoute extends PageRouteBuilder<void> {
   CardExpandPageRoute({
     super.settings,
@@ -118,10 +124,11 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
     required WidgetBuilder builder,
   }) : super(
          opaque: false,
-         transitionDuration: Duration(milliseconds: data.fromChip ? 530 : 600),
-         reverseTransitionDuration: const Duration(milliseconds: 500),
+         transitionDuration: Duration(milliseconds: data.fromChip ? 400 : 450),
+         reverseTransitionDuration: const Duration(milliseconds: 380),
+         // 不套 RepaintBoundary：缓存栅格被缩放会糊字（错位乱码感）。
          pageBuilder: (context, animation, secondaryAnimation) =>
-             RepaintBoundary(child: builder(context)),
+             builder(context),
          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
              child,
        );
@@ -197,11 +204,14 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
           final radius = (data.fromChip ? 18.0 : 28.0) * (1 - t);
           // 内容缩放：与窗口同速长大，窗口宽恒等于缩放后页宽。
           final scale = rect.width / size.width;
-          // 克隆卡面 15%–55% 淡掉，内容前 30% 淡掉，不拉伸。
+          // 克隆内容 0–18% 先淡完（此间卡面不透明，目标页文字不
+          // 透出）；卡面 18–48% 再淡。两段不重叠，杜绝双影乱码。
           final surfaceAlpha = settled
               ? 0.0
-              : 1 - ease.transform(((raw - .15) / .4).clamp(0.0, 1.0));
-          final contentAlpha = 1 - (raw / .3).clamp(0.0, 1.0);
+              : 1 - ease.transform(((raw - .18) / .3).clamp(0.0, 1.0));
+          final contentAlpha = 1 - (raw / .18).clamp(0.0, 1.0);
+          // 克隆内容随窗口同比例长大，与卡面不错位。
+          final cloneScale = rect.width / data.source.width;
           final startColor = data.fromChip
               ? Color.alphaBlend(colors.blueSoft, colors.bg)
               : Color.alphaBlend(colors.card, colors.bg);
@@ -251,20 +261,31 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
                         ),
                         borderRadius: BorderRadius.circular(radius),
                       ),
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: data.source.width,
-                        maxWidth: data.source.width,
-                        minHeight: data.source.height,
-                        maxHeight: data.source.height,
-                        child: contentAlpha <= 0
-                            ? null
-                            : Opacity(
-                                opacity: contentAlpha,
-                                child: data.fromChip
-                                    ? _chipClone(colors)
-                                    : _cardClone(colors),
-                              ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          minWidth: data.source.width,
+                          maxWidth: data.source.width,
+                          minHeight: data.source.height,
+                          maxHeight: data.source.height,
+                          child: contentAlpha <= 0
+                              ? null
+                              : Transform(
+                                  alignment: Alignment.topLeft,
+                                  transform: Matrix4.diagonal3Values(
+                                    cloneScale,
+                                    cloneScale,
+                                    1,
+                                  ),
+                                  child: Opacity(
+                                    opacity: contentAlpha,
+                                    child: data.fromChip
+                                        ? _chipClone(colors)
+                                        : _cardClone(colors),
+                                  ),
+                                ),
+                        ),
                       ),
                     ),
                   ),
