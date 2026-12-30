@@ -791,6 +791,39 @@ const _tools = [
   ]),
 ];
 
+/// 卡片/chip 放大转场数据：点哪张卡（或顶部哪个 chip），
+/// 就从它当时在屏幕上的位置大小开始放大成目标页（FLIP）。
+/// 原站 fly-card 是卡片缩小飞入 chip（150ms）；用户 2026-12-30
+/// 明确要反过来：卡片放大到另外的界面、苹果般丝滑。
+class ToolExpandTransition {
+  const ToolExpandTransition({
+    required this.source,
+    required this.id,
+    required this.name,
+    required this.desc,
+    required this.icon,
+    required this.gradient,
+    required this.count,
+    required this.fromChip,
+    this.recentTitles = const [],
+  });
+  final Rect source;
+  final String id;
+  final String name;
+  final String desc;
+  final LineIconName icon;
+  final List<Color> gradient;
+  final String count;
+  final bool fromChip;
+  final List<String> recentTitles;
+}
+
+Rect? _globalRect(GlobalKey key) {
+  final box = key.currentContext?.findRenderObject() as RenderBox?;
+  if (box == null || !box.hasSize) return null;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
 /// 学习工具首页：横向滑动大卡片 + 指示点 + 底部每日一句（Tools.tsx）。
 class ToolsHome extends StatefulWidget {
   const ToolsHome({
@@ -815,6 +848,7 @@ class _ToolsHomeState extends State<ToolsHome> {
   final scroll = ScrollController();
   int dotIdx = 0;
   ToolsStats? loadedStats;
+  final _cardKeys = {for (final t in _tools) t.id: GlobalKey()};
   String? toast;
   Timer? toastTimer;
 
@@ -867,9 +901,22 @@ class _ToolsHomeState extends State<ToolsHome> {
   }
 
   Future<void> open(_Tool tool) async {
+    final rect = _globalRect(_cardKeys[tool.id]!);
     await Navigator.of(context).pushNamed(
       '/?tab=tools&tool=${tool.id}',
-      arguments: tool.id == 'kb' ? widget.recentTitles : null,
+      arguments: rect == null
+          ? (tool.id == 'kb' ? widget.recentTitles : null)
+          : ToolExpandTransition(
+              source: rect,
+              id: tool.id,
+              name: tool.name,
+              desc: tool.desc,
+              icon: tool.icon,
+              gradient: tool.gradient,
+              count: countText(tool.id),
+              fromChip: false,
+              recentTitles: widget.recentTitles,
+            ),
     );
     // 从工具工作区返回首页时重拉统计：错题/笔记/生词增减即时刷新
     // （原站 active 变 null 的 effect），失败静默保留旧数字。
@@ -878,79 +925,86 @@ class _ToolsHomeState extends State<ToolsHome> {
 
   Widget slide(_Tool tool, {required double minHeight}) {
     final colors = Tokens.palette(context);
-    return Pressable(
-      scale: .96,
-      duration: const Duration(milliseconds: 180),
-      onTap: () => open(tool),
-      child: SizedBox(
-        height: minHeight,
-        child: GlassSurface(
-          tier: GlassTier.g2,
-          edgeLight: true,
-          borderRadius: BorderRadius.circular(28),
-          padding:
-              const EdgeInsets.fromLTRB(24, 30, 24, 26) +
-              const EdgeInsets.all(1),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: tool.gradient,
+    return KeyedSubtree(
+      key: _cardKeys[tool.id],
+      child: Pressable(
+        scale: .96,
+        duration: const Duration(milliseconds: 180),
+        onTap: () => open(tool),
+        child: SizedBox(
+          height: minHeight,
+          child: GlassSurface(
+            tier: GlassTier.g2,
+            edgeLight: true,
+            borderRadius: BorderRadius.circular(28),
+            padding:
+                const EdgeInsets.fromLTRB(24, 30, 24, 26) +
+                const EdgeInsets.all(1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: tool.gradient,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  borderRadius: BorderRadius.circular(20),
+                  child: Center(
+                    child: LineIcon(tool.icon, size: 30, color: Colors.white),
+                  ),
                 ),
-                child: Center(
-                  child: LineIcon(tool.icon, size: 30, color: Colors.white),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.only(top: 24, bottom: 8),
+                  child: Text(
+                    tool.name,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: colors.ink,
+                      height: 1.2,
+                    ),
+                  ),
                 ),
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(top: 24, bottom: 8),
-                child: Text(
-                  tool.name,
+                Text(
+                  tool.desc,
                   style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: colors.ink,
-                    height: 1.2,
+                    fontSize: 14,
+                    color: colors.ink2,
+                    height: 1.7,
                   ),
                 ),
-              ),
-              Text(
-                tool.desc,
-                style: TextStyle(fontSize: 14, color: colors.ink2, height: 1.7),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 18),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      countText(tool.id),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        countText(tool.id),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.blueDeep,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      LineIcon(
+                        LineIconName.chev,
+                        size: 16,
                         color: colors.blueDeep,
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    LineIcon(
-                      LineIconName.chev,
-                      size: 16,
-                      color: colors.blueDeep,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1189,7 +1243,23 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
     final confirm = widget.onBeforeSwitch;
     if (confirm != null && !await confirm(id)) return;
     if (mounted) {
-      navigator.pushReplacementNamed('/?tab=tools&tool=$id');
+      final rect = _globalRect(_chipKeys[id]!);
+      final tool = _tools.firstWhere((t) => t.id == id);
+      navigator.pushReplacementNamed(
+        '/?tab=tools&tool=$id',
+        arguments: rect == null
+            ? null
+            : ToolExpandTransition(
+                source: rect,
+                id: tool.id,
+                name: tool.name,
+                desc: tool.desc,
+                icon: tool.icon,
+                gradient: tool.gradient,
+                count: '',
+                fromChip: true,
+              ),
+      );
     }
   }
 
