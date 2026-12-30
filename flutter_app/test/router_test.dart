@@ -68,14 +68,14 @@ void main() {
         .reduce((a, b) => a < b ? a : b);
     final startScale = contentScale();
     expect(startScale, closeTo(266 / 390, .01));
-    // 累计 175ms（700ms 的 25%）：慢起，只长了一小截，没冲过半
-    await tester.pump(const Duration(milliseconds: 159));
+    // 累计 150ms（600ms 的 25%）：慢起，只长了一小截，没冲过半
+    await tester.pump(const Duration(milliseconds: 134));
     final quarter = tester.getRect(window);
     expect(quarter.width, greaterThan(source.width));
     expect(quarter.width, lessThan((source.width + 390) / 2));
     expect(contentScale(), greaterThan(startScale));
-    // 累计 350ms（50%）：长到约一半，内容同步放大
-    await tester.pump(const Duration(milliseconds: 175));
+    // 累计 300ms（50%）：长到约一半，内容同步放大
+    await tester.pump(const Duration(milliseconds: 150));
     final half = tester.getRect(window);
     expect(half.width, greaterThan(quarter.width));
     expect(half.width, closeTo((source.width + 390) / 2, 12));
@@ -87,7 +87,7 @@ void main() {
     // 返回：缩回卡片方向，中途窗口变小
     nav.currentState!.pop();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 290));
+    await tester.pump(const Duration(milliseconds: 250));
     final shrinking = tester.getRect(window);
     expect(shrinking.width, lessThan(390));
     expect(shrinking.width, greaterThan(source.width));
