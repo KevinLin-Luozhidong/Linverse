@@ -8,7 +8,7 @@ import 'package:linverse_app/app.dart';
 import 'package:linverse_app/platform/image_attachment.dart';
 import 'package:linverse_app/platform/local_storage.dart';
 import 'package:linverse_app/tools/tools_home.dart'
-    show DailyQuote, MiniChip, ToolsWorkspaceBar;
+    show DailyQuote, MiniChip, ToolPanelIn, ToolsWorkspaceBar;
 import 'package:linverse_app/platform/platform_adapter.dart';
 import 'package:linverse_app/tools/entry_editor.dart';
 import 'package:linverse_app/tools/repository.dart';
@@ -88,8 +88,7 @@ extension ToolsSteps on WidgetTester {
   Future<void> settle() async {
     await pump();
     await pump(const Duration(milliseconds: 100));
-    await pump(const Duration(milliseconds: 700)); // 等卡片 600ms 放大走完
-    await pump(const Duration(milliseconds: 350)); // chip 滚入可见区
+    await pump(const Duration(milliseconds: 450));
   }
 
   Future<void> openTools(
@@ -112,7 +111,7 @@ extension ToolsSteps on WidgetTester {
     await tapLabel('学习工具');
   }
 
-  Future<void> openCard(String title) async {
+  Future<void> openCard(String title, {bool checkEntry = false}) async {
     final card = find.text(title);
     if (card.evaluate().isEmpty) {
       await scrollUntilVisible(
@@ -127,6 +126,20 @@ extension ToolsSteps on WidgetTester {
     }
     await settle();
     await tap(card.first);
+    if (checkEntry) {
+      await pump();
+      expect(find.text('左右滑动选一个工具，点开直接进'), findsNothing);
+      expect(find.byType(ToolsWorkspaceBar), findsOneWidget);
+      final active = find.byWidgetPredicate(
+        (widget) =>
+            widget is MiniChip && widget.active && widget.label == title,
+      );
+      expect(active, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('tool-fly-card')),
+        title == '查漏补缺' ? findsNothing : findsOneWidget,
+      );
+    }
     await settle();
   }
 
@@ -298,7 +311,7 @@ void main() {
     // 原站横滑大卡（桌面网格），无 Material Card
     expect(find.byType(Card), findsNothing);
     for (final title in ['错题本', '笔记本', '词典', '知识库', '查漏补缺']) {
-      await tester.openCard(title);
+      await tester.openCard(title, checkEntry: true);
       switch (title) {
         case '错题本':
           expect(find.text('加载失败'), findsOneWidget);
@@ -330,6 +343,58 @@ void main() {
       }
       expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
     }
+  });
+
+  testWidgets('切 chip 原地重播 panelIn，不飞卡、不丢词典草稿', (tester) async {
+    await tester.openTools(FakeTools());
+    await tester.openCard('词典');
+    final field = find.byType(TextField).first;
+    final original = tester.element(field);
+    await tester.enterText(field, 'draft');
+    await tester.settle();
+    for (final label in ['笔记本', '词典']) {
+      final chip = find.byWidgetPredicate(
+        (widget) => widget is MiniChip && widget.label == label,
+      );
+      await tester.ensureVisible(chip);
+      await tester.settle();
+      final position = tester.getRect(chip);
+      final element = tester.element(chip);
+      await tester.tap(chip);
+      await tester.pump();
+      expect(tester.element(chip), same(element));
+      expect(tester.widget<MiniChip>(chip).active, isTrue);
+      expect(tester.getRect(chip), position);
+      expect(find.byKey(const ValueKey('tool-fly-card')), findsNothing);
+      final panel = find
+          .descendant(
+            of: find.byType(ToolPanelIn),
+            matching: find.byType(Opacity),
+          )
+          .first;
+      expect(tester.widget<Opacity>(panel).opacity, 0);
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(tester.widget<Opacity>(panel).opacity, 1);
+    }
+    expect(tester.element(field), same(original));
+    expect(find.text('draft'), findsOneWidget);
+  });
+
+  testWidgets('减弱动态效果：首帧直接显示面板，无飞卡', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.openTools(FakeTools());
+    await tester.tap(find.text('错题本').first);
+    await tester.pump();
+    final panel = find.byType(ToolPanelIn);
+    final child = tester.widget<ToolPanelIn>(panel).child;
+    expect(
+      tester.element(panel).findRenderObject(),
+      same(tester.renderObject(find.byWidget(child))),
+    );
+    expect(find.byKey(const ValueKey('tool-fly-card')), findsNothing);
+    await tester.settle();
   });
 
   testWidgets('切换栏五 chip 并列：查漏高亮可见、栏上互切、返回落点一致', (tester) async {

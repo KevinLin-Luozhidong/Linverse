@@ -91,7 +91,9 @@ class _PressableState extends State<Pressable> {
         onTapCancel: active ? () => setState(() => down = false) : null,
         child: AnimatedScale(
           scale: down ? widget.scale : 1,
-          duration: widget.duration,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : widget.duration,
           curve: toolsEase,
           child: widget.child,
         ),
@@ -344,6 +346,9 @@ class MiniChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
     final fg = active ? colors.blueDeep : colors.ink2;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     return Pressable(
       scale: .94,
       onTap: onTap,
@@ -355,7 +360,7 @@ class MiniChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
         ),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: duration,
           curve: toolsEase,
           padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
           decoration: BoxDecoration(
@@ -371,7 +376,7 @@ class MiniChip extends StatelessWidget {
               if (icon != null) ...[
                 TweenAnimationBuilder<Color?>(
                   tween: ColorTween(end: fg),
-                  duration: const Duration(milliseconds: 200),
+                  duration: duration,
                   curve: toolsEase,
                   builder: (_, color, _) =>
                       LineIcon(icon!, size: iconSize, color: color),
@@ -379,9 +384,10 @@ class MiniChip extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
+                duration: duration,
                 curve: toolsEase,
                 style: TextStyle(
+                  fontFamily: DefaultTextStyle.of(context).style.fontFamily,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: fg,
@@ -798,12 +804,14 @@ const _tools = [
   ]),
 ];
 
-/// 卡片/chip 渐渐放大转场数据（2026-12-30 用户令，取代原站
-/// fly-card 缩小飞入）：点哪张卡，哪张就从原位置原大小慢慢
-/// 长满全屏变成工具页；顶部 chip 同理，小胶囊长成整页。
-/// 路由实现见 app_router.dart CardExpandPageRoute。
-class ToolExpandTransition {
-  const ToolExpandTransition({
+/// 原站 fly-card 转场数据（Tools.tsx pick + styles.css .fly-card，
+/// 2026-12-30 逐帧校对原站后按原样复刻，取代此前的卡片放大版）：
+/// 点卡片那一帧工作区立刻出现（顶栏 chip 已高亮、面板 panelIn
+/// 280ms 从右 28px 滑入淡入），克隆卡停在原位两帧后 150ms
+/// 缩小飞进左上角对应 chip（translate + scaleX/scaleY 不等比，
+/// transform-origin 左上），飞到即移除。不是卡片放大成页。
+class ToolFlyTransition {
+  const ToolFlyTransition({
     required this.source,
     required this.id,
     required this.name,
@@ -811,7 +819,6 @@ class ToolExpandTransition {
     required this.icon,
     required this.gradient,
     required this.count,
-    this.fromChip = false,
     this.recentTitles = const [],
   });
   final Rect source;
@@ -821,15 +828,7 @@ class ToolExpandTransition {
   final LineIconName icon;
   final List<Color> gradient;
   final String count;
-  final bool fromChip;
   final List<String> recentTitles;
-
-  /// chip 互切时旧页路由：静止垫底不反向缩回，与新页放大打架。
-  static Object? suppressReverseRoute;
-
-  /// 放大转场进行中计数：ToolPanelIn 据此跳过自己的右滑，
-  /// 不与放大叠两套动画（叠动画是生硬+卡顿来源之一）。
-  static int activeCount = 0;
 }
 
 /// panelIn（styles.css .tool-panel-in）：280ms --ease，
@@ -858,15 +857,14 @@ class _ToolPanelInState extends State<ToolPanelIn>
   );
 
   @override
-  void initState() {
-    super.initState();
-    // 放大转场中进页：面板不另播右滑，放大本身就是入场。
-    if (ToolExpandTransition.activeCount > 0) {
-      _controller.value = 1;
-    } else {
-      _controller.forward();
-    }
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tick = _ToolSlot.of(context)?.tick ?? 0;
+    if (_tick != tick) _controller.forward(from: 0);
+    _tick = tick;
   }
+
+  int? _tick;
 
   @override
   void didUpdateWidget(ToolPanelIn oldWidget) {
@@ -895,6 +893,196 @@ class _ToolPanelInState extends State<ToolPanelIn>
       child: widget.child,
     );
   }
+}
+
+/// 工作区顶栏 chip 的全局位置登记：fly-card 挂载后量目标 chip
+/// 位置（原站 useLayoutEffect 里 chipRefs 量 rect）。
+abstract final class ToolChipRegistry {
+  static final _keys = <String, GlobalKey>{};
+  static void register(String id, GlobalKey key) => _keys[id] = key;
+  static void unregister(String id, GlobalKey key) {
+    if (_keys[id] == key) _keys.remove(id);
+  }
+
+  static Rect? rectOf(String id) {
+    final key = _keys[id];
+    return key == null ? null : _globalRect(key);
+  }
+}
+
+/// fly-card 克隆卡：fixed 定位在原卡片位置，量到 chip 后下一帧
+/// 开始 150ms 缩小飞入，结束移除；220ms 兜底清理（原站同款）。
+class ToolFlyOverlay extends StatefulWidget {
+  const ToolFlyOverlay({super.key, required this.data, required this.child});
+  final ToolFlyTransition data;
+  final Widget child;
+
+  @override
+  State<ToolFlyOverlay> createState() => _ToolFlyOverlayState();
+}
+
+class _ToolFlyOverlayState extends State<ToolFlyOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+  );
+  bool _visible = true;
+  Rect? _target;
+  Timer? _cleanup;
+
+  @override
+  void initState() {
+    super.initState();
+    _cleanup = Timer(const Duration(milliseconds: 220), _remove);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_visible) return;
+      if (MediaQuery.disableAnimationsOf(context)) return _remove();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_visible) return;
+        _target = ToolChipRegistry.rectOf(widget.data.id);
+        if (_target == null) return _remove();
+      });
+      _controller.addListener(() {
+        if (_controller.value == 1) _remove();
+      });
+      _controller.forward();
+    });
+  }
+
+  void _remove() {
+    _cleanup?.cancel();
+    if (mounted && _visible) setState(() => _visible = false);
+  }
+
+  @override
+  void dispose() {
+    _cleanup?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _clone() {
+    final data = widget.data;
+    final colors = Tokens.palette(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = toolsEase.transform(_controller.value);
+        final target = _target ?? data.source;
+        final dx = (target.left - data.source.left) * t;
+        final dy = (target.top - data.source.top) * t;
+        final sx = 1 + (target.width / data.source.width - 1) * t;
+        final sy = 1 + (target.height / data.source.height - 1) * t;
+        return Positioned(
+          left: data.source.left,
+          top: data.source.top,
+          width: data.source.width,
+          height: data.source.height,
+          child: IgnorePointer(
+            child: Transform(
+              alignment: Alignment.topLeft,
+              transform: Matrix4.identity()
+                ..translateByDouble(dx, dy, 0, 1)
+                ..scaleByDouble(sx, sy, 1, 1),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Container(
+        key: const ValueKey('tool-fly-card'),
+        padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border.all(color: colors.line),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: data.gradient,
+                ),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Center(
+                child: LineIcon(data.icon, size: 30, color: Colors.white),
+              ),
+            ),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.only(top: 24, bottom: 8),
+              child: Text(
+                data.name,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: colors.ink,
+                  height: 1.2,
+                  decoration: TextDecoration.none,
+                  fontFamily: 'NotoSansSC',
+                ),
+              ),
+            ),
+            Text(
+              data.desc,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                color: colors.ink2,
+                height: 1.7,
+                decoration: TextDecoration.none,
+                fontFamily: 'NotoSansSC',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    data.count,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: colors.blueDeep,
+                      decoration: TextDecoration.none,
+                      fontFamily: 'NotoSansSC',
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  LineIcon(LineIconName.chev, size: 16, color: colors.blueDeep),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      widget.child,
+      if (_visible && !MediaQuery.disableAnimationsOf(context)) _clone(),
+    ],
+  );
 }
 
 Rect? _globalRect(GlobalKey key) {
@@ -980,12 +1168,15 @@ class _ToolsHomeState extends State<ToolsHome> {
   }
 
   Future<void> open(_Tool tool) async {
-    final rect = _globalRect(_cardKeys[tool.id]!);
+    final rect =
+        tool.id == 'diagnosis' || MediaQuery.disableAnimationsOf(context)
+        ? null
+        : _globalRect(_cardKeys[tool.id]!);
     await Navigator.of(context).pushNamed(
       '/?tab=tools&tool=${tool.id}',
       arguments: rect == null
           ? (tool.id == 'kb' ? widget.recentTitles : null)
-          : ToolExpandTransition(
+          : ToolFlyTransition(
               source: rect,
               id: tool.id,
               name: tool.name,
@@ -1009,8 +1200,8 @@ class _ToolsHomeState extends State<ToolsHome> {
         scale: .96,
         duration: const Duration(milliseconds: 180),
         onTap: () => open(tool),
-        child: SizedBox(
-          height: minHeight,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
           child: GlassSurface(
             tier: GlassTier.g2,
             edgeLight: true,
@@ -1149,7 +1340,9 @@ class _ToolsHomeState extends State<ToolsHome> {
                                     for (final tool in _tools)
                                       SizedBox(
                                         width: cardW,
-                                        child: slide(tool, minHeight: 240),
+                                        child: IntrinsicHeight(
+                                          child: slide(tool, minHeight: 240),
+                                        ),
                                       ),
                                   ],
                                 );
@@ -1256,11 +1449,76 @@ class _ToolsHomeState extends State<ToolsHome> {
   }
 }
 
+class ToolsWorkspace extends StatefulWidget {
+  const ToolsWorkspace({
+    super.key,
+    required this.initial,
+    required this.builder,
+  });
+  final String initial;
+  final Widget Function(BuildContext, String) builder;
+
+  @override
+  State<ToolsWorkspace> createState() => _ToolsWorkspaceState();
+}
+
+class _ToolsWorkspaceState extends State<ToolsWorkspace> {
+  late String active = widget.initial;
+  late final ticks = <String, int>{active: 0};
+  final barKey = GlobalKey();
+
+  void select(String id) {
+    context.findAncestorStateOfType<_ToolFlyOverlayState>()?._remove();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      ticks.remove('diagnosis');
+      active = id;
+      ticks[id] = (ticks[id] ?? 0) + 1;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      for (final entry in ticks.entries)
+        Offstage(
+          key: ValueKey(entry.key),
+          offstage: entry.key != active,
+          child: TickerMode(
+            enabled: entry.key == active,
+            child: _ToolSlot(
+              tick: entry.value,
+              workspace: entry.key == active ? this : null,
+              child: widget.builder(context, entry.key),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _ToolSlot extends InheritedWidget {
+  const _ToolSlot({
+    required this.tick,
+    required this.workspace,
+    required super.child,
+  });
+  final int tick;
+  final _ToolsWorkspaceState? workspace;
+
+  static _ToolSlot? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ToolSlot>();
+
+  @override
+  bool updateShouldNotify(_ToolSlot oldWidget) =>
+      tick != oldWidget.tick || workspace != oldWidget.workspace;
+}
+
 /// .tools-bar 工作区顶栏（五工具共用）：返回 + 五 mini-chip 横滑，
 /// G1 玻璃底。查漏补缺与错题/笔记/词典/知识库并列同栏，
-/// 当前工具 chip 高亮且进页自动滚入可见区；切换走
-/// pushReplacement，返回落点五页一致（学习工具首页）。
-class ToolsWorkspaceBar extends StatefulWidget {
+/// 当前工具 chip 高亮且进页自动滚入可见区。
+class ToolsWorkspaceBar extends StatelessWidget {
   const ToolsWorkspaceBar({
     super.key,
     required this.active,
@@ -1284,10 +1542,22 @@ class ToolsWorkspaceBar extends StatefulWidget {
   final Future<bool> Function(String id)? onBeforeSwitch;
 
   @override
-  State<ToolsWorkspaceBar> createState() => _ToolsWorkspaceBarState();
+  Widget build(BuildContext context) {
+    final slot = _ToolSlot.of(context);
+    if (slot != null && slot.workspace == null) return const SizedBox.shrink();
+    return _SharedBar(key: slot?.workspace?.barKey, bar: this);
+  }
 }
 
-class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
+class _SharedBar extends StatefulWidget {
+  const _SharedBar({super.key, required this.bar});
+  final ToolsWorkspaceBar bar;
+
+  @override
+  State<_SharedBar> createState() => _ToolsWorkspaceBarState();
+}
+
+class _ToolsWorkspaceBarState extends State<_SharedBar> {
   static const _chips = [
     ('mistakes', '错题本', LineIconName.notebook),
     ('notes', '笔记本', LineIconName.edit),
@@ -1297,23 +1567,16 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
   ];
 
   final _chipKeys = {for (final (id, _, _) in _chips) id: GlobalKey()};
-  // 当前 chip 初始就滚入可见区：中途 jumpTo 会被转场布局修正
-  // 弹回，initialScrollOffset 不会。chip 宽按版式估算
-  // （padding 12/14 + 图标 14 + 间距 6 + 字 13/字 + 边框），
-  // 桌面宽屏内容装得下时偏移被 maxScrollExtent 钳回 0。
   late final _chipScroll = ScrollController(
-    initialScrollOffset: _initialChipOffset(widget.active),
+    initialScrollOffset: _initialChipOffset(widget.bar.active),
   );
 
   static double _initialChipOffset(String active) {
-    var x = 6.0;
+    var left = 6.0;
     for (final (id, name, _) in _chips) {
-      final w = 49.0 + 13.0 * name.length;
-      if (id == active) {
-        final target = x - (330 - w) / 2;
-        return target < 0 ? 0 : target;
-      }
-      x += w + 6;
+      final width = 49.0 + 13.0 * name.length;
+      if (id == active) return math.max(0, left - (330 - width) / 2);
+      left += width + 6;
     }
     return 0;
   }
@@ -1321,45 +1584,16 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
   @override
   void initState() {
     super.initState();
+    for (final entry in _chipKeys.entries) {
+      ToolChipRegistry.register(entry.key, entry.value);
+    }
     // 窄屏五 chip 横滑装不下：进页把当前 chip 滚入可见区，
     // 高亮态第一眼可见（只在挂载时滚，不抢用户后续横滑）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // 放大转场中整页被缩放，ensureVisible 按缩放后坐标算会滚过头
-      // （查漏 chip 飞出屏幕）；按未缩放版式坐标直接算目标偏移。
-      final chipBox =
-          _chipKeys[widget.active]?.currentContext?.findRenderObject()
-              as RenderBox?;
-      if (chipBox == null || !_chipScroll.hasClients) return;
-      final viewportBox =
-          _chipScroll.position.context.storageContext.findRenderObject()
-              as RenderBox?;
-      if (viewportBox == null) return;
-      final chipGlobal = chipBox.localToGlobal(Offset.zero);
-      final viewportGlobal = viewportBox.localToGlobal(Offset.zero);
-      final scale = viewportBox.size.width == 0
-          ? 1.0
-          : (viewportBox.localToGlobal(Offset(viewportBox.size.width, 0)).dx -
-                    viewportGlobal.dx) /
-                viewportBox.size.width;
-      final delta = (chipGlobal.dx - viewportGlobal.dx) / scale;
-      final target =
-          (_chipScroll.offset +
-                  delta -
-                  (viewportBox.size.width - chipBox.size.width) / 2)
-              .clamp(0.0, _chipScroll.position.maxScrollExtent);
-      // 放大转场中跳滚动会被转场布局修正弹回，等长满再跳：
-      // 长满瞬间 chip 滚入可见区，动作连贯不跳页。
-      void go() {
-        if (!mounted || !_chipScroll.hasClients) return;
-        _chipScroll.jumpTo(
-          target.clamp(0.0, _chipScroll.position.maxScrollExtent),
-        );
-      }
-
-      if (ToolExpandTransition.activeCount > 0) {
-        Future.delayed(const Duration(milliseconds: 620), go);
-      } else {
-        go();
+      if (!mounted) return;
+      final chipContext = _chipKeys[widget.bar.active]?.currentContext;
+      if (chipContext != null) {
+        Scrollable.ensureVisible(chipContext, alignment: .5);
       }
     });
   }
@@ -1367,34 +1601,20 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
   @override
   void dispose() {
     _chipScroll.dispose();
+    for (final entry in _chipKeys.entries) {
+      ToolChipRegistry.unregister(entry.key, entry.value);
+    }
     super.dispose();
   }
 
   Future<void> _switchTo(String id) async {
     final navigator = Navigator.of(context);
-    final confirm = widget.onBeforeSwitch;
+    final confirm = widget.bar.onBeforeSwitch;
     if (confirm != null && !await confirm(id)) return;
     if (mounted) {
-      // chip 渐渐放大成整页（用户令）：量被点 chip 的真实位置，
-      // 旧页静止垫底不反向缩回，新页从 chip 长满接管。
-      final rect = _globalRect(_chipKeys[id]!);
-      final tool = _tools.firstWhere((t) => t.id == id);
-      ToolExpandTransition.suppressReverseRoute = ModalRoute.of(context);
-      navigator.pushReplacementNamed(
-        '/?tab=tools&tool=$id',
-        arguments: rect == null
-            ? null
-            : ToolExpandTransition(
-                source: rect,
-                id: tool.id,
-                name: tool.name,
-                desc: tool.desc,
-                icon: tool.icon,
-                gradient: tool.gradient,
-                count: '',
-                fromChip: true,
-              ),
-      );
+      final workspace = _ToolSlot.of(context)?.workspace;
+      if (workspace != null) return workspace.select(id);
+      navigator.pushReplacementNamed('/?tab=tools&tool=$id');
     }
   }
 
@@ -1415,7 +1635,8 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
               icon: LineIconName.back,
               size: 20,
               label: '返回选择工具',
-              onTap: widget.onBack ?? () => Navigator.of(context).maybePop(),
+              onTap:
+                  widget.bar.onBack ?? () => Navigator.of(context).maybePop(),
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -1429,10 +1650,10 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
                         key: _chipKeys[id],
                         label: name,
                         icon: icon,
-                        active: id == widget.active,
+                        active: id == widget.bar.active,
                         onTap: () {
-                          if (id == widget.active) {
-                            widget.onActiveTap?.call();
+                          if (id == widget.bar.active) {
+                            widget.bar.onActiveTap?.call();
                           } else {
                             _switchTo(id);
                           }
