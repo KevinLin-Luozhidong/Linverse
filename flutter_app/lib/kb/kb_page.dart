@@ -745,8 +745,8 @@ class _PressBackgroundState extends State<_PressBackground> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           curve: dictEase,
-          color: Colors.transparent,
-          child: widget.builder(_active ? widget.color : null),
+          color: _active ? widget.color : Colors.transparent,
+          child: widget.builder(null),
         ),
       ),
     );

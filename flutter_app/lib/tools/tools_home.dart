@@ -347,7 +347,9 @@ class MiniChip extends StatelessWidget {
     return Pressable(
       scale: .94,
       onTap: onTap,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: toolsEase,
         padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
         decoration: BoxDecoration(
           color: active ? colors.blueSoft : colors.card,
@@ -361,17 +363,25 @@ class MiniChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              LineIcon(icon!, size: iconSize, color: fg),
+              TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: fg),
+                duration: const Duration(milliseconds: 200),
+                curve: toolsEase,
+                builder: (_, color, _) =>
+                    LineIcon(icon!, size: iconSize, color: color),
+              ),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 200),
+              curve: toolsEase,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: fg,
                 height: 1.2,
               ),
+              child: Text(label),
             ),
           ],
         ),
@@ -1164,7 +1174,12 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chipContext = _chipKeys[widget.active]?.currentContext;
       if (chipContext != null) {
-        Scrollable.ensureVisible(chipContext, alignment: .5);
+        Scrollable.ensureVisible(
+          chipContext,
+          alignment: .5,
+          duration: const Duration(milliseconds: 250),
+          curve: toolsEase,
+        );
       }
     });
   }

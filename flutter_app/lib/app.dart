@@ -321,7 +321,7 @@ class _LinverseAppState extends State<LinverseApp> {
       SiteGatePhase.pass when gate.needsLogin => Navigator(
         key: _gateNavKey,
         initialRoute: '/login',
-        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+        onGenerateRoute: (settings) => FadeThroughPageRoute(
           settings: settings,
           builder: (context) => switch (settings.name) {
             '/register' => RegisterPage(

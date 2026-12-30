@@ -23,6 +23,7 @@ import '../profile/repository.dart';
 import '../shell/app_shell.dart';
 import '../tools/book_page.dart';
 import '../tools/tools_home.dart';
+import '../theme/tokens.dart';
 import '../tools/repository.dart';
 
 AppTab parseTab(String? value) => switch (value) {
@@ -30,6 +31,53 @@ AppTab parseTab(String? value) => switch (value) {
   'me' => AppTab.me,
   _ => AppTab.assistant,
 };
+
+/// 全站干净转场：旧页先淡出、新页后淡入上移 6px，不横移并排，
+/// 避免两套玻璃背景同屏重叠撕裂。底色不透明，不闪黑白。
+class FadeThroughPageRoute extends PageRouteBuilder<void> {
+  FadeThroughPageRoute({super.settings, required WidgetBuilder builder})
+    : super(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 260),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            RepaintBoundary(child: builder(context)),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          if (MediaQuery.disableAnimationsOf(context)) return child;
+          return AnimatedBuilder(
+            animation: Listenable.merge([animation, secondaryAnimation]),
+            child: child,
+            builder: (context, child) {
+              const ease = Cubic(0.32, 0.72, 0, 1);
+              final secondary = secondaryAnimation.value;
+              // 被新页覆盖/替换时先在前 45% 淡出；新页在 35% 后才淡入，
+              // 中间只剩底色，任意时刻不同时明显看见两页内容。
+              final outT = ease.transform((secondary / .45).clamp(0.0, 1.0));
+              final inT = ease.transform(
+                ((animation.value - .35) / .65).clamp(0.0, 1.0),
+              );
+              final opacity = secondary > 0 ? 1 - outT : inT;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: Tokens.palette(context).bg),
+                  Opacity(
+                    opacity: opacity.clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, secondary > 0 ? 0 : 6 * (1 - inT)),
+                      child: Transform.scale(
+                        scale: secondary > 0 ? 1 : .995 + .005 * inT,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+}
 
 abstract final class AppRouter {
   // /login、/register、/recover、/account 是正常邮箱账号系统；
@@ -175,7 +223,7 @@ abstract final class AppRouter {
             : null;
         if (book == null) return;
         Navigator.of(context).push(
-          MaterialPageRoute<void>(
+          FadeThroughPageRoute(
             builder: (_) => PdfPage(
               title: request.overlayTitle,
               book: book,
@@ -187,7 +235,7 @@ abstract final class AppRouter {
         );
       },
     );
-    return MaterialPageRoute<void>(
+    return FadeThroughPageRoute(
       settings: settings,
       builder: (context) => switch (target) {
         '/login' => LoginPage(repository: repository),

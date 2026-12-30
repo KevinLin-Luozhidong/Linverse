@@ -4,6 +4,29 @@ import 'package:linverse_app/routing/app_router.dart';
 import 'package:linverse_app/shell/app_shell.dart';
 
 void main() {
+  testWidgets('转场 fade-through 不横移重叠', (tester) async {
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        home: const Scaffold(body: Text('旧页')),
+      ),
+    );
+    nav.currentState!.push(
+      FadeThroughPageRoute(builder: (_) => const Scaffold(body: Text('新页'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    final opacities = tester
+        .widgetList<Opacity>(find.byType(Opacity))
+        .map((w) => w.opacity)
+        .toList();
+    // 中间帧至多一页明显可见（>0.05），不并排重叠
+    expect(opacities.where((o) => o > .05).length, lessThanOrEqualTo(1));
+    await tester.pumpAndSettle();
+    expect(find.text('新页'), findsOneWidget);
+  });
+
   test('tab 参数解析', () {
     expect(parseTab(null), AppTab.assistant);
     expect(parseTab('assistant'), AppTab.assistant);

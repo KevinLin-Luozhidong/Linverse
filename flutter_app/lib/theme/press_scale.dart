@@ -15,17 +15,37 @@ class PressScale extends StatefulWidget {
 
 class _PressScaleState extends State<PressScale> {
   bool down = false;
+  int? pointer;
+  Offset? origin;
+
+  void _reset() {
+    pointer = null;
+    origin = null;
+    if (down) setState(() => down = false);
+  }
 
   @override
   Widget build(BuildContext context) => Listener(
-        onPointerDown: (_) => setState(() => down = true),
-        onPointerUp: (_) => setState(() => down = false),
-        onPointerCancel: (_) => setState(() => down = false),
-        child: AnimatedScale(
-          scale: down ? widget.scale : 1,
-          duration: const Duration(milliseconds: 150),
-          curve: const Cubic(0.32, 0.72, 0, 1),
-          child: widget.child,
-        ),
-      );
+    onPointerDown: (event) {
+      pointer = event.pointer;
+      origin = event.position;
+      setState(() => down = true);
+    },
+    // 列表里按下后滚动/滑出超过 18px 立刻复位，不整段保持缩小。
+    onPointerMove: (event) {
+      if (event.pointer == pointer &&
+          origin != null &&
+          (event.position - origin!).distance > 18) {
+        _reset();
+      }
+    },
+    onPointerUp: (_) => _reset(),
+    onPointerCancel: (_) => _reset(),
+    child: AnimatedScale(
+      scale: down ? widget.scale : 1,
+      duration: const Duration(milliseconds: 150),
+      curve: const Cubic(0.32, 0.72, 0, 1),
+      child: widget.child,
+    ),
+  );
 }

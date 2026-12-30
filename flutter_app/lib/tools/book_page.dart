@@ -1147,12 +1147,12 @@ class _BookPageState extends State<BookPage> {
                         child: TweenAnimationBuilder<double>(
                           key: ValueKey(panelTick),
                           tween: Tween(begin: 0, end: 1),
-                          duration: const Duration(milliseconds: 280),
+                          duration: const Duration(milliseconds: 250),
                           curve: toolsEase,
                           builder: (context, t, child) => Opacity(
                             opacity: t,
                             child: Transform.translate(
-                              offset: Offset(28 * (1 - t), 0),
+                              offset: Offset(0, 8 * (1 - t)),
                               child: child,
                             ),
                           ),

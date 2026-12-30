@@ -50,21 +50,28 @@ class _DictMsgInState extends State<DictMsgIn>
     vsync: this,
     duration: widget.delay + widget.duration,
   )..forward();
+  late final _animation = CurvedAnimation(
+    parent: _controller,
+    curve: Interval(
+      (widget.delay + widget.duration).inMilliseconds == 0
+          ? 0.0
+          : widget.delay.inMilliseconds /
+                (widget.delay + widget.duration).inMilliseconds,
+      1,
+      curve: dictEase,
+    ),
+  );
 
   @override
   void dispose() {
+    _animation.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final total = (widget.delay + widget.duration).inMilliseconds;
-    final begin = total == 0 ? 0.0 : widget.delay.inMilliseconds / total;
-    final animation = CurvedAnimation(
-      parent: _controller,
-      curve: Interval(begin, 1, curve: dictEase),
-    );
+    final animation = _animation;
     return FadeTransition(
       opacity: animation,
       child: AnimatedBuilder(
