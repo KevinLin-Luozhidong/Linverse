@@ -101,6 +101,13 @@ void main() {
 
   testWidgets('33 本单列书行，无搜索无科目分组', (tester) async {
     expect(kbCatalog.map((book) => book.title).toSet(), hasLength(33));
+    // 全站统一学科顺序：语文、数学、英语、物理、化学、生物（生物学）
+    final subjectOrder = <String>[];
+    for (final book in kbCatalog) {
+      if (!subjectOrder.contains(book.subject)) subjectOrder.add(book.subject);
+    }
+    expect(subjectOrder, ['语文', '数学', '英语', '物理', '化学', '生物学']);
+    expect(kbCatalog.first.title, '人教版高中语文必修上册');
     await tester.openKb(FakeKb());
     // 原站页头渐变带：知识库 + 33 本书
     expect(find.text('知识库'), findsWidgets);
@@ -109,7 +116,7 @@ void main() {
     expect(find.text('本书'), findsOneWidget);
     // 书行：《书名》+ 原书 PDF · 大小 + 在线查阅/下载
     expect(find.text('《${kbCatalog.first.title}》'), findsOneWidget);
-    expect(find.text('原书 PDF · 26.1MB'), findsOneWidget);
+    expect(find.text('原书 PDF · 6.4MB'), findsOneWidget);
     expect(find.text('在线查阅'), findsWidgets);
     expect(find.text('下载'), findsWidgets);
     expect(

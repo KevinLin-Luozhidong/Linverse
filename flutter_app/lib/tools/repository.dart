@@ -3,6 +3,8 @@ import 'dart:convert';
 import '../api/http_api_client.dart';
 import '../auth/repository.dart' show ProfileSessionStore;
 import '../platform/image_attachment.dart';
+import '../platform/local_storage.dart';
+import '../profile/settings_local.dart';
 
 enum Book {
   mistakes('错题本', '错题'),
@@ -111,6 +113,28 @@ abstract interface class ToolsRepository {
   Future<void> delete(Book book, String id);
 }
 
+/// 选图即上传 + OCR 识别（原站 uploadImage/ocr）：单独成接口，
+/// 不实现它的仓储编辑器走本地图保存时上传、OCR 走原站无 Key 提示，
+/// 不假成功；真实仓储 HttpToolsRepository 实现。
+abstract interface class ToolsImageService {
+  /// 裁剪完立刻上传换服务端 url（原站 onCropDone）。
+  Future<String> uploadEntryImage(ImageAttachment image);
+
+  /// 识别题目图文字（原站 ocr：带当前供应商/模型名/AI Key）。
+  /// 没配 Key 抛 [ToolsOcrNoKey]；后端 error/空文本抛
+  /// [ToolsOcrFailure] 带原站文案；成功返回识别原文（未 cleanLatex）。
+  Future<String> ocrQuestionImage(String imageUrl);
+}
+
+class ToolsOcrNoKey implements Exception {
+  const ToolsOcrNoKey();
+}
+
+class ToolsOcrFailure implements Exception {
+  const ToolsOcrFailure(this.message);
+  final String message;
+}
+
 class UnavailableToolsRepository implements ToolsRepository {
   const UnavailableToolsRepository();
   @override
@@ -124,13 +148,12 @@ class UnavailableToolsRepository implements ToolsRepository {
       throw const ToolsUnavailable();
 }
 
-
 /// 真实工具仓储：错题/笔记接口逐项对齐原站 api.ts
 /// （listMistakes/createMistake/updateMistake/deleteMistake、
 /// listNotes/createNote/updateNote/deleteNote + normNote）。
 /// 图片：服务端存 url，本地新选图先 POST /api/upload 换 url 再保存；
 /// 已存 url 原样回传，不丢图。未登录如实 ToolsUnavailable（原站空态）。
-class HttpToolsRepository implements ToolsRepository {
+class HttpToolsRepository implements ToolsRepository, ToolsImageService {
   HttpToolsRepository(this.client, {required this.sessionStore});
 
   final HttpApiClient client;
@@ -276,5 +299,41 @@ class HttpToolsRepository implements ToolsRepository {
     await client.delete(
       '$path/${Uri.encodeComponent(id)}?profileId=$profileId',
     );
+  }
+
+  @override
+  Future<String> uploadEntryImage(ImageAttachment image) => client.uploadImage(
+    image.bytes, // 原图上传，preview 是 112px 缩略图不能存服务端
+    filename: image.name,
+    mimeType: image.mimeType,
+  );
+
+  @override
+  Future<String> ocrQuestionImage(String imageUrl) async {
+    final profileId = await _id();
+    // 原站 ocr()：自动带上本地 AI Key 和当前供应商，没配 Key 不调接口
+    final local = SettingsLocal(createLocalStorage());
+    final model = local.currentModel(profileId);
+    final aiKey = local.aiKey(model, profileId);
+    if (aiKey.isEmpty) throw const ToolsOcrNoKey();
+    final modelName = local.effectiveModelName(model, profileId, false);
+    final data = await client.post(
+      '/ocr',
+      body: {
+        'imageUrl': imageUrl,
+        'model': model,
+        if (modelName.isNotEmpty) 'modelName': modelName,
+        'aiKey': aiKey,
+        'profileId': profileId, // custom 模型时后端用它取 endpoint
+      },
+    );
+    // 后端无 Key 或识别失败会带 error 字段；空文本也不报「识别完成」
+    final error = data is Map ? _strOrNull(data['error']) : null;
+    final text = data is Map ? _str(data['text']) : '';
+    if (error != null) throw ToolsOcrFailure(error);
+    if (text.trim().isEmpty) {
+      throw const ToolsOcrFailure('没识别出文字，换张更清晰的图试试');
+    }
+    return text;
   }
 }

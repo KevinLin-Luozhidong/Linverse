@@ -17,8 +17,8 @@ import PdfViewer from './PdfViewer'
 
 // 学科卡配色：六科各一色，装饰看得见（用户定：淡渐变不够）
 const SUBJECT_COLORS: Record<string, string> = {
-  '数学': 'linear-gradient(135deg,#3b82f6,#60a5fa)',
   '语文': 'linear-gradient(135deg,#f43f5e,#fb7185)',
+  '数学': 'linear-gradient(135deg,#3b82f6,#60a5fa)',
   '英语': 'linear-gradient(135deg,#8b5cf6,#a78bfa)',
   '物理': 'linear-gradient(135deg,#06b6d4,#22d3ee)',
   '化学': 'linear-gradient(135deg,#22c55e,#4ade80)',

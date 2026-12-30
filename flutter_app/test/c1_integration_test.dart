@@ -118,7 +118,8 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.settle();
     await tester.choose('放弃返回');
-    await tester.choose('返回');
+    await tester.tap(find.bySemanticsLabel('返回选择工具'));
+    await tester.settle();
     expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
     await tester.choose('个人中心');
     expect(find.text('小林'), findsWidgets);
@@ -160,7 +161,8 @@ void main() {
           await tester.tap(find.bySemanticsLabel('返回选择工具'));
           await tester.settle();
         case 'diagnosis':
-          await tester.choose('返回');
+          await tester.tap(find.bySemanticsLabel('返回选择工具'));
+          await tester.settle();
         default:
           await tester.binding.handlePopRoute();
           await tester.settle();

@@ -2218,6 +2218,14 @@ async function pumpSseStream(res, extract, onToken) {
   const decoder = new TextDecoder();
   let buf = '';
   let finishReason = null;
+  // 正常收尾信号（[DONE] / finish_reason / Ollama done:true /
+  // Responses response.completed）：一个都没收到就 EOF 是上游中途
+  // 断流，半截答案绝不能当完整答案存档（旧逻辑直接 return，
+  // 截断回答被当 done 发给前端）。见函数尾的 incomplete 抛错。
+  let sawTerminal = false;
+  const noteTerminal = (d) => {
+    if (d && (d.done === true || d.type === 'response.completed')) sawTerminal = true;
+  };
   // 记下每行的 finish_reason（2026-12-10 验收 Q7/Q9 定位用）：上游返回零
   // content 且不报错时，只有这里能看到它是过滤、截断还是正常结束。
   // 只有带 finish_reason 的行（一般是最后一行）才记，不逐词刷日志。
@@ -2228,7 +2236,7 @@ async function pumpSseStream(res, extract, onToken) {
     if (!fr && d && d.type === 'response.incomplete') {
       fr = d.response?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : 'incomplete';
     }
-    if (fr) { finishReason = fr; console.error('[stream] finish_reason:', fr); }
+    if (fr) { finishReason = fr; sawTerminal = true; console.error('[stream] finish_reason:', fr); }
   };
   // 流内 error 行（2026-12-11）：Ollama 中途推 {"error":"..."}、OpenAI 兼容
   // 推 {"error":{"message":...}}、Gemini 推 {"error":{...}} 时，旧逻辑被
@@ -2272,6 +2280,7 @@ async function pumpSseStream(res, extract, onToken) {
         try { d = JSON.parse(payload); } catch { continue; } // 半行 JSON 等下一包拼全
         throwIfStreamError(d);
         noteFinish(d);
+        noteTerminal(d);
         const text = extract(d);
         if (text) onToken(text);
       }
@@ -2280,17 +2289,27 @@ async function pumpSseStream(res, extract, onToken) {
     const tail = (buf + decoder.decode()).trim();
     if (tail && !tail.startsWith(':')) {
       const payload = tail.startsWith('data:') ? tail.slice(5).trim() : tail;
-      if (payload && payload !== '[DONE]') {
+      if (payload === '[DONE]') sawTerminal = true;
+      else if (payload) {
         try {
           const d = JSON.parse(payload);
           throwIfStreamError(d);
           noteFinish(d);
+          noteTerminal(d);
           const text = extract(d); if (text) onToken(text);
         } catch (e) { if (e && /上游流式接口报错/.test(e.message || '')) throw e; }
       }
     }
   } finally {
     try { reader.releaseLock(); } catch {}
+  }
+  if (!sawTerminal) {
+    // EOF 无收尾信号：上游断连/代理掐流。标一时性（UND_ERR_SOCKET
+    // 在 isTransientProviderError 名单里），GPT 路由层 reset 后切智谱兜底
+    // （非 GPT 线前端保留半截报中断），而不是把半截当完整答案。
+    const err = new Error('上游流式接口中断：未收到结束信号');
+    err.code = 'UND_ERR_SOCKET';
+    throw err;
   }
   return finishReason;
 }

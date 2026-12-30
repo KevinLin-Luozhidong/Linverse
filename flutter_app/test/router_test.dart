@@ -42,7 +42,7 @@ void main() {
       };
       expect(find.text(title), findsWidgets);
       if (entry.value == '查漏补缺') {
-        await tester.tap(find.text('返回'));
+        await tester.tap(find.bySemanticsLabel('返回选择工具'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);

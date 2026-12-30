@@ -7,7 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/platform/image_attachment.dart';
 import 'package:linverse_app/platform/local_storage.dart';
-import 'package:linverse_app/tools/tools_home.dart' show DailyQuote;
+import 'package:linverse_app/tools/tools_home.dart'
+    show DailyQuote, MiniChip, ToolsWorkspaceBar;
 import 'package:linverse_app/platform/platform_adapter.dart';
 import 'package:linverse_app/tools/entry_editor.dart';
 import 'package:linverse_app/tools/repository.dart';
@@ -324,10 +325,61 @@ void main() {
           await tester.settle();
         case '查漏补缺':
           expect(find.text('题库还没入库，稍后再来'), findsOneWidget);
-          await tester.tapLabel('返回');
+          await tester.tapSemantics('返回选择工具');
       }
       expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
     }
+  });
+
+  testWidgets('切换栏五 chip 并列：查漏高亮可见、栏上互切、返回落点一致', (tester) async {
+    await tester.openTools(FakeTools());
+    await tester.openCard('查漏补缺');
+    expect(find.text('题库还没入库，稍后再来'), findsOneWidget);
+    Finder chip(String label) => find.descendant(
+      of: find.byType(ToolsWorkspaceBar),
+      matching: find.byWidgetPredicate(
+        (w) => w is MiniChip && w.label == label,
+      ),
+    );
+    bool isActive(String label) => tester.widget<MiniChip>(chip(label)).active;
+    Future<void> tapChip(String label) async {
+      await tester.ensureVisible(chip(label));
+      await tester.settle();
+      await tester.tap(chip(label));
+      await tester.settle();
+    }
+
+    // 五工具并列同栏，当前查漏高亮、其余不高亮
+    for (final label in ['错题本', '笔记本', '词典', '知识库', '查漏补缺']) {
+      expect(chip(label), findsOneWidget, reason: label);
+      expect(isActive(label), label == '查漏补缺', reason: label);
+    }
+    // 窄屏进页自动把当前 chip 滚入可见区，高亮第一眼可见
+    final rect = tester.getRect(chip('查漏补缺'));
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(390));
+    // 返回钮钉在横滑区外，滚到查漏 chip 时不被滚走
+    final backRect = tester.getRect(find.bySemanticsLabel('返回选择工具'));
+    expect(backRect.left, greaterThanOrEqualTo(0));
+    expect(backRect.right, lessThanOrEqualTo(390));
+
+    // 栏上切错题，高亮随当前页走
+    await tapChip('错题本');
+    expect(find.text('还没有错题，点右下角开始收录'), findsOneWidget);
+    expect(isActive('错题本'), isTrue);
+    expect(isActive('查漏补缺'), isFalse);
+
+    // 栏上点查漏进查漏页，再切词典
+    await tapChip('查漏补缺');
+    expect(find.text('题库还没入库，稍后再来'), findsOneWidget);
+    expect(isActive('查漏补缺'), isTrue);
+    await tapChip('词典');
+    expect(find.text('每天多查一个词，英语更进一步'), findsOneWidget);
+    expect(isActive('词典'), isTrue);
+
+    // 返回落点与其他工具一致：学习工具首页（不是上一个工具）
+    await tester.tapSemantics('返回选择工具');
+    expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
   });
 
   testWidgets('错题失败 toast、空态、表单校验、附件、保存重试、掌握与删除', (tester) async {
@@ -395,6 +447,29 @@ void main() {
     await tester.tapLabel('按科目');
     await tester.tapLabel('未掌握优先');
     expect(top('物理题'), lessThan(top('数学题')));
+  });
+
+  testWidgets('错题按科目分组走统一学科顺序语文数学英语物理化学生物', (tester) async {
+    final fake = FakeTools();
+    // 逆序录入，默认按科目分组后须按统一顺序排（非拼音序）
+    for (final subject in ['生物', '化学', '物理', '英语', '数学', '语文']) {
+      await fake.save(
+        Mistake(
+          subject: subject,
+          question: '$subject题',
+          answer: 'A',
+          reason: '漏读',
+        ),
+      );
+    }
+    await tester.openTools(fake, desktop: true);
+    await tester.openCard('错题本');
+    double top(String title) => tester.getTopLeft(find.text(title)).dy;
+    final tops = [
+      for (final subject in ['语文', '数学', '英语', '物理', '化学', '生物'])
+        top('$subject题'),
+    ];
+    expect(tops, orderedEquals([...tops]..sort()));
   });
 
   testWidgets('笔记空态、标签筛选、搜索、置顶排序、归档恢复与删除', (tester) async {

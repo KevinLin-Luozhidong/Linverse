@@ -268,6 +268,15 @@ void main() {
     expect(find.text('请先选择科目'), findsOneWidget);
     expect(repo.mistake, isNull);
 
+    // 科目下拉走统一学科顺序：语文、数学、英语、物理、化学、生物…
+    final dropdown = tester.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    expect(
+      dropdown.items!.map((item) => item.value).toList(),
+      ['请选择科目', '语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治'],
+    );
+
     // 手选物理后存入，忙时显示存入中…，完成 toast 已存入错题本。
     await tester.tapText('请选择科目');
     await tester.tap(find.text('物理').last);

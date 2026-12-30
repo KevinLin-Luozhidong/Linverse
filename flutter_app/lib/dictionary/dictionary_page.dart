@@ -17,7 +17,7 @@ import 'repository.dart';
 // 结果卡全字段（义项/词形/同反义词/搭配/顶层例句/发音）、查词历史
 // （错误+重试/清除调后端）、每日打卡（真接口+已打卡禁用）已接真实仓储；
 // 后端当前不下发 antonyms/phrases、audioUrl 恒空、synonyms 恒空，
-// 字段缺失如实不渲染，不编造。删生词仍无仓储接口，走原站失败 toast。
+// 字段缺失如实不渲染，不编造。删生词走 DELETE /vocabulary/{id}。
 
 class DictionaryPage extends StatefulWidget {
   const DictionaryPage({super.key, required this.repository, this.player});
@@ -73,6 +73,10 @@ class _DictionaryPageState extends State<DictionaryPage> {
   late final PronunciationPlayer _platformPlayer = createPronunciationPlayer();
   DictionaryExtras? get _extras => widget.repository is DictionaryExtras
       ? widget.repository as DictionaryExtras
+      : null;
+  DictionaryVocabDelete? get _vocabDelete =>
+      widget.repository is DictionaryVocabDelete
+      ? widget.repository as DictionaryVocabDelete
       : null;
 
   String _errText(Object e, String fallback) {
@@ -429,17 +433,36 @@ class _DictionaryPageState extends State<DictionaryPage> {
   }
 
   Future<void> _deleteVocab(VocabularyWord word) async {
-    // 点一次进确认态，再点一次删除；仓库无删除接口，走原站失败 toast
+    // 删除生词：点一次进确认态，再点一次真正删除（原站 delVocab）
     if (_delWord != word.entry.word) {
       setState(() => _delWord = word.entry.word);
       return;
     }
     if (_delBusyWord != null) return;
+    final deleter = _vocabDelete;
+    if (deleter == null) {
+      _showToast('删除失败');
+      return;
+    }
     setState(() => _delBusyWord = word.entry.word);
-    await Future<void>.delayed(Duration.zero);
-    if (!mounted) return;
-    setState(() => _delBusyWord = null);
-    _showToast('删除失败');
+    try {
+      await deleter.deleteVocabulary(word);
+      // 写操作后旧的列表 GET 作废（晚回来会把刚删的词恢复出来）
+      _listEpoch++;
+      if (!mounted) return;
+      setState(() {
+        _words = [
+          for (final w in _words)
+            if (w.entry.word != word.entry.word) w,
+        ];
+        _delWord = null;
+      });
+      _showToast('已删除');
+    } catch (e) {
+      if (mounted) _showToast(_errText(e, '删除失败'));
+    } finally {
+      if (mounted) setState(() => _delBusyWord = null);
+    }
   }
 
   Future<void> _checkin() async {

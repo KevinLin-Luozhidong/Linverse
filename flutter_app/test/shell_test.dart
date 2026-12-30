@@ -2,9 +2,12 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/assistant/assistant_page.dart';
+import 'package:linverse_app/assistant/library_pane.dart';
 import 'package:linverse_app/profile/profile_page.dart';
 import 'package:linverse_app/profile/repository.dart';
 import 'package:linverse_app/shell/app_shell.dart';
+import 'package:linverse_app/theme/glass.dart';
 import 'package:linverse_app/theme/press_scale.dart';
 
 /// 桌面边栏 / 全局外壳定向测试：对照原站 App.tsx + styles.css
@@ -259,6 +262,41 @@ void main() {
     expect(animated.scale, .92);
     await gesture.up();
     await tester.settle();
+  });
+
+  // 桌面切页撕裂回归：边栏单份常驻页外，切 tab 不换元素
+  // （旧版三页各一份、离屏动画切回重放）；助手页不再叠第二层背景。
+  testWidgets('桌面切助手页：边栏单份不换人、1024 会话栏共存、草稿保留', (tester) async {
+    await tester.pumpShell(const Size(1024, 720));
+    // 视口 1024：边栏 240 + 会话栏 288 并列（断点按视口不按剩余宽）
+    expect(key('app-sidebar'), findsOneWidget);
+    expect(find.byType(LibraryPane), findsOneWidget);
+    expect(find.byType(Drawer), findsNothing);
+    final sidebarElement = tester.element(key('app-sidebar'));
+    await tester.enterText(find.byType(TextField).first, '草稿桌面');
+    await tester.settle();
+    await tester.tap(key('sidebar-tab-tools'));
+    await tester.settle();
+    await tester.tap(key('sidebar-tab-me'));
+    await tester.settle();
+    await tester.tap(key('sidebar-tab-assistant'));
+    await tester.settle();
+    // 全树（含离屏页）只有一份边栏，且是同一个元素
+    expect(
+      find.byKey(const ValueKey('app-sidebar'), skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(tester.element(key('app-sidebar')), same(sidebarElement));
+    expect(find.text('草稿桌面'), findsOneWidget);
+    // 背景光晕全屏只有 shell 一层，助手页内不再重复叠
+    expect(find.byType(GlassBackground), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AssistantPage),
+        matching: find.byType(GlassBackground),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('查漏覆盖层高亮学习工具（桌面边栏 + 手机底栏）', (tester) async {

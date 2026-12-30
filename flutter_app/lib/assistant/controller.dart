@@ -77,6 +77,10 @@ class AssistantController extends ChangeNotifier {
   }
 
   bool _webSearch = false;
+
+  /// 原站 webSearchAvailable（Assistant.tsx:605）：开关开着但不可用
+  /// 时发送不带联网搜索（:978 webSearch && webSearchAvailable）。
+  bool webSearchAvailable = true;
   bool get webSearch => _webSearch;
   set webSearch(bool value) {
     _webSearch = value;
@@ -115,7 +119,7 @@ class AssistantController extends ChangeNotifier {
         conversationId: conversationId,
         model: model,
         deepThinking: deepThinking,
-        webSearch: webSearch,
+        webSearch: webSearch && webSearchAvailable,
         useKb: useKb,
         directAnswerTo: directAnswerTo,
         attachment: attachment,
@@ -154,6 +158,9 @@ class AssistantController extends ChangeNotifier {
       switch (event) {
         case AssistantToken():
           turn._partial.write(event.text);
+          notifyListeners();
+        case AssistantReset():
+          turn._partial.clear();
           notifyListeners();
         case AssistantStatus():
           turn.streamStatus = event.text;

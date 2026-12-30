@@ -88,6 +88,16 @@ void main() {
     expect(chat.turns.single.state, ReplyState.failed);
   });
 
+  test('reset 清掉旧半截，新词续上', () {
+    chat.send('问题');
+    fake.streams.single.add(const AssistantToken('旧半截'));
+    expect(chat.turns.single.answer, '旧半截');
+    fake.streams.single.add(const AssistantReset());
+    expect(chat.turns.single.answer, '');
+    fake.streams.single.add(const AssistantToken('新答'));
+    expect(chat.turns.single.answer, '新答');
+  });
+
   test('done 确认正文和会话，后续请求沿用会话，拒绝错会话结果', () {
     chat.send('第一问');
     fake.streams.single.add(const AssistantToken('暂时'));

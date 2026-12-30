@@ -36,6 +36,19 @@ class FakeAssistant extends UnavailableAssistantRepository {
     (id: 'mine', name: '自选模型', hint: null),
   ];
 
+  /// 自选模型是用户已填 Key 的个人模型：availability 必须如实报
+  /// keyedModels 含 mine。原站 onBuiltin=!getAiKey(model)
+  /// （Assistant.tsx:1139），没填 Key 的个人模型选了仍走内置、
+  /// 提示行照显；假数据不报 Key 会让提示行与场景自相矛盾。
+  @override
+  Future<ModelAvailability> availability() async => (
+    builtinAvailable: true,
+    builtinLabel: '智谱',
+    gptAvailable: true,
+    searchAvailable: true,
+    keyedModels: const <String>{'mine'},
+  );
+
   @override
   Future<List<ConversationSummary>> conversations() async => List.of(sessions);
 

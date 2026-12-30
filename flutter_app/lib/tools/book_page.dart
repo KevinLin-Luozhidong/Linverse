@@ -2,16 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart' show ApiError;
 import '../platform/platform_adapter.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'entry_editor.dart';
+import 'math_text.dart';
 import 'repository.dart';
 import 'tools_home.dart';
 
 /// 工具工作区（Tools.tsx 工作区 + Mistakes.tsx / Notes.tsx）。
-/// 原站四工具常驻挂载、FLIP 飞入 mini-chip；现有路由是整页 push，
+/// 原站工具常驻挂载、FLIP 飞入 mini-chip；现有路由是整页 push，
 /// 这里复刻 mini-chip 切换栏 + panelIn 滑入，FLIP 飞行登记 P1。
 class BookPage extends StatefulWidget {
   const BookPage({
@@ -37,6 +39,18 @@ const _sorts = [
   (_Sort.unmastered, '未掌握优先'),
 ];
 
+/// 全站统一学科顺序：语文、数学、英语、物理、化学、生物
+/// （其后历史、地理、政治）；表外科目回退码点序并排在表内科目之后。
+const _subjectOrder = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治'];
+int _subjectCompare(String a, String b) {
+  final ia = _subjectOrder.indexOf(a);
+  final ib = _subjectOrder.indexOf(b);
+  if (ia >= 0 && ib >= 0) return ia.compareTo(ib);
+  if (ia >= 0) return -1;
+  if (ib >= 0) return 1;
+  return a.compareTo(b);
+}
+
 class _BookPageState extends State<BookPage> {
   bool get isMistakes => widget.book == Book.mistakes;
 
@@ -52,7 +66,8 @@ class _BookPageState extends State<BookPage> {
   Offset? sortMenuPos;
   final sortButtonKey = GlobalKey();
   String delId = '';
-  String? masteredBusy;
+  // 正在提交掌握状态的卡 id 集合：原站只禁用当前卡，其他卡照常可点
+  final masteredBusy = <String>{};
 
   // 笔记本状态
   final search = TextEditingController();
@@ -115,9 +130,9 @@ class _BookPageState extends State<BookPage> {
           ? await widget.repository.mistakes()
           : await widget.repository.notes();
       if (mounted) setState(() => entries = data);
-    } catch (_) {
-      // 原站失败：Toast「加载失败」，列表保持原样（空则走空态）
-      if (mounted) showToast('加载失败');
+    } catch (e) {
+      // 原站失败：Toast 后端 message（无则「加载失败」），列表保持原样
+      if (mounted) showToast(_errText(e, '加载失败'));
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -140,10 +155,10 @@ class _BookPageState extends State<BookPage> {
   // ---- 错题操作 ----
 
   Future<void> toggleMastered(Mistake m) async {
-    if (masteredBusy != null) return;
+    if (m.id == null || masteredBusy.contains(m.id)) return;
     final next = !m.mastered;
     setState(() {
-      masteredBusy = m.id;
+      masteredBusy.add(m.id!);
       entries = [
         for (final e in entries)
           if (e is Mistake && e.id == m.id) e.toggleMastery() else e,
@@ -151,7 +166,7 @@ class _BookPageState extends State<BookPage> {
     });
     try {
       await widget.repository.save(m.toggleMastery());
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           entries = [
@@ -159,10 +174,10 @@ class _BookPageState extends State<BookPage> {
               if (e is Mistake && e.id == m.id) e.toggleMastery() else e,
           ];
         });
-        showToast('更新失败');
+        showToast(_errText(e, '更新失败'));
       }
     } finally {
-      if (mounted) setState(() => masteredBusy = null);
+      if (mounted) setState(() => masteredBusy.remove(m.id));
     }
     // next 仅用于乐观更新语义，toggleMastery 已翻转
     assert(next != m.mastered);
@@ -179,8 +194,8 @@ class _BookPageState extends State<BookPage> {
       setState(() => delId = '');
       reload();
       showToast('已删除');
-    } catch (_) {
-      if (mounted) showToast('删除失败');
+    } catch (e) {
+      if (mounted) showToast(_errText(e, '删除失败'));
     }
   }
 
@@ -244,8 +259,8 @@ class _BookPageState extends State<BookPage> {
         selectMode = false;
       });
       reload();
-    } catch (_) {
-      if (mounted) showToast('操作失败');
+    } catch (e) {
+      if (mounted) showToast(_errText(e, '操作失败'));
     } finally {
       if (mounted) setState(() => batchArchiving = false);
     }
@@ -261,6 +276,10 @@ class _BookPageState extends State<BookPage> {
       });
     return [for (final e in indexed) e.$2];
   }
+
+  /// 原站失败 toast：后端 message 优先，没有才用兜底文案。
+  String _errText(Object e, String fallback) =>
+      e is ApiError ? e.displayMessage : fallback;
 
   List<Mistake> get sortedMistakes {
     final list = entries.whereType<Mistake>().toList();
@@ -278,7 +297,7 @@ class _BookPageState extends State<BookPage> {
               ? timeOf(a).compareTo(timeOf(b))
               : idOf(a).compareTo(idOf(b)),
         _Sort.unmastered => (a.mastered ? 1 : 0).compareTo(b.mastered ? 1 : 0),
-        _Sort.subject => a.subject.compareTo(b.subject),
+        _Sort.subject => _subjectCompare(a.subject, b.subject),
       },
     );
   }
@@ -516,10 +535,9 @@ class _BookPageState extends State<BookPage> {
                                       top: 6,
                                       bottom: 6,
                                     ),
-                                    child: Text(
+                                    child: ToolsMathText(
                                       m.question,
                                       maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 16,
                                         height: 1.65,
@@ -530,20 +548,13 @@ class _BookPageState extends State<BookPage> {
                                 if (m.answer.isNotEmpty)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 6),
-                                    child: Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: '答案：',
-                                            style: TextStyle(
-                                              color: colors.ink3,
-                                            ),
-                                          ),
-                                          TextSpan(text: m.answer),
-                                        ],
+                                    child: ToolsMathText(
+                                      m.answer,
+                                      prefix: '答案：',
+                                      prefixStyle: TextStyle(
+                                        color: colors.ink3,
                                       ),
                                       maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 14,
                                         height: 1.65,
@@ -564,12 +575,12 @@ class _BookPageState extends State<BookPage> {
                             runSpacing: 8,
                             children: [
                               miniButton(
-                                masteredBusy == m.id
+                                masteredBusy.contains(m.id)
                                     ? '提交中…'
                                     : m.mastered
                                     ? '标为未掌握'
                                     : '标为已掌握',
-                                masteredBusy == m.id
+                                masteredBusy.contains(m.id)
                                     ? null
                                     : () => toggleMastered(m),
                               ),
@@ -779,10 +790,9 @@ class _BookPageState extends State<BookPage> {
                           ],
                         ),
                       ),
-                      Text(
+                      ToolsMathText(
                         n.body,
                         maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.55,
@@ -984,50 +994,6 @@ class _BookPageState extends State<BookPage> {
 
   // ---- 工作区外框 ----
 
-  Widget toolsBar() {
-    const chips = [
-      ('mistakes', '错题本', LineIconName.notebook),
-      ('notes', '笔记本', LineIconName.edit),
-      ('dict', '词典', LineIconName.dict),
-      ('kb', '知识库', LineIconName.book),
-    ];
-    return GlassBar(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ToolsIconButton(
-                icon: LineIconName.back,
-                size: 20,
-                label: '返回选择工具',
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
-              for (final (id, name, icon) in chips) ...[
-                const SizedBox(width: 6),
-                MiniChip(
-                  label: name,
-                  icon: icon,
-                  active: id == widget.book.name,
-                  onTap: () {
-                    if (id == widget.book.name) {
-                      // 原站切回当前工具重播 panelIn
-                      setState(() => panelTick++);
-                    } else {
-                      Navigator.of(context)
-                          .pushReplacementNamed('/?tab=tools&tool=$id');
-                    }
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget batchBar(List<Entry> shownAll) {
     final colors = Tokens.palette(context);
     final shownIds = [for (final e in shownAll) e.id!];
@@ -1164,7 +1130,11 @@ class _BookPageState extends State<BookPage> {
               bottom: false,
               child: Column(
                 children: [
-                  toolsBar(),
+                  ToolsWorkspaceBar(
+                    active: widget.book.name,
+                    // 原站切回当前工具重播 panelIn
+                    onActiveTap: () => setState(() => panelTick++),
+                  ),
                   Expanded(
                     child: Align(
                       alignment: Alignment.topCenter,

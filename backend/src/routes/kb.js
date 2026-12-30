@@ -13,6 +13,8 @@ const dao = require('../db/dao');
 const { normalizeQuestionCore, coreGrams } = require('../questionCore');
 const { ah, need} = require('./helpers');
 const { createKbPdfHandler } = require('../kbPdfProxy');
+const { KB_PDFS } = require('../kbPdfs');
+const { bookSubjectRank } = require('../subjectOrder');
 
 const router = express.Router();
 const EMBED_MODEL = 'embedding-3';
@@ -790,7 +792,18 @@ res.json({ count: await dao.kbCount(), model: EMBED_MODEL, dim: EMBED_DIM});
 
 // 知识库管理页：按书统计（书名/总块数/图片块数/首次入库/最近入库）
 router.get('/books', ah(async (req, res) => {
-const books = await dao.kbBookStats();
+const rows = await dao.kbBookStats();
+// 全站统一学科顺序（语文、数学、英语、物理、化学、生物…）排书单，
+// 同科按白名单目录序（必修→选择性必修）；目录外书排最后、保持入库序。
+const catalogIndex = new Map(KB_PDFS.map((entry, i) => [entry.book, i]));
+const books = rows
+  .map((b, i) => ({ b, i }))
+  .sort((x, y) =>
+    bookSubjectRank(x.b.book) - bookSubjectRank(y.b.book) ||
+    (catalogIndex.get(x.b.book) ?? KB_PDFS.length) -
+      (catalogIndex.get(y.b.book) ?? KB_PDFS.length) ||
+    x.i - y.i)
+  .map(({ b }) => b);
 res.json({ books: books.map((b) => ({
 book: b.book,
 chunks: b.chunks,

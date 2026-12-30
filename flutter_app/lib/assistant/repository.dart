@@ -14,6 +14,10 @@ import 'models.dart';
 
 abstract interface class AssistantRepository {
   Future<List<ModelOption>> myModels();
+
+  /// 原站 refreshBuiltin（Assistant.tsx:578-605）：查
+  /// /search/availability + 设置 aiEndpoint + 已填 Key 表。
+  Future<ModelAvailability> availability();
   Future<List<ConversationSummary>> conversations();
   Future<List<AssistantFavorite>> favorites();
   Future<ConversationSummary> createConversation();
@@ -41,6 +45,14 @@ class UnavailableAssistantRepository implements AssistantRepository {
 
   @override
   Future<List<ModelOption>> myModels() => _fail();
+  @override
+  Future<ModelAvailability> availability() async => (
+    builtinAvailable: true,
+    builtinLabel: '智谱',
+    gptAvailable: true,
+    searchAvailable: true,
+    keyedModels: const <String>{},
+  );
   @override
   Future<List<ConversationSummary>> conversations() => _fail();
   @override
@@ -181,7 +193,8 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     this.modelNameFor,
     this.searchKey,
     this.onSiteLocked,
-    this.timeout = const Duration(seconds: 120),
+    this.timeout = const Duration(seconds: 360),
+    this.idleTimeout = const Duration(seconds: 45),
     this.client,
     this.sessionStore,
     LocalStore? localStore,
@@ -223,8 +236,15 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   /// （原站 api.ts linverse:site-locked）。
   final void Function()? onSiteLocked;
 
-  /// 单次请求总超时（上传、流式、回落各自计时），原站 120 秒。
+  /// 单次请求总上限（上传、流式、回落各自计时）。旧值 120 秒与
+  /// 后端预算（关卡/KB＋主模型 115 秒＋兜底 115 秒）对不上：
+  /// 后端还在兜底生成，前端先 abort 报中断。流式真死活由
+  /// [idleTimeout] 判，总上限只防无限挂。
   final Duration timeout;
+
+  /// 流式空闲超时：多久没收到任何字节（含后端 15 秒心跳）判断流。
+  /// 每收到一块就重置，长回答/慢推理不再被总时长误杀。
+  final Duration idleTimeout;
 
   /// 最近一次失败的原站文案（诊断用，见 [_AskFailure.message]）。
   String? lastErrorMessage;
@@ -474,7 +494,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   }) => _guard(() async {
     final pid = await _pid();
     final message = await _lookup(conversationId, messageId);
-    const subjects = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治'];
+    const subjects = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治'];
     // 手选/默认科目真正传入就按它存；未选或非法不静默归科
     // （原站 saveToMistakes：请选择科目 → toast 请先选择科目）。
     // 不传 subject 的旧调用按引用书名推断（别称思想政治/
@@ -482,12 +502,12 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     var chosen = subject?.trim();
     if (chosen == null) {
       const aliases = <(String, String)>[
+        ('语文', '语文'),
         ('数学', '数学'),
+        ('英语', '英语'),
         ('物理', '物理'),
         ('化学', '化学'),
-        ('英语', '英语'),
         ('生物', '生物'),
-        ('语文', '语文'),
         ('历史', '历史'),
         ('地理', '地理'),
         ('思想政治', '政治'),
@@ -554,6 +574,46 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     } catch (_) {
       return const {};
     }
+  }
+
+  @override
+  Future<ModelAvailability> availability() async {
+    // 原站 refreshBuiltin：/search/availability 只回布尔+供应商名；
+    // 失败抛给页面按 3 秒/8 秒重试（Assistant.tsx:578-605）。
+    final data = await _api.get('/search/availability');
+    if (data is! Map) throw AssistantFailure.failed;
+    final builtinAvailable = data['builtinAvailable'] == true;
+    final provider = data['builtinProvider'];
+    final label = switch (provider) {
+      'custom' => '智谱',
+      'deepseek' => 'DeepSeek',
+      'gemini' => 'Gemini',
+      'openai' => 'OpenAI',
+      _ => '',
+    };
+    // isZhipu 看设置 aiEndpoint 含 bigmodel.cn（Assistant.tsx:696-705），
+    // 读不到按 false；联网搜索=(智谱栏且填了 Key)||内置搜索。
+    var isZhipu = false;
+    try {
+      final settings = await _api.get(
+        '/settings?profileId=${Uri.encodeQueryComponent(await _pid())}',
+      );
+      final endpoint = settings is Map ? settings['aiEndpoint'] : null;
+      isZhipu = endpoint is String && endpoint.contains('bigmodel.cn');
+    } catch (_) {}
+    final keyed = <String>{
+      for (final id in const ['deepseek', 'gemini', 'openai', 'custom'])
+        if ((aiKeyFor?.call(id)?.trim() ?? '').isNotEmpty) id,
+    };
+    return (
+      builtinAvailable: builtinAvailable,
+      builtinLabel: label,
+      gptAvailable: data['gptAvailable'] == true,
+      searchAvailable:
+          (isZhipu && keyed.contains('custom')) ||
+          (builtinAvailable && data['searchSupported'] == true),
+      keyedModels: keyed,
+    );
   }
 
   @override
@@ -668,6 +728,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     Future<(int, List<int>)> roundTrip(
       AssistantHttpRequest httpRequest, {
       void Function(List<int> chunk)? onChunk,
+      bool idleReset = false,
     }) {
       final completer = Completer<(int, List<int>)>();
       final bytes = <int>[];
@@ -681,11 +742,20 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         }
       }
 
-      timer?.cancel();
-      timer = Timer(timeout, () {
-        abortCurrent();
-        settleError(const _AskFailure('请求超时了，网络有点慢，重试一次试试'));
-      });
+      final deadline = DateTime.now().add(timeout);
+      void armTimer() {
+        timer?.cancel();
+        final remaining = deadline.difference(DateTime.now());
+        final wait = idleReset && idleTimeout < remaining
+            ? idleTimeout
+            : remaining;
+        timer = Timer(wait.isNegative ? Duration.zero : wait, () {
+          abortCurrent();
+          settleError(const _AskFailure('请求超时了，网络有点慢，重试一次试试'));
+        });
+      }
+
+      armTimer();
 
       cancelPending = () => settleError(const _AskFailure('cancelled'));
       final AssistantHttpCall call;
@@ -709,6 +779,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
               if (settled) {
                 return;
               }
+              if (idleReset) armTimer(); // 有字节（含心跳）就续命
               bytes.addAll(chunk);
               try {
                 onChunk?.call(chunk);
@@ -942,13 +1013,13 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         return;
       }
 
-      // 流式状态：full 是已收全文；partial 全文替换与已发增量对不上
-      // （覆盖/回退/reset）时停止发 Token，等 done.text 全文纠正，
-      // 避免把两段不同正文拼在一起。received 一旦为真不清除，
-      // reset 后失败也不回落（原站 full 清空但已扣费风险仍在）。
+      // 流式状态：full 是已收全文。partial 全文替换与已发增量对不上
+      // 或收到 reset（切兜底/重生成）时，发 AssistantReset 清掉界面
+      // 半截再续推新文——旧实现停发 Token 干等 done，兜底生成几十秒
+      // 界面冻结在旧半截上，看着就是回答中断。received 一旦为真不
+      // 清除，reset 后失败也不回落整段（已扣费风险仍在）。
       var full = '';
       var received = false;
-      var diverged = false;
       Map<String, Object?>? doneJson;
 
       void emitToken(String text) {
@@ -969,24 +1040,27 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
             if (text is String && text.isNotEmpty) {
               received = true;
               full += text;
-              if (!diverged) {
-                emitToken(text);
-              }
+              emitToken(text);
             }
           case 'partial':
             final text = json['text'];
             if (text is String && text.isNotEmpty) {
               received = true;
-              if (!diverged && text.startsWith(full)) {
+              if (text.startsWith(full)) {
                 emitToken(text.substring(full.length));
               } else if (text != full) {
-                diverged = true;
+                if (!cancelled && !terminal) {
+                  controller.add(const AssistantReset());
+                }
+                emitToken(text);
               }
               full = text;
             }
           case 'reset':
-            diverged = true;
             full = '';
+            if (!cancelled && !terminal) {
+              controller.add(const AssistantReset());
+            }
           case 'done':
             doneJson = json;
           case 'error':
@@ -1026,6 +1100,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
             ),
           ),
           onChunk: parser.add,
+          idleReset: true,
         );
         parser.close();
         if (status < 200 || status >= 300) {

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart' show ApiError;
 import '../platform/local_storage.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -803,20 +805,41 @@ class _ToolsHomeState extends State<ToolsHome> {
   final scroll = ScrollController();
   int dotIdx = 0;
   ToolsStats? loadedStats;
+  String? toast;
+  Timer? toastTimer;
 
   @override
   void initState() {
     super.initState();
+    // 原站首次加载失败 toast 后端 message（Tools.tsx getStats catch）
+    _loadStats(reportError: true);
+  }
+
+  Future<void> _loadStats({required bool reportError}) async {
     final loader = widget.statsLoader;
-    if (loader != null && widget.stats == null) {
-      loader().then((stats) {
-        if (mounted) setState(() => loadedStats = stats);
-      }, onError: (_) {});
+    if (loader == null || widget.stats != null) return;
+    try {
+      final stats = await loader();
+      if (mounted) setState(() => loadedStats = stats);
+    } catch (e) {
+      // 返回首页重拉失败原站静默（.catch(() => {}))，保留旧数字
+      if (reportError && mounted) {
+        showToast(e is ApiError ? e.displayMessage : '加载失败');
+      }
     }
+  }
+
+  void showToast(String message) {
+    toastTimer?.cancel();
+    setState(() => toast = message);
+    toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => toast = null);
+    });
   }
 
   @override
   void dispose() {
+    toastTimer?.cancel();
     scroll.dispose();
     super.dispose();
   }
@@ -833,11 +856,14 @@ class _ToolsHomeState extends State<ToolsHome> {
     };
   }
 
-  void open(_Tool tool) {
-    Navigator.of(context).pushNamed(
+  Future<void> open(_Tool tool) async {
+    await Navigator.of(context).pushNamed(
       '/?tab=tools&tool=${tool.id}',
       arguments: tool.id == 'kb' ? widget.recentTitles : null,
     );
+    // 从工具工作区返回首页时重拉统计：错题/笔记/生词增减即时刷新
+    // （原站 active 变 null 的 effect），失败静默保留旧数字。
+    if (mounted) await _loadStats(reportError: false);
   }
 
   Widget slide(_Tool tool, {required double minHeight}) {
@@ -925,207 +951,280 @@ class _ToolsHomeState extends State<ToolsHome> {
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
     return ToolsBackdrop(
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final desktop = bounds.maxWidth >= 1024;
-          final contentWidth = math.min(
-            bounds.maxWidth,
-            toolsContentMax(bounds.maxWidth),
-          );
-          return Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              width: contentWidth,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 20),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      '学习工具',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: colors.ink,
-                        height: 1.2,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 18),
-                    child: Text(
-                      desktop ? '点开直接进' : '左右滑动选一个工具，点开直接进',
-                      style: TextStyle(fontSize: 13, color: colors.ink2),
-                    ),
-                  ),
-                  if (desktop) ...[
-                    // 桌面：auto-fit minmax(240px,1fr) 网格，卡 min-height 240
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                        child: LayoutBuilder(
-                          builder: (context, inner) {
-                            final cols = math.max(
-                              1,
-                              ((inner.maxWidth + 14) / 254).floor(),
-                            );
-                            final cardW =
-                                (inner.maxWidth - 14 * (cols - 1)) / cols;
-                            return Wrap(
-                              spacing: 14,
-                              runSpacing: 14,
-                              children: [
-                                for (final tool in _tools)
-                                  SizedBox(
-                                    width: cardW,
-                                    child: slide(tool, minHeight: 240),
-                                  ),
-                              ],
-                            );
-                          },
+      child: Stack(
+        children: [
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final desktop = bounds.maxWidth >= 1024;
+              final contentWidth = math.min(
+                bounds.maxWidth,
+                toolsContentMax(bounds.maxWidth),
+              );
+              return Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text(
+                          '学习工具',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: colors.ink,
+                            height: 1.2,
+                          ),
                         ),
                       ),
-                    ),
-                  ] else ...[
-                    // 手机/平板：横滑，卡 flex-basis 76%，scroll-snap center
-                    SizedBox(
-                      height: 300 + 14,
-                      child: LayoutBuilder(
-                        builder: (context, inner) {
-                          final cardW = (inner.maxWidth - 40) * .76;
-                          return NotificationListener<ScrollNotification>(
-                            onNotification: (n) {
-                              if (n is ScrollUpdateNotification) {
-                                // 原站 onScroll：round(scrollLeft / (卡宽+14))
-                                final idx = (scroll.offset / (cardW + 14))
-                                    .round()
-                                    .clamp(0, _tools.length - 1);
-                                if (idx != dotIdx) {
-                                  setState(() => dotIdx = idx);
-                                }
-                              }
-                              if (n is ScrollEndNotification &&
-                                  scroll.hasClients) {
-                                // scroll-snap-type: x mandatory 的吸附
-                                final target =
-                                    (scroll.offset / (cardW + 14)).round() *
-                                    (cardW + 14);
-                                final max = scroll.position.maxScrollExtent;
-                                final clamped = target.clamp(0.0, max);
-                                if ((clamped - scroll.offset).abs() > 1) {
-                                  scroll.animateTo(
-                                    clamped,
-                                    duration: const Duration(milliseconds: 250),
-                                    curve: toolsEase,
-                                  );
-                                }
-                              }
-                              return false;
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 18),
+                        child: Text(
+                          desktop ? '点开直接进' : '左右滑动选一个工具，点开直接进',
+                          style: TextStyle(fontSize: 13, color: colors.ink2),
+                        ),
+                      ),
+                      if (desktop) ...[
+                        // 桌面：auto-fit minmax(240px,1fr) 网格，卡 min-height 240
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                            child: LayoutBuilder(
+                              builder: (context, inner) {
+                                final cols = math.max(
+                                  1,
+                                  ((inner.maxWidth + 14) / 254).floor(),
+                                );
+                                final cardW =
+                                    (inner.maxWidth - 14 * (cols - 1)) / cols;
+                                return Wrap(
+                                  spacing: 14,
+                                  runSpacing: 14,
+                                  children: [
+                                    for (final tool in _tools)
+                                      SizedBox(
+                                        width: cardW,
+                                        child: slide(tool, minHeight: 240),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ] else ...[
+                        // 手机/平板：横滑，卡 flex-basis 76%，scroll-snap center
+                        SizedBox(
+                          height: 300 + 14,
+                          child: LayoutBuilder(
+                            builder: (context, inner) {
+                              final cardW = (inner.maxWidth - 40) * .76;
+                              return NotificationListener<ScrollNotification>(
+                                onNotification: (n) {
+                                  if (n is ScrollUpdateNotification) {
+                                    // 原站 onScroll：round(scrollLeft / (卡宽+14))
+                                    final idx = (scroll.offset / (cardW + 14))
+                                        .round()
+                                        .clamp(0, _tools.length - 1);
+                                    if (idx != dotIdx) {
+                                      setState(() => dotIdx = idx);
+                                    }
+                                  }
+                                  if (n is ScrollEndNotification &&
+                                      scroll.hasClients) {
+                                    // scroll-snap-type: x mandatory 的吸附
+                                    final target =
+                                        (scroll.offset / (cardW + 14)).round() *
+                                        (cardW + 14);
+                                    final max = scroll.position.maxScrollExtent;
+                                    final clamped = target.clamp(0.0, max);
+                                    if ((clamped - scroll.offset).abs() > 1) {
+                                      scroll.animateTo(
+                                        clamped,
+                                        duration: const Duration(
+                                          milliseconds: 250,
+                                        ),
+                                        curve: toolsEase,
+                                      );
+                                    }
+                                  }
+                                  return false;
+                                },
+                                child: ListView.separated(
+                                  controller: scroll,
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    4,
+                                    20,
+                                    10,
+                                  ),
+                                  itemCount: _tools.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 14),
+                                  itemBuilder: (context, i) => SizedBox(
+                                    width: cardW,
+                                    child: slide(_tools[i], minHeight: 300),
+                                  ),
+                                ),
+                              );
                             },
-                            child: ListView.separated(
-                              controller: scroll,
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                              itemCount: _tools.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 14),
-                              itemBuilder: (context, i) => SizedBox(
-                                width: cardW,
-                                child: slide(_tools[i], minHeight: 300),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    // .dots：gap 8，padding 14/0/4，选中 26 宽蓝条
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 14, 0, 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (var i = 0; i < _tools.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 8),
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 250),
-                              curve: toolsEase,
-                              width: i == dotIdx ? 26 : 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: i == dotIdx ? colors.blue : colors.line,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                  ],
-                  const ToolsQuoteBar(),
-                ],
-              ),
-            ),
-          );
-        },
+                          ),
+                        ),
+                        // .dots：gap 8，padding 14/0/4，选中 26 宽蓝条
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 14, 0, 4),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (var i = 0; i < _tools.length; i++) ...[
+                                if (i > 0) const SizedBox(width: 8),
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 250),
+                                  curve: toolsEase,
+                                  width: i == dotIdx ? 26 : 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: i == dotIdx
+                                        ? colors.blue
+                                        : colors.line,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                      ],
+                      const ToolsQuoteBar(),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          ToolsToast(message: toast),
+        ],
       ),
     );
   }
 }
 
-/// 原站 .tools-bar 工作区顶栏（词典/知识库与错题/笔记共用）：
-/// 返回 + 四 mini-chip 横滑，G1 玻璃底。查漏补缺原站无此栏（自有页头）。
-class ToolsWorkspaceBar extends StatelessWidget {
-  const ToolsWorkspaceBar({super.key, required this.active});
+/// .tools-bar 工作区顶栏（五工具共用）：返回 + 五 mini-chip 横滑，
+/// G1 玻璃底。查漏补缺与错题/笔记/词典/知识库并列同栏，
+/// 当前工具 chip 高亮且进页自动滚入可见区；切换走
+/// pushReplacement，返回落点五页一致（学习工具首页）。
+class ToolsWorkspaceBar extends StatefulWidget {
+  const ToolsWorkspaceBar({
+    super.key,
+    required this.active,
+    this.onBack,
+    this.onActiveTap,
+    this.onBeforeSwitch,
+  });
+
+  /// 当前工具 id：mistakes / notes / dict / kb / diagnosis。
   final String active;
+
+  /// 返回钮行为；默认 maybePop。查漏页传阶段感知返回
+  /// （答题中先确认放弃、结果页回选学科），不直接 pop 掉。
+  final VoidCallback? onBack;
+
+  /// 点当前 chip 的行为（如错题/笔记重播 panelIn）；默认无动作。
+  final VoidCallback? onActiveTap;
+
+  /// 切到其他工具前的确认；返回 false 取消切换
+  /// （如查漏答题中已答题先确认放弃）。
+  final Future<bool> Function(String id)? onBeforeSwitch;
+
+  @override
+  State<ToolsWorkspaceBar> createState() => _ToolsWorkspaceBarState();
+}
+
+class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
+  static const _chips = [
+    ('mistakes', '错题本', LineIconName.notebook),
+    ('notes', '笔记本', LineIconName.edit),
+    ('dict', '词典', LineIconName.dict),
+    ('kb', '知识库', LineIconName.book),
+    ('diagnosis', '查漏补缺', LineIconName.target),
+  ];
+
+  final _chipKeys = {for (final (id, _, _) in _chips) id: GlobalKey()};
+
+  @override
+  void initState() {
+    super.initState();
+    // 窄屏五 chip 横滑装不下：进页把当前 chip 滚入可见区，
+    // 高亮态第一眼可见（只在挂载时滚，不抢用户后续横滑）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final chipContext = _chipKeys[widget.active]?.currentContext;
+      if (chipContext != null) {
+        Scrollable.ensureVisible(chipContext, alignment: .5);
+      }
+    });
+  }
+
+  Future<void> _switchTo(String id) async {
+    final navigator = Navigator.of(context);
+    final confirm = widget.onBeforeSwitch;
+    if (confirm != null && !await confirm(id)) return;
+    if (mounted) {
+      navigator.pushReplacementNamed('/?tab=tools&tool=$id');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => DefaultTextStyle.merge(
     style: const TextStyle(
       fontFamily: 'NotoSansSC',
       decoration: TextDecoration.none,
     ),
-    child: _build(context),
-  );
-
-  Widget _build(BuildContext context) {
-    const chips = [
-      ('mistakes', '错题本', LineIconName.notebook),
-      ('notes', '笔记本', LineIconName.edit),
-      ('dict', '词典', LineIconName.dict),
-      ('kb', '知识库', LineIconName.book),
-    ];
-    return GlassBar(
+    child: GlassBar(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ToolsIconButton(
-                icon: LineIconName.back,
-                size: 20,
-                label: '返回选择工具',
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
-              for (final (id, name, icon) in chips) ...[
-                const SizedBox(width: 6),
-                MiniChip(
-                  label: name,
-                  icon: icon,
-                  active: id == active,
-                  onTap: () {
-                    if (id != active) {
-                      Navigator.of(context)
-                          .pushReplacementNamed('/?tab=tools&tool=$id');
-                    }
-                  },
+        // 返回钮钉在横滑区外：五 chip 窄屏滚到当前项时返回不被滚走，
+        // 五页返回钮位置一致、始终可见可点。
+        child: Row(
+          children: [
+            ToolsIconButton(
+              icon: LineIconName.back,
+              size: 20,
+              label: '返回选择工具',
+              onTap: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (id, name, icon) in _chips) ...[
+                      const SizedBox(width: 6),
+                      MiniChip(
+                        key: _chipKeys[id],
+                        label: name,
+                        icon: icon,
+                        active: id == widget.active,
+                        onTap: () {
+                          if (id == widget.active) {
+                            widget.onActiveTap?.call();
+                          } else {
+                            _switchTo(id);
+                          }
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

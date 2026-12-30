@@ -10,6 +10,7 @@ import '../profile/settings_local.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../tools/tools_home.dart' show ToolsWorkspaceBar;
 import 'explain.dart';
 import 'repository.dart';
 import 'textbook.dart';
@@ -108,8 +109,8 @@ const _ease = Cubic(0.32, 0.72, 0, 1); // --ease
 
 /// SUBJECT_COLORS（Diagnosis.tsx:19-27），135deg 渐变。
 const _subjectGradients = <String, List<Color>>{
-  '数学': [Color(0xff3b82f6), Color(0xff60a5fa)],
   '语文': [Color(0xfff43f5e), Color(0xfffb7185)],
+  '数学': [Color(0xff3b82f6), Color(0xff60a5fa)],
   '英语': [Color(0xff8b5cf6), Color(0xffa78bfa)],
   '物理': [Color(0xff06b6d4), Color(0xff22d3ee)],
   '化学': [Color(0xff22c55e), Color(0xff4ade80)],
@@ -339,7 +340,8 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     _scrollToTop();
   }
 
-  Future<void> _confirmLeave() async {
+  /// 放弃确认弹窗；返回 true = 确认放弃本轮。
+  Future<bool> _confirmLeave() async {
     final colors = Tokens.palette(context);
     final leave = await showDialog<bool>(
       context: context,
@@ -410,16 +412,29 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         ),
       ),
     );
-    if (mounted && leave == true) _leaveQuiz();
+    return mounted && leave == true;
+  }
+
+  /// 切换栏切到其他工具前：答题中已答>0 同返回一样先确认放弃，
+  /// 不许点 chip 绕过确认丢进度；判分中不许切。
+  Future<bool> _confirmSwitch(String id) async {
+    if (busy) return false;
+    if (phase == _Phase.quiz && answeredCount > 0) {
+      return _confirmLeave();
+    }
+    return true;
   }
 
   /// 原站 handleBack：答题中已答>0 先确认；结果页回选学科；选学科回学习工具。
+  /// 切换栏返回钮与系统返回共用此逻辑，与其他工具返回落点一致。
   void _handleBack() {
     if (busy) return;
     switch (phase) {
       case _Phase.quiz:
         if (answeredCount > 0) {
-          _confirmLeave();
+          _confirmLeave().then((leave) {
+            if (leave && mounted) _leaveQuiz();
+          });
         } else {
           _leaveQuiz();
         }
@@ -446,38 +461,52 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
           children: [
             const GlassBackground(),
             SafeArea(
-              child: SingleChildScrollView(
-                controller: _scroll,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 760),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _head(colors),
-                          ...switch (phase) {
-                            _Phase.pick => _pick(colors),
-                            _Phase.quiz => _quiz(colors),
-                            _Phase.result => _result(colors),
-                          },
-                          Padding(
-                            padding: const EdgeInsets.only(top: 28),
-                            child: Text(
-                              '知识点与题目来源：xiaoyang111222/cn-math-taxonomy（CC BY-NC 4.0）',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.ink3,
-                              ),
+              bottom: false,
+              child: Column(
+                children: [
+                  // 与错题/笔记/词典/知识库同一顶部切换栏，查漏 chip 高亮；
+                  // 返回走阶段感知逻辑，切换答题中先确认放弃。
+                  ToolsWorkspaceBar(
+                    active: 'diagnosis',
+                    onBack: _handleBack,
+                    onBeforeSwitch: _confirmSwitch,
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: _scroll,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 760),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _head(colors),
+                                ...switch (phase) {
+                                  _Phase.pick => _pick(colors),
+                                  _Phase.quiz => _quiz(colors),
+                                  _Phase.result => _result(colors),
+                                },
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 28),
+                                  child: Text(
+                                    '知识点与题目来源：xiaoyang111222/cn-math-taxonomy（CC BY-NC 4.0）',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.ink3,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
             if (toast != null)
@@ -529,46 +558,13 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     );
   }
 
+  /// 页头只留图标+标题；返回统一走顶部切换栏（与其他工具一致）。
   Widget _head(GlassPalette colors) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: GlassBar(
       child: Row(
         spacing: 12,
         children: [
-          Semantics(
-            button: true,
-            label: '返回',
-            child: GestureDetector(
-              onTap: busy ? null : _handleBack,
-              child: Opacity(
-                opacity: busy ? .5 : 1,
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  padding: const EdgeInsets.fromLTRB(6, 8, 12, 8),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    border: Border.all(color: colors.edge),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 2,
-                    children: [
-                      _Icon(_IconKind.back, size: 20, color: colors.ink),
-                      Text(
-                        '返回',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: colors.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           Container(
             width: 44,
             height: 44,

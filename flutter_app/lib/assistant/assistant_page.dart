@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../briefing/briefing_page.dart';
 import '../briefing/repository.dart';
 import '../platform/image_attachment.dart';
+import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
@@ -26,7 +28,6 @@ class AssistantPage extends StatefulWidget {
     this.repository = const UnavailableAssistantRepository(),
     this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
-    this.navigationRail,
     this.model,
     this.explanationTopic,
     this.initialItem,
@@ -35,12 +36,12 @@ class AssistantPage extends StatefulWidget {
     this.unmasteredLoader,
     this.quizLoader,
     this.bottomNavigationBar,
+    this.viewportWidth,
   });
 
   final AssistantRepository repository;
   final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
-  final Widget? navigationRail;
   final ValueNotifier<ModelOption>? model;
   final String? explanationTopic;
   final LibraryItem? initialItem;
@@ -52,6 +53,10 @@ class AssistantPage extends StatefulWidget {
   final Future<int> Function()? unmasteredLoader;
   final Future<String?> Function()? quizLoader;
   final Widget? bottomNavigationBar;
+
+  /// 视口宽（shell 传入，与 shell 桌面断点同一数据源）：断点按
+  /// 视口判而非本页剩余宽；独立使用时不传、退回自身约束宽。
+  final double? viewportWidth;
 
   @override
   State<AssistantPage> createState() => _AssistantPageState();
@@ -69,9 +74,15 @@ class _AssistantPageState extends State<AssistantPage> {
   bool scrollScheduled = false;
   AssistantTurn? lastTurn;
   ImageAttachment? attachment;
-  String? imageError;
-  bool historyFailed = false;
   bool picking = false;
+  // 原站 builtinLoaded/builtinAvailable/gptAvailable（Assistant.tsx
+  // 569-605）：null=还没查到；查失败也算 loaded（显未填 Key 胶囊），
+  // 3 秒/8 秒各补查一次。
+  ModelAvailability? availability;
+  bool availabilityLoaded = false;
+  Timer? availabilityTimer;
+  OverlayEntry? toastEntry;
+  Timer? toastTimer;
   int? loadedUnmastered;
   bool quizBusy = false;
   int draftId = 0;
@@ -80,13 +91,55 @@ class _AssistantPageState extends State<AssistantPage> {
     draftId++;
     picking = false;
     attachment = null;
-    imageError = null;
-    historyFailed = false;
     input.clear();
   }
 
+  // 原站 Toast（styles.css .toast）：底部深色药丸 2 秒消失，
+  // 图片/错题/会话失败都走它，不在输入区常驻红字。
+  void toast(String message) {
+    if (!mounted || message.isEmpty) return;
+    toastTimer?.cancel();
+    toastEntry?.remove();
+    final entry = OverlayEntry(
+      builder: (context) => Positioned(
+        left: 0,
+        right: 0,
+        bottom: Tokens.tabHeight + 28,
+        child: Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .9,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color.fromRGBO(15, 27, 45, .92),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    toastEntry = entry;
+    Overlay.of(context).insert(entry);
+    toastTimer = Timer(const Duration(seconds: 2), () {
+      entry.remove();
+      if (toastEntry == entry) toastEntry = null;
+    });
+  }
+
   Future<void> pick() async {
-    if (picking || chat.streaming || chat.switching) {
+    // 原站 cam-btn 只在 uploading 时禁用（Assistant.tsx:1494），
+    // 发送/切换中照样能选图。
+    if (picking) {
       return;
     }
     FocusScope.of(context).unfocus();
@@ -116,8 +169,9 @@ class _AssistantPageState extends State<AssistantPage> {
       if (mounted && current == draftId) {
         setState(() {
           picking = false;
-          imageError = problem;
         });
+        // 原站 onPickImage 失败走 toast（Assistant.tsx:879-906）。
+        if (problem != null) toast(problem);
       }
     }
   }
@@ -138,7 +192,8 @@ class _AssistantPageState extends State<AssistantPage> {
         try {
           await chat.open(item);
         } catch (_) {
-          if (mounted) setState(() => historyFailed = true);
+          // 原站 openConv 失败 toast 加载失败（Assistant.tsx:771）。
+          if (mounted) toast('加载失败');
         }
       });
     }
@@ -150,6 +205,41 @@ class _AssistantPageState extends State<AssistantPage> {
       selection: widget.model ?? localModel,
     )..addListener(changed);
     personal = Future.sync(widget.repository.myModels);
+    availability = null;
+    availabilityLoaded = false;
+    loadAvailability(0);
+  }
+
+  // 原站 refreshBuiltin + 失败重试（Assistant.tsx:578-605）：
+  // 成功不重试，失败 3 秒、再 5 秒各补一次。
+  void loadAvailability(int attempt) {
+    final repo = widget.repository;
+    Future.sync(repo.availability).then(
+      (value) {
+        if (!mounted || repo != widget.repository) return;
+        chat.webSearchAvailable = value.searchAvailable;
+        setState(() {
+          availability = value;
+          availabilityLoaded = true;
+        });
+      },
+      onError: (_) {
+        if (!mounted || repo != widget.repository) return;
+        chat.webSearchAvailable = false;
+        setState(() => availabilityLoaded = true);
+        if (attempt < 2) {
+          availabilityTimer?.cancel();
+          availabilityTimer = Timer(
+            Duration(seconds: attempt == 0 ? 3 : 5),
+            () {
+              if (mounted && repo == widget.repository) {
+                loadAvailability(attempt + 1);
+              }
+            },
+          );
+        }
+      },
+    );
   }
 
   @override
@@ -164,6 +254,11 @@ class _AssistantPageState extends State<AssistantPage> {
 
   @override
   void dispose() {
+    availabilityTimer?.cancel();
+    toastTimer?.cancel();
+    try {
+      toastEntry?.remove();
+    } catch (_) {}
     chat.dispose();
     input.dispose();
     localModel.dispose();
@@ -206,13 +301,14 @@ class _AssistantPageState extends State<AssistantPage> {
       if (!mounted) return;
       if (question == null) {
         setState(() => loadedUnmastered = 0);
+        toast('没有未掌握的错题了');
         return;
       }
       chat.send(question);
       setState(() => symbols = false);
       clearDraft();
     } catch (_) {
-      // 原站 toast「取错题失败」；新站无 toast 体系，静默不编自创文案。
+      toast('取错题失败');
     } finally {
       if (mounted) setState(() => quizBusy = false);
     }
@@ -263,9 +359,43 @@ class _AssistantPageState extends State<AssistantPage> {
                 Flexible(
                   child: ValueListenableBuilder(
                     valueListenable: chat.selection!,
-                    builder: (context, model, child) =>
-                        ModelMenu(chat: chat, personal: models),
+                    builder: (context, model, child) => ModelMenu(
+                      chat: chat,
+                      personal: models,
+                      availability: availability,
+                    ),
                   ),
+                ),
+                // 原站 statusCap（Assistant.tsx:1180-1182）：当前模型
+                // 没填 Key 且内置没配好才显「未填 Key」橙胶囊。
+                ValueListenableBuilder(
+                  valueListenable: chat.selection!,
+                  builder: (context, model, child) {
+                    final show =
+                        availabilityLoaded &&
+                        !(availability?.builtinAvailable ?? false) &&
+                        !(availability?.keyedModels.contains(model.id) ??
+                            false);
+                    if (!show) return const SizedBox.shrink();
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color.fromRGBO(245, 158, 11, .16),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        '未填 Key',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Tokens.orange,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -274,17 +404,29 @@ class _AssistantPageState extends State<AssistantPage> {
         ValueListenableBuilder(
           valueListenable: chat.selection!,
           builder: (context, model, child) {
-            if (!builtInModels.options.any((option) => option.id == model.id)) {
-              return const SizedBox.shrink();
+            // 原站提示行（Assistant.tsx:1285-1295）：GPT 可用且选
+            // GPT 显 GPT 行；否则当前模型没填 Key 且内置可用显
+            // 「当前用内置{label}回答」——选自填模型没填 Key 也显，
+            // 因为实际走内置。
+            final avail = availability;
+            final String? hint;
+            if (model.id == 'gpt' && (avail?.gptAvailable ?? false)) {
+              hint = '当前用 GPT 回答，不用填 Key';
+            } else if (availabilityLoaded &&
+                (avail?.builtinAvailable ?? false) &&
+                (avail?.builtinLabel.isNotEmpty ?? false) &&
+                !(avail?.keyedModels.contains(model.id) ?? false)) {
+              hint = '当前用内置${avail!.builtinLabel}回答，不用填 Key';
+            } else {
+              hint = null;
             }
+            if (hint == null) return const SizedBox.shrink();
             return Align(
               alignment: Alignment.centerLeft,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                 child: Text(
-                  model.id == 'gpt'
-                      ? '当前用 GPT 回答，不用填 Key'
-                      : '当前用内置${model.name}回答，不用填 Key',
+                  hint,
                   style: TextStyle(fontSize: 12, color: colors.ink2),
                 ),
               ),
@@ -310,7 +452,9 @@ class _AssistantPageState extends State<AssistantPage> {
                       ? startQuiz
                       : widget.onQuiz,
                   suggest: (question) {
-                    // 快捷卡走普通发送链路；忙时保留草稿，服务不可用时由消息展示重试。
+                    // 原站 send 忙时直接 return、不动输入框
+                    // （Assistant.tsx:933）；先挡住免得草稿被快捷卡覆盖。
+                    if (chat.streaming || chat.switching || picking) return;
                     input.value = TextEditingValue(
                       text: question,
                       selection: TextSelection.collapsed(
@@ -349,17 +493,14 @@ class _AssistantPageState extends State<AssistantPage> {
                 chat: chat,
                 input: input,
                 send: picking ? null : send,
-                pick: picking || chat.streaming || chat.switching ? null : pick,
+                pick: picking ? null : pick,
+                picking: picking,
                 attachment: attachment,
-                imageError: imageError,
                 remove: () => setState(() => attachment = null),
                 symbols: symbols,
-                toggle: () {
-                  if (!symbols) {
-                    FocusScope.of(context).unfocus();
-                  }
-                  setState(() => symbols = !symbols);
-                },
+                // 原站符号盘开时输入框仍可编辑、插入光标处
+                // （MathKeyboard pointerdown 不丢焦点），不开盘就收键盘。
+                toggle: () => setState(() => symbols = !symbols),
               ),
             ),
           ),
@@ -372,14 +513,24 @@ class _AssistantPageState extends State<AssistantPage> {
   Widget build(BuildContext context) => LayoutBuilder(builder: layout);
 
   Widget layout(BuildContext context, BoxConstraints constraints) {
-    final desktop = constraints.maxWidth >= Tokens.desktop;
+    // 断点按视口宽（原站 CSS 媒体查询口径），不按本页剩余宽：
+    // shell 边栏在页外占 240，1024–1263 宽若按剩余宽判会误入
+    // 手机抽屉模式、会话栏消失，切换时整页布局跳变撕裂。
+    final viewportWidth = widget.viewportWidth ?? constraints.maxWidth;
+    final desktop = viewportWidth >= Tokens.desktop;
     final pane = LibraryPane(
       chat: chat,
+      onToast: toast,
       onOpened: () => setState(clearDraft),
       onClose: desktop ? null : () => scaffold.currentState!.closeDrawer(),
     );
     return Scaffold(
       key: scaffold,
+      // 透明底：背景光晕只由 shell 一层 GlassBackground 提供
+      // （原站 body::before 全屏一层）。旧版不透明底 + 页内再叠
+      // 一层光晕，切页时整宽渐变+玻璃 blur 同帧重栅格易撕裂，
+      // 且光晕位置与工具/个人页不一致。
+      backgroundColor: Colors.transparent,
       drawer: desktop
           ? null
           : Drawer(
@@ -392,30 +543,175 @@ class _AssistantPageState extends State<AssistantPage> {
       body: SafeArea(
         child: Row(
           children: [
-            if (widget.navigationRail != null) widget.navigationRail!,
             if (desktop && sidebar) ...[
-              SizedBox(width: 288, child: pane),
+              // 会话栏 G3 大面积 blur 与会话列重绘隔离：栏内
+              // hover/滚动不连带顶栏/输入栏玻璃重栅格，反之亦然。
+              RepaintBoundary(child: SizedBox(width: 288, child: pane)),
               const VerticalDivider(width: 1),
             ],
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
+              child: RepaintBoundary(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: FutureBuilder(
+                      key: ObjectKey(chat),
+                      future: personal,
+                      builder: (context, models) =>
+                          conversation(desktop, models),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // 原站 1440px 右侧引用栏（Assistant.tsx:1184-1194,
+            // 1559-1578）：最近一条带核验引用回答的参考课本，
+            // 无引用整栏不渲染；无 PDF 行禁用标暂无 PDF。
+            // 1440/18vw 同为视口口径（styles.css 媒体查询）。
+            if (viewportWidth >= 1440) ...[
+              if (refRailRefs() case final refs when refs.isNotEmpty)
+                SizedBox(
+                  width: (viewportWidth * .18).clamp(240.0, 280.0),
+                  child: _RefRail(refs: refs),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<KbCitation> refRailRefs() {
+    for (final turn in chat.turns.reversed) {
+      final citations = turn.message?.citations ?? const <KbCitation>[];
+      if (citations.isEmpty) continue;
+      final seen = <String>{};
+      return [
+        for (final c in citations)
+          if (seen.add(
+            '${c.book}|${c.chapter}|${c.section}|${c.page}|${c.effectivePageEnd}',
+          ))
+            c,
+      ];
+    }
+    return const [];
+  }
+}
+
+/// 原站 .ref-rail（styles.css:1985-1998）：宽 clamp(240,18vw,280)、
+/// 左边线、padding16/12、标题 13/800 ink2、行 padding10、
+/// 无 PDF 禁用 opacity.75。
+class _RefRail extends StatelessWidget {
+  const _RefRail({required this.refs});
+
+  final List<KbCitation> refs;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Tokens.palette(context);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: colors.line)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
+              child: Row(
+                spacing: 6,
                 children: [
-                  const GlassBackground(),
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 840),
-                      child: FutureBuilder(
-                        key: ObjectKey(chat),
-                        future: personal,
-                        builder: (context, models) =>
-                            conversation(desktop, models),
-                      ),
+                  Icon(Icons.menu_book_outlined, size: 14, color: colors.ink2),
+                  Text(
+                    '参考课本',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: colors.ink2,
                     ),
                   ),
                 ],
               ),
             ),
+            for (final ref in refs)
+              Opacity(
+                opacity: ref.pdf == null ? .75 : 1,
+                child: InkWell(
+                  onTap: ref.pdf == null
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PdfPage(
+                              title: ref.book,
+                              book: ref.pdf!,
+                              initialPage: ref.page > 0
+                                  ? ref.pdf!.pdfPage(ref.page)
+                                  : 1,
+                              bookPage: ref.page,
+                              lastBookPage: ref.lastBookPage,
+                            ),
+                          ),
+                        ),
+                  borderRadius: BorderRadius.circular(10),
+                  hoverColor: colors.blueSoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              Text(
+                                ref.book,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.35,
+                                  color: colors.ink,
+                                ),
+                              ),
+                              Text(
+                                ref.loc,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: colors.ink3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (ref.pdf == null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: colors.line),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '暂无 PDF',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: colors.ink3,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -676,8 +972,8 @@ class _Composer extends StatelessWidget {
     required this.input,
     required this.send,
     required this.pick,
+    required this.picking,
     required this.attachment,
-    required this.imageError,
     required this.remove,
     required this.symbols,
     required this.toggle,
@@ -687,8 +983,8 @@ class _Composer extends StatelessWidget {
   final TextEditingController input;
   final VoidCallback? send;
   final VoidCallback? pick;
+  final bool picking;
   final ImageAttachment? attachment;
-  final String? imageError;
   final VoidCallback remove;
   final bool symbols;
   final VoidCallback toggle;
@@ -710,11 +1006,6 @@ class _Composer extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (imageError case final error?)
-            Semantics(
-              liveRegion: true,
-              child: Text(error, style: const TextStyle(color: Tokens.red)),
-            ),
           if (attachment case final image?)
             Align(
               alignment: Alignment.centerLeft,
@@ -766,7 +1057,16 @@ class _Composer extends StatelessWidget {
                   style: round.copyWith(
                     fixedSize: const WidgetStatePropertyAll(Size.square(48)),
                   ),
-                  icon: const Icon(Icons.photo_camera_outlined, size: 24),
+                  // 原站 uploading 时 cam-btn 内 Spin（Assistant.tsx:1496）。
+                  icon: picking
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.photo_camera_outlined, size: 24),
                 ),
               ),
               Expanded(
@@ -788,7 +1088,11 @@ class _Composer extends StatelessWidget {
                               fixedSize: const Size.square(40),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               padding: EdgeInsets.zero,
-                              backgroundColor: colors.card,
+                              // 原站 .math-toggle.on blue-soft 底
+                              // （styles.css:567）。
+                              backgroundColor: symbols
+                                  ? colors.blueSoft
+                                  : colors.card,
                               side: BorderSide(width: 1.5, color: colors.edge),
                             ),
                             icon: Text(
@@ -815,26 +1119,31 @@ class _Composer extends StatelessWidget {
                                 }
                                 return KeyEventResult.ignored;
                               },
-                              child: TextField(
-                                controller: input,
-                                readOnly: chat.streaming || chat.switching,
-                                minLines: 1,
-                                maxLines: 4,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  height: 1.25,
-                                  color: colors.ink,
-                                ),
-                                keyboardType: TextInputType.multiline,
-                                textInputAction: TextInputAction.newline,
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 10,
+                              // 原站 sending 时输入框 opacity.6
+                              // （Assistant.tsx:1518）。
+                              child: Opacity(
+                                opacity: chat.streaming ? .6 : 1,
+                                child: TextField(
+                                  controller: input,
+                                  readOnly: chat.streaming || chat.switching,
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    height: 1.25,
+                                    color: colors.ink,
                                   ),
-                                  hintText: '随时问问题',
-                                  hintStyle: TextStyle(color: colors.ink3),
-                                  border: InputBorder.none,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: TextInputAction.newline,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    hintText: '随时问问题',
+                                    hintStyle: TextStyle(color: colors.ink3),
+                                    border: InputBorder.none,
+                                  ),
                                 ),
                               ),
                             ),

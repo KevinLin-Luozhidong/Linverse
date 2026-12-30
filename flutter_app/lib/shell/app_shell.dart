@@ -304,21 +304,38 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
                 height: constraints.maxHeight,
                 child: Scaffold(
                   backgroundColor: Colors.transparent,
-                  body: Stack(
-                    fit: StackFit.expand,
+                  // 边栏单份常驻在 tab 页外（原站 App.tsx 边栏与
+                  // display 显隐的 tab 页并列）：旧版三页各一份边栏、
+                  // 整页 Offstage 切换，切页时边栏元素换人、hover 丢失，
+                  // 且离屏页 TickerMode 冻结的 150ms 高亮动画会在切回
+                  // 时重放，与新页内容重叠撕裂。单份后高亮只原地动画。
+                  body: Row(
                     children: [
-                      for (final tab in AppTab.values)
-                        if (_visited.contains(tab))
-                          KeyedSubtree(
-                            key: ValueKey(tab),
-                            child: Offstage(
-                              offstage: tab != _tab,
-                              child: TickerMode(
-                                enabled: tab == _tab,
-                                child: _page(tab, desktop, hideNav, sidebar),
-                              ),
-                            ),
-                          ),
+                      if (desktop && !hideNav) RepaintBoundary(child: sidebar),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            for (final tab in AppTab.values)
+                              if (_visited.contains(tab))
+                                KeyedSubtree(
+                                  key: ValueKey(tab),
+                                  child: Offstage(
+                                    offstage: tab != _tab,
+                                    child: TickerMode(
+                                      enabled: tab == _tab,
+                                      // 页间隔离重绘：助手页多块玻璃
+                                      // BackdropFilter 的重栅格不连带
+                                      // 边栏/其他页整层重绘。
+                                      child: RepaintBoundary(
+                                        child: _page(tab, desktop, width),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                   bottomNavigationBar: desktop || hideNav
@@ -334,11 +351,10 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
     );
   }
 
-  Widget _page(AppTab tab, bool desktop, bool hideNav, Widget sidebar) {
-    final showSidebar = desktop && !hideNav;
+  Widget _page(AppTab tab, bool desktop, double viewportWidth) {
     return switch (tab) {
-      // 边栏仍传入助手页：助手页以自身宽度判桌面（≥1024 显示会话栏），
-      // 边栏移出会让 1024–1263 宽会话栏消失（助手页接线缺口，见报告）。
+      // 助手页断点按视口宽判（原站 CSS 媒体查询口径），边栏在页外
+      // 占 240 后 1024–1263 宽会话栏仍显示。
       AppTab.assistant => AssistantPage(
         // 错题条生产接线（原站 getStats/listMistakes）：未掌握数走统计，
         // 点条取最多 5 道未掌握拼原站出题问题。
@@ -365,55 +381,45 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
         repository: widget.assistantRepository,
         briefingRepository: widget.briefingRepository,
         platform: widget.platform,
-        navigationRail: showSidebar ? sidebar : null,
+        viewportWidth: viewportWidth,
       ),
-      AppTab.tools => Row(
-        children: [
-          if (showSidebar) sidebar,
-          Expanded(
-            key: const ValueKey('shell-tools'),
-            child: SafeArea(
-              child: ToolsHome(
-                recentTitles: widget.recentTitles,
-                statsLoader: checkinSource == null
-                    ? null
-                    : () async {
-                        final stats = await checkinSource!.loadStats();
-                        return (
-                          mistakeCount: stats.mistakeCount,
-                          noteCount: stats.noteCount,
-                          wordCount: stats.wordCount,
-                        );
-                      },
-              ),
-            ),
+      AppTab.tools => KeyedSubtree(
+        key: const ValueKey('shell-tools'),
+        child: SafeArea(
+          child: ToolsHome(
+            recentTitles: widget.recentTitles,
+            statsLoader: checkinSource == null
+                ? null
+                : () async {
+                    final stats = await checkinSource!.loadStats();
+                    return (
+                      mistakeCount: stats.mistakeCount,
+                      noteCount: stats.noteCount,
+                      wordCount: stats.wordCount,
+                    );
+                  },
           ),
-        ],
+        ),
       ),
-      AppTab.me => Row(
-        children: [
-          if (showSidebar) sidebar,
-          Expanded(
-            key: const ValueKey('shell-me'),
-            child: SafeArea(
-              child: ProfilePage(
-                view: _meView.name,
-                active: _tab == AppTab.me && _meView == ShellMeView.profile,
-                settingsNonce: _settingsNonce,
-                authRepository: widget.authRepository,
-                repository: widget.profileRepository,
-                preferences: widget.preferences,
-                desktop: desktop,
-                onMeViewChanged: (view) {
-                  final next = ShellMeView.values.byName(view);
-                  if (next != _meView && mounted) {
-                    setState(() => _meView = next);
-                  }
-                },
-              ),
-            ),
+      AppTab.me => KeyedSubtree(
+        key: const ValueKey('shell-me'),
+        child: SafeArea(
+          child: ProfilePage(
+            view: _meView.name,
+            active: _tab == AppTab.me && _meView == ShellMeView.profile,
+            settingsNonce: _settingsNonce,
+            authRepository: widget.authRepository,
+            repository: widget.profileRepository,
+            preferences: widget.preferences,
+            desktop: desktop,
+            onMeViewChanged: (view) {
+              final next = ShellMeView.values.byName(view);
+              if (next != _meView && mounted) {
+                setState(() => _meView = next);
+              }
+            },
           ),
-        ],
+        ),
       ),
     };
   }

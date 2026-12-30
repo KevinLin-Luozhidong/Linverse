@@ -52,7 +52,7 @@ void main() {
           await tester.settle();
           // 未接入走原站空态，不写「尚未接入」
           expect(find.text('题库还没入库，稍后再来'), findsOneWidget);
-          await tester.tap(find.text('返回'));
+          await tester.tap(find.bySemanticsLabel('返回选择工具'));
           await tester.settle();
           expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
         }

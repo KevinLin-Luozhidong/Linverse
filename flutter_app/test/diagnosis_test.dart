@@ -168,7 +168,11 @@ extension on WidgetTester {
       if (i == 0) {
         // 原站可改选、不锁定：改成另一项再改回
         final other = find.text(i < wrong ? r'$4$' : '错误选项').at(i);
+        await ensureVisible(other);
+        await settle();
         await tap(other);
+        await settle();
+        await ensureVisible(option);
         await settle();
         await tap(option);
         await settle();
@@ -230,7 +234,15 @@ void main() {
     await tester.settle();
     await tester.choose(builtInModels.options.first.name);
     final name = builtInModels.options.last.name;
-    await tester.choose(name);
+    // 菜单里「智谱」有三处：内置行主名、我的模型 custom 行主名+小字
+    // （原站 Assistant.tsx MODELS custom label 也是智谱，与内置同名）。
+    // 本例选的是内置智谱，必须点首个（内置组在最前）；choose 取
+    // .last 会误点 custom 行，讲解按钮按原站口径变 glm-4v-flash。
+    final builtinRow = find.text(name).first;
+    await tester.ensureVisible(builtinRow);
+    await tester.settle();
+    await tester.tap(builtinRow);
+    await tester.settle();
     await tester.choose('学习工具');
     await tester.openDiagnosisCard();
     await tester.choose('开始查漏补缺（数学 · 全科，12 题）');
@@ -264,8 +276,8 @@ void main() {
     await tester.tap(option);
     await tester.settle();
     expect(find.text('已答 1/12'), findsOneWidget);
-    // 页头返回胶囊 -> 放弃确认弹窗
-    final back = find.text('返回').first;
+    // 切换栏返回箭头 -> 放弃确认弹窗（阶段感知，与系统返回一致）
+    final back = find.bySemanticsLabel('返回选择工具');
     await tester.ensureVisible(back);
     await tester.settle();
     await tester.tap(back);
@@ -274,12 +286,18 @@ void main() {
     expect(find.text('返回会放弃已经答的 1 道题，确定吗？'), findsOneWidget);
     await tester.choose('继续答题');
     expect(find.text('已答 1/12'), findsOneWidget);
+    // 点切换栏其他工具 chip 同样先确认放弃，不绕过丢进度
+    await tester.choose('错题本');
+    expect(find.text('这轮还没提交'), findsOneWidget);
+    await tester.choose('继续答题');
+    expect(find.text('已答 1/12'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.settle();
     await tester.choose('放弃返回');
     // 原站放弃回选学科，再返回才回学习工具首页
     expect(find.text('开始查漏补缺（物理 · 全科，12 题）'), findsOneWidget);
-    await tester.choose('返回');
+    await tester.tap(find.bySemanticsLabel('返回选择工具'));
+    await tester.settle();
     expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
   });
 
@@ -315,7 +333,8 @@ void main() {
     expect(find.text('薄弱知识点（先补这些）'), findsNothing);
     await tester.choose('换个学科');
     expect(find.text('开始查漏补缺（数学 · 全科，12 题）'), findsOneWidget);
-    await tester.choose('返回');
+    await tester.tap(find.bySemanticsLabel('返回选择工具'));
+    await tester.settle();
     expect(find.text('点开直接进'), findsWidgets);
   });
 

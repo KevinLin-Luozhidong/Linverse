@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart' show ApiError;
 import '../assistant/image_crop.dart';
 import '../assistant/symbol_keyboard.dart';
 import '../platform/image_attachment.dart';
@@ -9,6 +10,7 @@ import '../platform/platform_adapter.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
+import 'math_text.dart' show cleanLatex;
 import 'repository.dart';
 import 'tools_home.dart';
 
@@ -101,7 +103,9 @@ class _EntryEditorState extends State<EntryEditor> {
 
   bool saving = false;
   bool deleting = false;
-  String? uploading; // 'q' | 'a' | 'note'
+  // 正在上传的目标集合 'q'/'a'/'note'：原站只禁用正在上传的那个
+  // 按钮（uploading === 'q'），另一张图照样能选能传。
+  final uploading = <String>{};
   bool ocrBusy = false;
   bool mathOpen = false;
   late TextEditingController mathTarget = isMistakes ? question : content;
@@ -126,8 +130,16 @@ class _EntryEditorState extends State<EntryEditor> {
     });
   }
 
+  /// 原站失败 toast：后端 message 优先，没有才用兜底文案。
+  String _errText(Object e, String fallback) =>
+      e is ApiError ? e.displayMessage : fallback;
+
+  ToolsImageService? get _imageService => widget.repository is ToolsImageService
+      ? widget.repository as ToolsImageService
+      : null;
+
   Future<void> pickImage(String target) async {
-    if (uploading != null) return;
+    if (uploading.contains(target)) return;
     try {
       final file = await widget.platform.pickFile();
       if (!mounted || file == null) return;
@@ -138,31 +150,80 @@ class _EntryEditorState extends State<EntryEditor> {
         MaterialPageRoute(builder: (_) => ImageCropPage(image: original)),
       );
       if (!mounted || cropped == null) return;
-      setState(() {
-        uploading = target;
-        switch (target) {
-          case 'q':
-            questionImage = cropped;
-          case 'a':
-            answerImage = cropped;
-          default:
-            noteImages = [...noteImages, cropped];
-        }
-      });
-      if (isMistakes) showToast('图片已添加，填完信息点保存');
+      final service = _imageService;
+      if (service == null) {
+        // 仓储无上传服务：本地图留到保存时上传（旧路径）
+        setState(() {
+          switch (target) {
+            case 'q':
+              questionImage = cropped;
+            case 'a':
+              answerImage = cropped;
+            default:
+              noteImages = [...noteImages, cropped];
+          }
+        });
+        if (isMistakes) showToast('图片已添加，填完信息点保存');
+        return;
+      }
+      // 原站 onCropDone：裁剪完立刻上传，成功把 url 填进表单
+      setState(() => uploading.add(target));
+      try {
+        final url = await service.uploadEntryImage(cropped);
+        if (!mounted) return;
+        setState(() {
+          switch (target) {
+            case 'q':
+              questionImage = null;
+              questionImageUrl = url;
+            case 'a':
+              answerImage = null;
+              answerImageUrl = url;
+            default:
+              noteImageUrls = [...noteImageUrls, url];
+          }
+        });
+        if (isMistakes) showToast('图片已添加，填完信息点保存');
+      } catch (e) {
+        if (mounted) showToast(_errText(e, '上传失败'));
+      } finally {
+        if (mounted) setState(() => uploading.remove(target));
+      }
     } on ImageProblem catch (problem) {
       if (mounted) showToast(problem.message);
-    } catch (_) {
-      if (mounted) showToast('上传失败');
-    } finally {
-      if (mounted) setState(() => uploading = null);
+    } catch (e) {
+      if (mounted) showToast(_errText(e, '上传失败'));
     }
   }
 
-  void doOcr() {
-    // 原站没配 AI Key 时的提示；Flutter 侧 OCR 服务未接线（P1），
-    // 用原站已有提示表达，不自创话术。
-    showToast('先去个人中心-设置里填写 AI Key');
+  /// OCR 识别题目图文字，自动填入题目输入框（原站 doOcr）。
+  Future<void> doOcr() async {
+    final url = questionImageUrl;
+    if (url == null || ocrBusy) return;
+    final service = _imageService;
+    if (service == null) {
+      showToast('先去个人中心-设置里填写 AI Key');
+      return;
+    }
+    setState(() => ocrBusy = true);
+    try {
+      final text = await service.ocrQuestionImage(url);
+      if (!mounted) return;
+      final cleaned = cleanLatex(text);
+      question.text = question.text.isEmpty
+          ? cleaned
+          : '${question.text}\n$cleaned';
+      showToast('识别完成');
+    } on ToolsOcrNoKey {
+      // 没配 Key 直接明说，不调接口也不装作「识别完成」
+      if (mounted) showToast('先去个人中心-设置里填写 AI Key');
+    } on ToolsOcrFailure catch (e) {
+      if (mounted) showToast(e.message);
+    } catch (e) {
+      if (mounted) showToast(_errText(e, '识别失败'));
+    } finally {
+      if (mounted) setState(() => ocrBusy = false);
+    }
   }
 
   Future<void> save() async {
@@ -217,10 +278,10 @@ class _EntryEditorState extends State<EntryEditor> {
       } else if (mounted) {
         setState(() => saving = false);
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() => saving = false);
-        showToast('保存失败');
+        showToast(_errText(e, '保存失败'));
       }
     }
   }
@@ -235,13 +296,13 @@ class _EntryEditorState extends State<EntryEditor> {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           deleting = false;
           delId = '';
         });
-        showToast('删除失败');
+        showToast(_errText(e, '删除失败'));
       }
     }
   }
@@ -320,7 +381,7 @@ class _EntryEditorState extends State<EntryEditor> {
     required String target,
   }) {
     final colors = Tokens.palette(context);
-    final busy = uploading == target;
+    final busy = uploading.contains(target);
     return Pressable(
       scale: .94,
       onTap: busy ? null : () => pickImage(target),
@@ -593,8 +654,10 @@ class _EntryEditorState extends State<EntryEditor> {
                 ],
               ),
             ),
-            if (questionImage != null)
-              miniButton(ocrBusy ? '识别中…' : '识别文字填入下方', doOcr),
+            // 原站有题目图（questionImageUrl）即显；本地图未上传时
+            // 仓储无服务走无 Key 提示，有服务选图即上传换 url。
+            if (questionImageUrl != null || questionImage != null)
+              miniButton(ocrBusy ? '识别中…' : '识别文字填入下方', ocrBusy ? null : doOcr),
           ],
         ),
       ),

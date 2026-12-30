@@ -4,7 +4,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { ask, askStream, _test } = require('../src/ai/providers.js');
-const { extractOpenAIDelta, extractGeminiText, extractOllamaText, pumpSseStream, openAICompatibleBody } = _test;
+const { extractOpenAIDelta, extractGeminiText, extractOllamaText, extractResponsesDelta, pumpSseStream, openAICompatibleBody, isTransientProviderError } = _test;
 
 // 模拟上游响应体：按给定字节块逐个返回
 function mockRes(chunks) {
@@ -69,10 +69,30 @@ describe('pumpSseStream（行解析）', () => {
     assert.deepEqual(got, ['你', '好']);
   });
   it('空行和心跳注释跳过', async () => {
-    const res = mockRes([': ping\n\ndata: {"choices":[{"delta":{"content":"好"}}]}\n\n']);
+    const res = mockRes([': ping\n\ndata: {"choices":[{"delta":{"content":"好"}}]}\n\ndata: [DONE]\n\n']);
     const got = [];
     await pumpSseStream(res, extractOpenAIDelta, (t) => got.push(t));
     assert.deepEqual(got, ['好']);
+  });
+  it('EOF 无收尾信号判一时性断流，半截不当完整答案', async () => {
+    const res = mockRes(['data: {"choices":[{"delta":{"content":"答到一半"}}]}\n\n']);
+    const got = [];
+    await assert.rejects(
+      pumpSseStream(res, extractOpenAIDelta, (t) => got.push(t)),
+      (err) => isTransientProviderError(err) && /未收到结束信号/.test(err.message),
+    );
+    assert.deepEqual(got, ['答到一半']); // 词已推出，路由层切兜底/前端保半截
+  });
+  it('Responses：response.completed 是收尾，无它 EOF 判断流', async () => {
+    const ok = mockRes([
+      'data: {"type":"response.output_text.delta","delta":"好"}\n\n'
+      + 'data: {"type":"response.completed","response":{}}\n\n',
+    ]);
+    const got = [];
+    await pumpSseStream(ok, extractResponsesDelta, (t) => got.push(t));
+    assert.deepEqual(got, ['好']);
+    const cut = mockRes(['data: {"type":"response.output_text.delta","delta":"半"}\n\n']);
+    await assert.rejects(pumpSseStream(cut, extractResponsesDelta, () => {}), /未收到结束信号/);
   });
 });
 

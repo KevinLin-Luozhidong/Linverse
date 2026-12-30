@@ -7,6 +7,7 @@
 const express = require('express');
 const dao = require('../db/dao');
 const { ah, need } = require('./helpers');
+const { compareSubjects } = require('../subjectOrder');
 
 const router = express.Router();
 
@@ -135,7 +136,9 @@ router.get('/subjects', ah(async (req, res) => {
     if (!bySubject.has(r.subject)) bySubject.set(r.subject, { subject: r.subject, books: [] });
     bySubject.get(r.subject).books.push({ book: r.book, points: r.points, questions: r.questions });
   }
-  res.json([...bySubject.values()]);
+  // 全站统一学科顺序（语文、数学、英语、物理、化学、生物…），
+  // 不按数据库 ORDER BY subject 的码点/拼音序返回。
+  res.json([...bySubject.values()].sort((a, b) => compareSubjects(a.subject, b.subject)));
 }));
 
 router.post('/start', ah(async (req, res) => {

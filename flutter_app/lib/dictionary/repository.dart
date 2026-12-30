@@ -167,6 +167,12 @@ abstract interface class DictionaryExtras {
   Future<bool> checkedInToday();
 }
 
+/// 删除生词（原站 deleteVocab：DELETE /vocabulary/{id}?profileId=）。
+/// 单独成接口同上：不实现它的仓储页面走原站失败 toast，不假成功。
+abstract interface class DictionaryVocabDelete {
+  Future<void> deleteVocabulary(VocabularyWord word);
+}
+
 class DictionaryUnavailable implements Exception {
   const DictionaryUnavailable();
 }
@@ -211,7 +217,7 @@ class UnavailableDictionaryRepository
 /// 解析进内存真查；原站存 IndexedDB 跨会话保留，本实现会话内保留，
 /// 持久化登记 P1，不假装已存。
 class HttpDictionaryRepository
-    implements DictionaryRepository, DictionaryExtras {
+    implements DictionaryRepository, DictionaryExtras, DictionaryVocabDelete {
   HttpDictionaryRepository(this.client, {required this.sessionStore});
 
   final HttpApiClient client;
@@ -558,6 +564,20 @@ class HttpDictionaryRepository
   @override
   Future<void> checkin() async {
     await client.post('/checkin', body: {'profileId': await _id()});
+  }
+
+  @override
+  Future<void> deleteVocabulary(VocabularyWord word) async {
+    final profileId = await _id();
+    final id =
+        word.id ??
+        _vocabCache['$profileId:${word.entry.word.toLowerCase()}']?.id;
+    if (id == null) throw const DictionaryUnavailable();
+    await client.delete(
+      '/vocabulary/${Uri.encodeComponent(id)}'
+      '?profileId=${Uri.encodeQueryComponent(profileId)}',
+    );
+    _vocabCache.remove('$profileId:${word.entry.word.toLowerCase()}');
   }
 
   @override

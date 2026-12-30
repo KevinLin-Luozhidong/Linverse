@@ -66,12 +66,14 @@ HttpAssistantRepository _repo(
   _FakeTransport transport, {
   String? profile = 'profile-1',
   Duration timeout = const Duration(seconds: 5),
+  Duration idleTimeout = const Duration(seconds: 45),
 }) => HttpAssistantRepository(
   transport: transport.call,
   profileId: () => profile,
   baseUrl: 'https://example.test/',
   headers: () => {'x-profile-id': 'profile-1', 'x-profile-token': 'tok'},
   timeout: timeout,
+  idleTimeout: idleTimeout,
 );
 
 AssistantRequest _request({
@@ -189,7 +191,7 @@ void main() {
     expect(sent.containsKey('aiKey'), isFalse);
   });
 
-  test('partial 覆盖与 reset 后停发 Token，done 全文纠正', () async {
+  test('partial 覆盖发 Reset 清半截再续推，done 全文纠正', () async {
     final transport = _FakeTransport([
       (_) => _sse(
         '${_event('token', {'text': '旧说法'})}'
@@ -199,8 +201,58 @@ void main() {
       ),
     ]);
     final events = await _repo(transport).ask(_request()).toList();
-    expect(events.whereType<AssistantToken>().map((e) => e.text), ['旧说法']);
+    expect(events.whereType<AssistantToken>().map((e) => e.text), [
+      '旧说法',
+      '新说法全文',
+      '继续',
+    ]);
+    expect(events.whereType<AssistantReset>(), hasLength(1));
     expect(events.whereType<AssistantDone>().single.text, '新说法全文继续。');
+  });
+
+  test('reset 后新词继续推，不冻结在旧半截', () async {
+    final transport = _FakeTransport([
+      (_) => _sse(
+        '${_event('token', {'text': 'GPT 半截'})}'
+        '${_event('reset', {})}'
+        '${_event('token', {'text': '智谱新答'})}'
+        '${_event('done', {'answer': '智谱新答。', 'conversationId': 'c2r'})}',
+      ),
+    ]);
+    final events = await _repo(transport).ask(_request()).toList();
+    expect(events.whereType<AssistantReset>(), hasLength(1));
+    expect(events.whereType<AssistantToken>().map((e) => e.text), [
+      'GPT 半截',
+      '智谱新答',
+    ]);
+    expect(events.whereType<AssistantDone>().single.text, '智谱新答。');
+  });
+
+  test('心跳字节重置空闲超时，长静默不误杀', () async {
+    Stream<List<int>> body() async* {
+      yield utf8.encode(_event('token', {'text': '想'}));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      yield utf8.encode(': ping\n\n');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      yield utf8.encode(
+        _event('done', {'answer': '想好了。', 'conversationId': 'c2h'}),
+      );
+    }
+
+    final transport = _FakeTransport([
+      (_) => AssistantHttpCall(
+        response: Future.value(
+          AssistantHttpResponse(statusCode: 200, body: body()),
+        ),
+        abort: () {},
+      ),
+    ]);
+    final events = await _repo(
+      transport,
+      idleTimeout: const Duration(milliseconds: 70),
+    ).ask(_request()).toList();
+    expect(events.whereType<AssistantDone>().single.text, '想好了。');
+    expect(transport.requests, hasLength(1));
   });
 
   test('常驻提示不回落，保留原站文案供诊断', () async {

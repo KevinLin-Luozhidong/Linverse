@@ -77,6 +77,13 @@ export default function Mistakes({ profileId }: { profileId: string | null }) {
     if (sort === 'time') return mTime(b) - mTime(a) || Number(b.id) - Number(a.id)
     if (sort === 'timeAsc') return mTime(a) - mTime(b) || Number(a.id) - Number(b.id)
     if (sort === 'unmastered') return Number(a.mastered) - Number(b.mastered)
+    // 全站统一学科顺序（SUBJECTS：语文、数学、英语、物理、化学、生物…）；
+    // 表外科目排在表内之后，表外之间回退 zh 拼音序。
+    const ia = SUBJECTS.indexOf(a.subject)
+    const ib = SUBJECTS.indexOf(b.subject)
+    if (ia >= 0 && ib >= 0) return ia - ib
+    if (ia >= 0) return -1
+    if (ib >= 0) return 1
     return a.subject.localeCompare(b.subject, 'zh')
   })
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../formula/formula.dart';
 import 'controller.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -11,10 +12,15 @@ class LibraryPane extends StatefulWidget {
     required this.chat,
     required this.onOpened,
     this.onClose,
+    this.onToast,
   });
 
   final AssistantController chat;
   final VoidCallback onOpened;
+
+  /// 原站抽屉失败/批量删除成功走页面 toast（Assistant.tsx
+  /// openConv/newConv/delConv/batchDel/toggleFavConv）。
+  final ValueChanged<String>? onToast;
   final VoidCallback? onClose;
 
   @override
@@ -99,6 +105,7 @@ class _LibraryPaneState extends State<LibraryPane> {
   Future<bool> run(
     Future<void> Function() action, {
     bool opening = false,
+    String? errorToast,
   }) async {
     if (busy || chat.switching) {
       return false;
@@ -116,6 +123,7 @@ class _LibraryPaneState extends State<LibraryPane> {
       }
       return true;
     } catch (_) {
+      if (errorToast != null) widget.onToast?.call(errorToast);
       return false;
     } finally {
       if (mounted) {
@@ -136,7 +144,11 @@ class _LibraryPaneState extends State<LibraryPane> {
     }
     setState(() => batchBusy = true);
     final ids = Set.of(selected);
-    final ok = await run(() => chat.delete(ids, favorites: false));
+    final ok = await run(
+      () => chat.delete(ids, favorites: false),
+      errorToast: '批量删除失败',
+    );
+    if (ok) widget.onToast?.call('已删除 ${ids.length} 个会话');
     if (!mounted) {
       return;
     }
@@ -158,7 +170,10 @@ class _LibraryPaneState extends State<LibraryPane> {
       setState(() => deletingId = id);
       return;
     }
-    final ok = await run(() => chat.delete({id}, favorites: false));
+    final ok = await run(
+      () => chat.delete({id}, favorites: false),
+      errorToast: '删除失败',
+    );
     if (mounted && ok) {
       setState(() {
         deletingId = null;
@@ -172,6 +187,36 @@ class _LibraryPaneState extends State<LibraryPane> {
     final ok = await run(() => chat.delete({id}, favorites: true));
     if (mounted && ok) {
       setState(() => favs = favs.where((f) => f.id != id).toList());
+    }
+  }
+
+  // 原站 toggleFavConv：乐观更新、失败回滚+toast 收藏失败，
+  // 成功刷新让星标置顶顺序立刻生效（Assistant.tsx:820-833）。
+  Future<void> toggleStar(ConversationSummary item) async {
+    final next = !item.starred;
+    setState(() {
+      convs = [
+        for (final c in convs)
+          if (c is ConversationSummary && c.id == item.id)
+            ConversationSummary(c.id, c.title, starred: next)
+          else
+            c,
+      ];
+    });
+    final ok = await run(
+      () => chat.repository.setStarred(item.id, next),
+      errorToast: '收藏失败',
+    );
+    if (!ok && mounted) {
+      setState(() {
+        convs = [
+          for (final c in convs)
+            if (c is ConversationSummary && c.id == item.id)
+              ConversationSummary(c.id, c.title, starred: item.starred)
+            else
+              c,
+        ];
+      });
     }
   }
 
@@ -214,9 +259,10 @@ class _LibraryPaneState extends State<LibraryPane> {
               ),
               if (openFavId == item.id) ...[
                 const SizedBox(height: 6),
-                Text(
+                // 原站 fav-a 展开 renderRich 全文、不截断
+                // （Assistant.tsx:1368）。
+                AnswerBody(
                   item.message.answer,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.65,
@@ -243,7 +289,8 @@ class _LibraryPaneState extends State<LibraryPane> {
             ? () => toggle(item.id)
             : busy
             ? null
-            : () => run(() => chat.open(item), opening: true),
+            : () =>
+                  run(() => chat.open(item), opening: true, errorToast: '加载失败'),
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -272,14 +319,7 @@ class _LibraryPaneState extends State<LibraryPane> {
                 Tooltip(
                   message: item.starred ? '取消收藏会话' : '收藏会话',
                   child: InkWell(
-                    onTap: busy
-                        ? null
-                        : () => run(
-                            () => chat.repository.setStarred(
-                              item.id,
-                              !item.starred,
-                            ),
-                          ),
+                    onTap: busy ? null : () => toggleStar(item),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Text(
@@ -486,7 +526,20 @@ class _LibraryPaneState extends State<LibraryPane> {
                     child: InkWell(
                       onTap: busy
                           ? null
-                          : () => run(() => chat.open(null), opening: true),
+                          : () {
+                              // 原站 newConv 已在空白会话上只关抽屉、
+                              // 不重复建空行（Assistant.tsx:782）。
+                              if (chat.turns.isEmpty) {
+                                widget.onOpened();
+                                widget.onClose?.call();
+                                return;
+                              }
+                              run(
+                                () => chat.open(null),
+                                opening: true,
+                                errorToast: '新会话创建失败，请重试',
+                              );
+                            },
                       borderRadius: BorderRadius.circular(Tokens.radiusSm),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

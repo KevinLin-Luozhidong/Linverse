@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../auth/repository.dart' show AuthRepository;
+import '../auth/account_page.dart';
+import '../auth/repository.dart'
+    show Account, AuthRepository, UnavailableAuthRepository;
 import '../platform/image_attachment.dart';
 import '../platform/local_storage.dart';
 import '../platform/platform_adapter.dart';
@@ -20,7 +22,7 @@ import 'settings_local.dart';
 /// 原站数值（尺寸/颜色/圆角/间距/字号/按下缩放）直接抄在下面各处注释里。
 ///
 /// 数据口径：统计/徽章/打卡/账号状态走可选接口 [ProfileStatsRepository]；
-/// 设置整套（AI 接口/外观字体/存储/密码/关于）与头像上传走
+/// 设置整套（AI 接口/外观字体/存储/账号安全/关于）与头像上传走
 /// [SettingsRepository] + 本机 [SettingsLocal]（原站 localStorage 同键）；
 /// 未接入时按原站已有的加载失败态呈现，不自创话术、不造假数据。
 
@@ -138,7 +140,7 @@ class ProfilePage extends StatefulWidget {
 
 enum _MeView { profile, settings, report }
 
-enum _SetView { menu, profile, ai, appearance, font, storage, about, password }
+enum _SetView { menu, profile, ai, appearance, font, storage, about, account }
 
 /// 关于页版本：原站 v{__APP_VERSION__}（frontend/package.json version，
 /// 当前 0.5.0）。构建时可用 --dart-define=APP_VERSION=x.y.z 注入同步，
@@ -156,7 +158,7 @@ const _setTitles = {
   _SetView.font: '字体大小',
   _SetView.storage: '存储空间',
   _SetView.about: '关于',
-  _SetView.password: '密码',
+  _SetView.account: '账号安全',
 };
 
 class _BadgeDef {
@@ -255,6 +257,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   bool _started = false;
   bool _signedOut = false;
+  Account? _account; // 正常邮箱账号（设置菜单行显示邮箱）
   Profile? _profile;
   ProfileStats? _stats;
   List<ProfileBadge> _badges = const [];
@@ -286,13 +289,14 @@ class _ProfilePageState extends State<ProfilePage>
   String _provider = 'custom';
   bool _providerLoaded = false; // 设置读回来之前菜单行显示「加载中…」
   final _aiModel = TextEditingController();
-  final _customName = TextEditingController(text: '智谱');
+  final _customName = TextEditingController();
   final _endpoint = TextEditingController();
   String _lastEndpoint = ''; // 改地址推断名称时要跟旧地址比
   final _aiKey = TextEditingController();
   List<String>? _modelList;
   bool _loadingModels = false;
   bool _savingAi = false;
+  String _activePresetId = '';
 
   // 设置：外观 / 字体（原站默认 跟随系统 / 标准）
   String _theme = 'system';
@@ -305,7 +309,12 @@ class _ProfilePageState extends State<ProfilePage>
   bool _wiping = false;
   final _wipePw = TextEditingController();
 
-  // 设置：密码（状态读回来之前菜单行显示「加载中…」，原站 pwLoaded）
+  // 设置：管理员区（默认折叠；展开后先验证所有者密码，
+  // 验证通过才显示管理员菜单，收起/离开/过期即重新锁定）
+  bool _adminOpen = false;
+  bool _ownerVerified = false;
+  bool _dangerLoaded = false;
+  Timer? _ownerLockTimer;
   bool _pwSet = false;
   bool _pwLoaded = false;
   bool _dangerSet = false;
@@ -378,11 +387,12 @@ class _ProfilePageState extends State<ProfilePage>
         ThemeMode.light => 'light',
         ThemeMode.dark => 'dark',
       };
-      _fontSize = prefs.size.settingValue;
+      _fontSize = fontScaleSettingValue(prefs.fontScale);
     }
     _local = SettingsLocal(widget.localStorage ?? createLocalStorage());
     _profileId = _local.profileId;
     _customName.text = _local.customName();
+    _activePresetId = _local.activeCustomPresetId(_profileId);
     _cacheMB = _local.cacheMB();
     _displayName.addListener(() => _nameEdited = true);
   }
@@ -435,6 +445,8 @@ class _ProfilePageState extends State<ProfilePage>
   void _resetSettings() {
     _sub = _SetView.menu;
     _leaving = null;
+    _adminOpen = false;
+    _lockAdmin();
     _subDragX = 0;
     _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
     unawaited(_loadSettings());
@@ -443,6 +455,7 @@ class _ProfilePageState extends State<ProfilePage>
   @override
   void dispose() {
     _subAnim.dispose();
+    _ownerLockTimer?.cancel();
     _toastTimer?.cancel();
     _appearTimer?.cancel();
     for (final c in [
@@ -494,11 +507,13 @@ class _ProfilePageState extends State<ProfilePage>
   /// 免得覆盖设置页未保存的外观/AI 字段；设置重读走 _resetSettings）。
   Future<void> _load({bool reload = false, bool settings = true}) async {
     final auth = widget.authRepository;
-    if (auth != null && await auth.currentAccount() == null) {
+    final account = auth == null ? null : await auth.currentAccount();
+    if (auth != null && account == null) {
       if (!mounted) return;
       // 未登录呈现：名字「我」、统计骨架屏、更多区照常
       setState(() {
         _signedOut = true;
+        _account = null;
         _profile = null;
         _stats = null;
         _badges = const [];
@@ -512,6 +527,7 @@ class _ProfilePageState extends State<ProfilePage>
     if (!mounted) return;
     setState(() {
       _signedOut = false;
+      _account = account;
       if (reload) {
         _stats = null;
         _statsError = null;
@@ -659,7 +675,19 @@ class _ProfilePageState extends State<ProfilePage>
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     });
-    prefs.setSize(FontSize.fromSetting(fontSize));
+    prefs.setFontScale(fontScaleFromSetting(fontSize));
+  }
+
+  /// 滑杆拖动中只实时生效不落盘（免得每帧发保存+弹 toast），
+  /// 松手（onChangeEnd）才走 [_changeAppearance] 防抖持久化。
+  void _slideFontScale(double scale, {required bool persist}) {
+    final value = fontScaleSettingValue(scale);
+    if (persist) {
+      _changeAppearance(value, _theme);
+    } else {
+      setState(() => _fontSize = value);
+      _applyAppearance(value, _theme);
+    }
   }
 
   void _changeAppearance(String fontSize, String theme) {
@@ -698,6 +726,7 @@ class _ProfilePageState extends State<ProfilePage>
       if (mounted) {
         setState(() {
           _pwLoaded = true;
+          _dangerLoaded = true;
           _providerLoaded = true;
         });
       }
@@ -722,9 +751,16 @@ class _ProfilePageState extends State<ProfilePage>
       source
           .dangerPasswordSet()
           .then((value) {
-            if (!stale()) setState(() => _dangerSet = value);
+            if (!stale()) {
+              setState(() {
+                _dangerSet = value;
+                _dangerLoaded = true;
+              });
+            }
           })
-          .catchError((Object _) {}),
+          .catchError((Object _) {
+            if (!stale()) setState(() => _dangerLoaded = true);
+          }),
     );
     unawaited(
       source
@@ -755,16 +791,19 @@ class _ProfilePageState extends State<ProfilePage>
           ? s.aiProvider!
           : 'custom';
       final pv = rawPv == 'gpt' || rawPv == 'builtin' ? 'custom' : rawPv;
-      _local.seedCustomModel(pid, s.aiModel, s.aiEndpoint);
+      // 自定义默认空白：内置 GPT/Jarvis 的模型/地址不预填进自定义栏
+      if (rawPv == 'custom') {
+        _local.seedCustomModel(pid, s.aiModel, s.aiEndpoint);
+      }
       setState(() {
         _fontSize = (s.fontSize?.isNotEmpty ?? false) ? s.fontSize! : 'medium';
         _theme = (s.theme?.isNotEmpty ?? false) ? s.theme! : 'system';
         _provider = pv;
         _aiKey.text = _local.aiKey(pv, pid);
         _aiModel.text = _local.aiModel(pv, pid);
-        _endpoint.text = s.aiEndpoint ?? '';
+        _endpoint.text = rawPv == 'custom' ? (s.aiEndpoint ?? '') : '';
         _lastEndpoint = _endpoint.text;
-        _customName.text = _local.customName(s.aiEndpoint ?? '');
+        _customName.text = _local.customName(_endpoint.text);
         _providerLoaded = true;
       });
       _applyAppearance(_fontSize, _theme);
@@ -839,6 +878,7 @@ class _ProfilePageState extends State<ProfilePage>
     setState(() => _savingAi = true);
     _local.setAiKey(_aiKey.text.trim(), _provider, pid);
     _local.setAiModel(_aiModel.text.trim(), _provider, pid);
+    _persistPreset();
     if (_provider == 'custom') {
       _local.setCustomName(
         _customName.text != SettingsLocal.deriveCustomName(_endpoint.text)
@@ -869,6 +909,77 @@ class _ProfilePageState extends State<ProfilePage>
     } finally {
       if (mounted) setState(() => _savingAi = false);
     }
+  }
+
+  CustomPreset _presetFromFields(String id) => CustomPreset(
+    id: id,
+    name: _customName.text.trim(),
+    endpoint: _endpoint.text.trim(),
+    model: _aiModel.text.trim(),
+    key: _aiKey.text.trim(),
+  );
+  void _persistPreset() {
+    if (_provider != 'custom') return;
+    final cur = _presetFromFields(
+      _activePresetId.isEmpty
+          ? 'p${DateTime.now().millisecondsSinceEpoch}'
+          : _activePresetId,
+    );
+    if (cur.name.isEmpty &&
+        cur.endpoint.isEmpty &&
+        cur.model.isEmpty &&
+        cur.key.isEmpty) {
+      return;
+    }
+    _activePresetId = cur.id;
+    final list = [..._local.customPresets(_profileId)];
+    final i = list.indexWhere((e) => e.id == cur.id);
+    if (i >= 0) {
+      list[i] = cur;
+    } else {
+      list.add(cur);
+    }
+    _local.saveCustomPresets(_profileId, list, cur.id);
+  }
+
+  void _selectPreset(CustomPreset e) {
+    _persistPreset();
+    setState(() {
+      _activePresetId = e.id;
+      _customName.text = e.name;
+      _endpoint.text = e.endpoint;
+      _lastEndpoint = e.endpoint;
+      _aiModel.text = e.model;
+      _aiKey.text = e.key;
+      _modelList = null;
+    });
+    _local.saveCustomPresets(
+      _profileId,
+      _local.customPresets(_profileId),
+      e.id,
+    );
+  }
+
+  void _newPreset() {
+    _persistPreset();
+    setState(() {
+      _activePresetId = '';
+      _customName.clear();
+      _endpoint.clear();
+      _lastEndpoint = '';
+      _aiModel.clear();
+      _aiKey.clear();
+      _modelList = null;
+    });
+  }
+
+  void _deletePreset() {
+    final list = _local
+        .customPresets(_profileId)
+        .where((e) => e.id != _activePresetId)
+        .toList();
+    _local.saveCustomPresets(_profileId, list, '');
+    _newPreset();
   }
 
   void _switchProvider(String next) {
@@ -990,6 +1101,9 @@ class _ProfilePageState extends State<ProfilePage>
         if (!mounted) return;
         setState(() {
           _profileId = null;
+          _account = null;
+          _adminOpen = false;
+          _lockAdmin();
           _profile = null;
           _stats = null;
           _accountState = null;
@@ -1007,8 +1121,9 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
-  /// 进密码子页刷新状态（原站 view==='password' effect）。
-  void _refreshPasswordStatus() {
+  /// 进账号安全页 / 展开管理员区时刷新管理员状态：
+  /// 访问密码、所有者密码、注册开关三项一起读，别显示旧状态。
+  void _refreshAdminStatus() {
     final source = _settingsSource;
     if (source == null) return;
     unawaited(
@@ -1024,6 +1139,66 @@ class _ProfilePageState extends State<ProfilePage>
           })
           .catchError((Object _) {}),
     );
+    unawaited(
+      source
+          .dangerPasswordSet()
+          .then((value) {
+            if (mounted) {
+              setState(() {
+                _dangerSet = value;
+                _dangerLoaded = true;
+              });
+            }
+          })
+          .catchError((Object _) {
+            if (mounted) setState(() => _dangerLoaded = true);
+          }),
+    );
+    unawaited(
+      source
+          .signupAllowed()
+          .then((value) {
+            if (mounted) setState(() => _signupAllow = value);
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// 管理员区收起 / 离开账号安全页时清掉已输入的密码，不留在页面上。
+  void _clearAdminSecrets() {
+    for (final c in [
+      _oldDanger,
+      _newDanger,
+      _ownerVerifyPw,
+      _signupPw,
+      _newSitePw,
+      _sitePwDanger,
+      _wipePw,
+    ]) {
+      c.clear();
+    }
+    _dangerPwErr = '';
+    _ownerVerifyErr = '';
+    _signupErr = '';
+    _sitePwErr = '';
+    _confirmWipe = false;
+  }
+
+  /// 锁定管理员区：菜单收起、已输入密码清掉，下次展开重新验证。
+  /// 只改字段不 setState，调用方负责刷新界面。
+  void _lockAdmin() {
+    _ownerVerified = false;
+    _ownerLockTimer?.cancel();
+    _ownerLockTimer = null;
+    _clearAdminSecrets();
+  }
+
+  void _toggleAdmin() {
+    setState(() {
+      _adminOpen = !_adminOpen;
+      if (!_adminOpen) _lockAdmin();
+    });
+    if (_adminOpen) _refreshAdminStatus();
   }
 
   Future<void> _saveSitePw() async {
@@ -1084,7 +1259,16 @@ class _ProfilePageState extends State<ProfilePage>
       final token = await source.verifyOwner(password);
       _local.setOwnerToken(token);
       if (!mounted) return;
-      setState(() => _ownerVerifyPw.clear());
+      setState(() {
+        _ownerVerifyPw.clear();
+        _ownerVerified = true;
+      });
+      _ownerLockTimer?.cancel();
+      _ownerLockTimer = Timer(const Duration(minutes: 30), () {
+        if (!mounted || !_ownerVerified) return;
+        setState(_lockAdmin);
+        _toast('所有者验证已过期，请重新验证');
+      });
       _toast('所有者验证通过，管理权限 30 分钟有效');
     } catch (e) {
       if (mounted) {
@@ -1154,8 +1338,8 @@ class _ProfilePageState extends State<ProfilePage>
       final wasSet = _dangerSet;
       setState(() {
         _dangerSet = true;
-        _oldDanger.clear();
-        _newDanger.clear();
+        _dangerLoaded = true;
+        _lockAdmin();
       });
       _toast(wasSet ? '所有者密码已修改' : '所有者密码已设置：清空数据时必须输对它');
     } catch (e) {
@@ -1238,8 +1422,12 @@ class _ProfilePageState extends State<ProfilePage>
       _subDragX = 0;
       _cacheMB = _local.cacheMB(); // 原站 cacheMB 随 view 重算
     });
-    if (sub == _SetView.password) _refreshPasswordStatus();
-    // 点「设置」永远回到初级菜单；点名字/密码横幅直达子页（推入动画）
+    if (sub == _SetView.account) {
+      _adminOpen = false;
+      _lockAdmin();
+      _refreshAdminStatus();
+    }
+    // 点「设置」永远回到初级菜单；点名字直达子页（推入动画）
     if (sub != _SetView.menu) _subAnim.forward(from: 0);
   }
 
@@ -1250,7 +1438,11 @@ class _ProfilePageState extends State<ProfilePage>
       _subDragX = 0;
       _cacheMB = _local.cacheMB();
     });
-    if (sub == _SetView.password) _refreshPasswordStatus();
+    if (sub == _SetView.account) {
+      _adminOpen = false;
+      _lockAdmin();
+      _refreshAdminStatus();
+    }
     _subAnim.forward(from: 0); // pushIn 0.32s var(--ease)
   }
 
@@ -1264,6 +1456,10 @@ class _ProfilePageState extends State<ProfilePage>
       _leaving = leaving;
       _sub = _SetView.menu;
       _subDragX = 0;
+      if (leaving == _SetView.account) {
+        _adminOpen = false;
+        _lockAdmin();
+      }
     });
     // popOutFrom 0.35s：从当前位置向右滑出，露出底下菜单
     _subAnim.duration = const Duration(milliseconds: 350);
@@ -2141,11 +2337,7 @@ class _ProfilePageState extends State<ProfilePage>
         : _theme == 'light'
         ? '浅色'
         : '深色';
-    final fontLabel = _fontSize == 'small'
-        ? '小'
-        : _fontSize == 'large'
-        ? '大'
-        : '标准';
+    final fontLabel = fontScaleLabel(fontScaleFromSetting(_fontSize));
     Widget group(List<Widget> rows) => Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _GlassCard(
@@ -2205,11 +2397,11 @@ class _ProfilePageState extends State<ProfilePage>
       ),
       row(_SetView.font, Icons.text_fields, _sqGreen, '字体大小', fontLabel),
       row(
-        _SetView.password,
+        _SetView.account,
         Icons.lock_outline,
         _sqGray,
-        '密码',
-        _pwLoaded ? (_pwSet ? '已设置' : '未设置') : '加载中…',
+        '账号安全',
+        _account?.email ?? (_signedOut ? '未登录' : null),
       ),
       row(
         _SetView.storage,
@@ -2310,7 +2502,7 @@ class _ProfilePageState extends State<ProfilePage>
     _SetView.font => _subFont(pal),
     _SetView.storage => _subStorage(pal),
     _SetView.about => _subAbout(pal),
-    _SetView.password => _subPassword(pal),
+    _SetView.account => _subAccount(pal),
     _SetView.menu => const SizedBox.shrink(),
   };
 
@@ -2341,10 +2533,11 @@ class _ProfilePageState extends State<ProfilePage>
       'deepseek': '比如 deepseek-flash',
       'gemini': '比如 gemini-2.0-flash',
       'openai': '比如 gpt-4o-mini',
-      'custom': '比如 glm-4v-flash',
+      'custom': '填写模型名',
     };
-    String labelOf(String v, String label) =>
-        v == 'custom' ? _customName.text : label;
+    String labelOf(String v, String label) => v == 'custom'
+        ? (_customName.text.trim().isEmpty ? '自定义' : _customName.text)
+        : label;
     final savedKeys = _local.aiKeyMap(_profileId);
     final savedLabels = [
       for (final (v, label) in providers)
@@ -2435,11 +2628,35 @@ class _ProfilePageState extends State<ProfilePage>
         ],
         const SizedBox(height: 14),
         if (_provider == 'custom') ...[
+          _FieldLabel(pal: pal, text: '已保存的自定义'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in _local.customPresets(_profileId))
+                _Btn(
+                  pal: pal,
+                  label:
+                      '${e.id == _activePresetId ? '✓ ' : ''}${e.name.isEmpty ? '未命名' : e.name}',
+                  ghost: e.id != _activePresetId,
+                  onTap: () => _selectPreset(e),
+                ),
+              _Btn(pal: pal, label: '＋ 新增', ghost: true, onTap: _newPreset),
+              if (_activePresetId.isNotEmpty)
+                _Btn(
+                  pal: pal,
+                  label: '删除当前',
+                  danger: true,
+                  onTap: _deletePreset,
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
           _FieldLabel(pal: pal, text: '名称'),
           _Input(
             pal: pal,
             controller: _customName,
-            hint: '比如 智谱',
+            hint: '填写名称',
             onChanged: (_) => setState(() {}),
           ),
           _SafeNote(pal: pal, text: '这栏的名字：换成别的供应商时改成对应的名字，聊天页切换模型时显示的就是它'),
@@ -2528,18 +2745,61 @@ class _ProfilePageState extends State<ProfilePage>
     ],
   );
 
-  Widget _subFont(_Pal pal) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _FieldLabel(pal: pal, text: '字体大小'),
-      _Seg(
-        pal: pal,
-        options: const [('small', '小'), ('medium', '标准'), ('large', '大')],
-        value: _fontSize,
-        onChanged: (v) => _changeAppearance(v, _theme),
-      ),
-    ],
-  );
+  /// 字体大小：小/标准/大三档快捷 + 滑杆连续调节（0.85–1.3）。
+  /// 点三档滑杆同步跳到档位；拖滑杆三档不高亮（中间值），
+  /// 拖动中实时生效、松手防抖持久化（后端 fontSize 存数字字符串）。
+  Widget _subFont(_Pal pal) {
+    final scale = fontScaleFromSetting(_fontSize);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _FieldLabel(pal: pal, text: '字体大小'),
+        _Seg(
+          pal: pal,
+          options: const [('small', '小'), ('medium', '标准'), ('large', '大')],
+          value: fontSizePresetOf(scale)?.settingValue ?? '',
+          onChanged: (v) => _changeAppearance(v, _theme),
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            _FieldLabel(pal: pal, text: '滑动调节'),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                fontScaleLabel(scale),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: pal.colors.blueDeep,
+                ),
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Text('A', style: TextStyle(fontSize: 13, color: pal.colors.ink2)),
+            Expanded(
+              child: Slider(
+                key: const ValueKey('font-scale-slider'),
+                value: scale,
+                min: minFontScale,
+                max: maxFontScale,
+                activeColor: pal.colors.blue,
+                inactiveColor: pal.blueSoft2,
+                semanticFormatterCallback: (v) => '字体大小 ${fontScaleLabel(v)}',
+                onChanged: (v) => _slideFontScale(v, persist: false),
+                onChangeEnd: (v) => _slideFontScale(v, persist: true),
+              ),
+            ),
+            Text('A', style: TextStyle(fontSize: 20, color: pal.colors.ink2)),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _subStorage(_Pal pal) {
     return Column(
@@ -2575,33 +2835,6 @@ class _ProfilePageState extends State<ProfilePage>
           ghost: !_confirmClear,
           danger: _confirmClear,
           onTap: _clearCache,
-        ),
-        const SizedBox(height: 16),
-        _SafeNote(pal: pal, marginTop: 0, text: '危险区', textColor: Tokens.red),
-        _SafeNote(
-          pal: pal,
-          text: '清空所有账号、错题、笔记、生词和会话，访问密码保留。必须输入所有者密码，只有网站主人能操作。',
-        ),
-        const SizedBox(height: 12),
-        _Field(
-          pal: pal,
-          label: '所有者密码',
-          controller: _wipePw,
-          hint: '输入所有者密码',
-          obscure: true,
-        ),
-        _Btn(
-          pal: pal,
-          label: _wiping
-              ? '清空中…'
-              : _confirmWipe
-              ? '再点一次确认清空'
-              : '清空所有数据',
-          full: true,
-          ghost: !_confirmWipe,
-          danger: _confirmWipe,
-          enabled: !_wiping,
-          onTap: _wipeAll,
         ),
       ],
     );
@@ -2672,160 +2905,326 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  Widget _subPassword(_Pal pal) {
-    Widget group(List<Widget> children) => Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: _GlassCard(
-        radius: 20,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+  /// 账号安全：普通用户区在上（邮箱/用户名/改密码/换绑邮箱/退出登录，
+  /// 复用 auth 的 AccountPage 内嵌模式），管理员区在下单独折叠，
+  /// 普通用户不用看、也不会误碰。
+  Widget _subAccount(_Pal pal) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AccountPage(
+          key: const ValueKey('account-security'),
+          repository:
+              widget.authRepository ?? const UnavailableAuthRepository(),
+          embedded: true,
+          // 改密/换绑/退出后刷新登录态与菜单行邮箱
+          onAccountChanged: () => unawaited(_load(settings: false)),
         ),
-      ),
+        const SizedBox(height: 16),
+        _adminSection(pal),
+      ],
     );
-    Widget note(
-      String text, {
-      double marginTop = 0,
-      double marginBottom = 12,
-    }) => Padding(
-      padding: EdgeInsets.only(top: marginTop, bottom: marginBottom),
+  }
+
+  /// 管理员区：网站主人专用，默认折叠。
+  /// 展开后先验证所有者密码，验证通过才显示管理员菜单
+  /// （访问密码 → 所有者密码 → 注册开关 → 危险清空）；
+  /// 未验证时只显示验证入口。还没设所有者密码时没有可验证的
+  /// 密码，先走首次设置（访问密码 → 所有者密码），设完再验证进入。
+  Widget _adminSection(_Pal pal) {
+    Widget note(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
       child: _SafeNote(pal: pal, marginTop: 0, text: text),
     );
-    Widget gateErr(String err) => err.isEmpty
+    Widget err(String text) => text.isEmpty
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              err,
+              text,
               style: const TextStyle(fontSize: 13, color: Tokens.red),
             ),
           );
-    return Column(
+    Widget section(
+      String title,
+      List<Widget> children, {
+      bool danger = false,
+      bool first = false,
+    }) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        group([
-          _FieldLabel(pal: pal, text: '访问密码'),
-          note(
-            _pwSet
-                ? '访问密码是进站的大门钥匙：别人打开网址要先输对它才能用，告诉朋友这个密码就行。改访问密码去下面「所有者密码」那一节，只有网站主人能改。'
-                : '访问密码是进站的大门钥匙：设好后，朋友打开网址要先输这个密码，把密码告诉他们就行。去下面「所有者密码」那一节设置。',
-          ),
-        ]),
-        group([
-          _FieldLabel(pal: pal, text: '所有者密码'),
-          note(
-            _dangerSet
-                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据等管理操作必须输对它，别人不知道这个密码就动不了数据。'
-                : _pwSet
-                ? '所有者密码是网站主人的保险柜钥匙：只有网站主人知道，清空所有数据等管理操作必须输对它。'
-                : '请先设置访问密码，再设置所有者密码',
-          ),
-          if (_dangerSet)
-            _Field(
-              pal: pal,
-              label: '旧的所有者密码',
-              controller: _oldDanger,
-              hint: '输入旧密码',
-              obscure: true,
-              onChanged: (_) => setState(() => _dangerPwErr = ''),
-            ),
-          _Field(
-            pal: pal,
-            label: '${_dangerSet ? '新的所有者密码' : '所有者密码'}（至少 8 位）',
-            controller: _newDanger,
-            hint: _dangerSet ? '输入新密码' : '定一个只有网站主人知道的密码',
-            obscure: true,
-          ),
-          _Btn(
-            pal: pal,
-            label: _savingDangerPw
-                ? '保存中…'
-                : _dangerSet
-                ? '修改所有者密码'
-                : '设置所有者密码',
-            full: true,
-            enabled: !_savingDangerPw,
-            onTap: _saveDangerPw,
-          ),
-          gateErr(_dangerPwErr),
-          note('验证所有者身份后，知识库入库、删除等管理操作会获得 30 分钟授权。', marginTop: 24),
-          _Field(
-            pal: pal,
-            label: '验证所有者密码',
-            controller: _ownerVerifyPw,
-            hint: '输入所有者密码',
-            obscure: true,
-            onChanged: (_) => setState(() => _ownerVerifyErr = ''),
-          ),
-          _Btn(
-            pal: pal,
-            label: _verifyingOwner ? '验证中…' : '验证所有者身份（30 分钟）',
-            full: true,
-            enabled: !_verifyingOwner,
-            onTap: _verifyOwner,
-          ),
-          gateErr(_ownerVerifyErr),
+        if (!first) ...[
+          const SizedBox(height: 20),
+          Divider(height: 1, thickness: 1, color: pal.colors.line),
           const SizedBox(height: 16),
-          _FieldLabel(pal: pal, text: '注册开关'),
-          note(
-            _signupAllow
-                ? '只有网站主人能改。新账号注册：开着，新用户注册登录后可开通学习数据。'
-                : '只有网站主人能改。新账号注册：关着，新用户登录后开不了学习数据，已有账号不受影响。',
-          ),
-          _Field(
-            pal: pal,
-            label: '所有者密码（改这个开关要验证）',
-            controller: _signupPw,
-            hint: '输入所有者密码',
-            obscure: true,
-            onChanged: (_) => setState(() => _signupErr = ''),
-          ),
-          _Btn(
-            pal: pal,
-            label: _togglingSignup
-                ? '设置中…'
-                : _signupAllow
-                ? '关闭新账号注册'
-                : '允许新账号注册',
-            full: true,
-            enabled: !_togglingSignup,
-            onTap: _toggleSignup,
-          ),
-          gateErr(_signupErr),
-          const SizedBox(height: 16),
-          _FieldLabel(pal: pal, text: '修改访问密码'),
-          note('只有网站主人能改。访问密码是进站的大门钥匙，朋友都知道，改完记得告诉他们新密码。'),
-          _Field(
-            pal: pal,
-            label: '新访问密码（至少 8 位）',
-            controller: _newSitePw,
-            hint: '输入新访问密码',
-            obscure: true,
-          ),
-          if (_pwSet)
-            _Field(
-              pal: pal,
-              label: '所有者密码（改访问密码要验证）',
-              controller: _sitePwDanger,
-              hint: '输入所有者密码',
-              obscure: true,
-              onChanged: (_) => setState(() => _sitePwErr = ''),
+        ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: danger ? Tokens.red : pal.colors.ink,
             ),
-          _Btn(
-            pal: pal,
-            label: _savingSitePw
-                ? '保存中…'
-                : _pwSet
-                ? '修改访问密码'
-                : '设置访问密码',
-            full: true,
-            enabled: !_savingSitePw,
-            onTap: _saveSitePw,
           ),
-          gateErr(_sitePwErr),
-        ]),
+        ),
+        ...children,
       ],
+    );
+
+    Widget siteSection({bool first = false}) => section('访问密码', [
+      note(
+        !_pwLoaded
+            ? '正在读取…'
+            : _pwSet
+            ? '已设置。打开网站时要先输入它，改完记得告诉朋友新密码。'
+            : '未设置。设置后，打开网站时要先输入它。',
+      ),
+      _Field(
+        pal: pal,
+        label: '新访问密码（至少 8 位）',
+        controller: _newSitePw,
+        hint: '输入新访问密码',
+        obscure: true,
+      ),
+      if (_pwSet)
+        _Field(
+          key: const ValueKey('admin-site-owner-pw'),
+          pal: pal,
+          label: '所有者密码',
+          controller: _sitePwDanger,
+          hint: '输入所有者密码',
+          obscure: true,
+          onChanged: (_) => setState(() => _sitePwErr = ''),
+        ),
+      _Btn(
+        pal: pal,
+        label: _savingSitePw
+            ? '保存中…'
+            : _pwSet
+            ? '修改访问密码'
+            : '设置访问密码',
+        full: true,
+        enabled: !_savingSitePw,
+        onTap: _saveSitePw,
+      ),
+      err(_sitePwErr),
+    ], first: first);
+
+    Widget ownerSection({bool first = false}) => section('所有者密码', [
+      note(
+        !_pwSet
+            ? '先设置上面的访问密码，再设置所有者密码。'
+            : _dangerSet
+            ? '已设置。改完要用新密码重新验证。'
+            : '未设置。设置后，管理员菜单要用它验证进入。',
+      ),
+      if (_dangerSet)
+        _Field(
+          key: const ValueKey('admin-owner-old-pw'),
+          pal: pal,
+          label: '旧的所有者密码',
+          controller: _oldDanger,
+          hint: '输入旧密码',
+          obscure: true,
+          onChanged: (_) => setState(() => _dangerPwErr = ''),
+        ),
+      _Field(
+        key: const ValueKey('admin-owner-new-pw'),
+        pal: pal,
+        label: '${_dangerSet ? '新的所有者密码' : '所有者密码'}（至少 8 位）',
+        controller: _newDanger,
+        hint: _dangerSet ? '输入新密码' : '定一个只有你知道的密码',
+        obscure: true,
+      ),
+      _Btn(
+        pal: pal,
+        label: _savingDangerPw
+            ? '保存中…'
+            : _dangerSet
+            ? '修改所有者密码'
+            : '设置所有者密码',
+        full: true,
+        enabled: !_savingDangerPw && _pwSet,
+        onTap: _saveDangerPw,
+      ),
+      err(_dangerPwErr),
+    ], first: first);
+
+    // 未验证：只有这一个入口，菜单一项都不显示
+    Widget verifySection() => section('所有者验证', [
+      note('输入所有者密码，验证通过后显示管理员菜单（30 分钟有效）。'),
+      _Field(
+        key: const ValueKey('admin-verify-pw'),
+        pal: pal,
+        label: '所有者密码',
+        controller: _ownerVerifyPw,
+        hint: '输入所有者密码',
+        obscure: true,
+        onChanged: (_) => setState(() => _ownerVerifyErr = ''),
+      ),
+      _Btn(
+        pal: pal,
+        label: _verifyingOwner ? '验证中…' : '验证并显示管理员菜单',
+        full: true,
+        enabled: !_verifyingOwner,
+        onTap: _verifyOwner,
+      ),
+      err(_ownerVerifyErr),
+    ], first: true);
+
+    Widget signupSection() => section('注册开关', [
+      note(_signupAllow ? '现在允许新账号注册。' : '现在不允许新账号注册，已有账号不受影响。'),
+      _Field(
+        key: const ValueKey('admin-signup-pw'),
+        pal: pal,
+        label: '所有者密码',
+        controller: _signupPw,
+        hint: '输入所有者密码',
+        obscure: true,
+        onChanged: (_) => setState(() => _signupErr = ''),
+      ),
+      _Btn(
+        pal: pal,
+        label: _togglingSignup
+            ? '设置中…'
+            : _signupAllow
+            ? '关闭新账号注册'
+            : '允许新账号注册',
+        full: true,
+        enabled: !_togglingSignup,
+        onTap: _toggleSignup,
+      ),
+      err(_signupErr),
+    ]);
+
+    Widget wipeSection() => section('危险清空', [
+      note('清空所有账号、错题、笔记、生词和会话，不能恢复。访问密码保留。'),
+      _Field(
+        key: const ValueKey('admin-wipe-pw'),
+        pal: pal,
+        label: '所有者密码',
+        controller: _wipePw,
+        hint: '输入所有者密码',
+        obscure: true,
+      ),
+      _Btn(
+        pal: pal,
+        label: _wiping
+            ? '清空中…'
+            : _confirmWipe
+            ? '再点一次确认清空'
+            : '清空所有数据',
+        full: true,
+        ghost: !_confirmWipe,
+        danger: _confirmWipe,
+        enabled: !_wiping,
+        onTap: _wipeAll,
+      ),
+    ], danger: true);
+
+    final subtitle = !_dangerLoaded
+        ? '网站主人专用'
+        : !_dangerSet || (_pwLoaded && !_pwSet)
+        ? '网站主人专用，先完成设置'
+        : _ownerVerified
+        ? '已验证 · 访问密码、注册开关、清空数据'
+        : '网站主人专用，先验证所有者密码';
+
+    return _GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            label: '管理员',
+            expanded: _adminOpen,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggleAdmin,
+              child: Row(
+                children: [
+                  const _Sq(
+                    colors: _sqGray,
+                    size: 40,
+                    radius: 13,
+                    icon: Icons.admin_panel_settings_outlined,
+                    iconSize: 21,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '管理员',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: pal.colors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: pal.colors.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _adminOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: pal.colors.ink3,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_adminOpen) ...[
+            const SizedBox(height: 20),
+            if (!_dangerLoaded)
+              note('正在读取…')
+            else if (!_dangerSet || (_pwLoaded && !_pwSet)) ...[
+              // 首次设置/访问密码缺失：还没有可验证的组合，
+              // 先把缺的那道密码设好，设完再验证进入
+              if (!_pwSet) siteSection(first: true),
+              if (!_dangerSet) ownerSection(first: _pwSet),
+            ] else if (!_ownerVerified)
+              verifySection()
+            else ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '已验证，30 分钟内有效',
+                        style: TextStyle(fontSize: 13, color: pal.colors.ink2),
+                      ),
+                    ),
+                    _MiniBtn(
+                      pal: pal,
+                      label: '锁定',
+                      onTap: () => setState(_lockAdmin),
+                    ),
+                  ],
+                ),
+              ),
+              siteSection(first: true),
+              ownerSection(),
+              signupSection(),
+              wipeSection(),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -3105,13 +3504,13 @@ class _Btn extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      enabled: true,
+      enabled: enabled,
       child: GestureDetector(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         child: PressScale(
           scale: 0.96,
           child: Opacity(
-            opacity: 1,
+            opacity: enabled ? 1 : .5,
             child: Container(
               width: full ? double.infinity : null,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
@@ -3244,6 +3643,7 @@ class _Input extends StatelessWidget {
 /// .field：margin-bottom 14，标签 13/600 ink2
 class _Field extends StatelessWidget {
   const _Field({
+    super.key,
     required this.pal,
     required this.controller,
     this.label,
@@ -3354,13 +3754,11 @@ class _SafeNote extends StatelessWidget {
     this.text,
     this.child,
     this.marginTop = 10,
-    this.textColor,
   });
   final _Pal pal;
   final String? text;
   final Widget? child;
   final double marginTop;
-  final Color? textColor;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -3371,11 +3769,7 @@ class _SafeNote extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
     ),
     child: DefaultTextStyle(
-      style: TextStyle(
-        fontSize: 12,
-        height: 1.7,
-        color: textColor ?? pal.colors.ink2,
-      ),
+      style: TextStyle(fontSize: 12, height: 1.7, color: pal.colors.ink2),
       child: child ?? Text(text ?? ''),
     ),
   );

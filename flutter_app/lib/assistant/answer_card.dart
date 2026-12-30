@@ -21,17 +21,17 @@ import 'physics_parser.dart';
 
 const _ease = Cubic(0.32, 0.72, 0, 1);
 
-/// 原站 SUBJECTS 顺序（Assistant.tsx AnswerCard 内）。
-const _subjects = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治'];
+/// 全站统一学科顺序：语文、数学、英语、物理、化学、生物（其后历史、地理、政治）。
+const _subjects = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治'];
 
 /// 原站 SUBJECT_ALIASES：书名别称思想政治／道德与法治 → 政治。
 const _subjectAliases = <(String, String)>[
+  ('语文', '语文'),
   ('数学', '数学'),
+  ('英语', '英语'),
   ('物理', '物理'),
   ('化学', '化学'),
-  ('英语', '英语'),
   ('生物', '生物'),
-  ('语文', '语文'),
   ('历史', '历史'),
   ('地理', '地理'),
   ('思想政治', '政治'),
@@ -192,9 +192,16 @@ class _AnswerCardState extends State<AnswerCard> {
     final typing = turn.state == ReplyState.typing;
     // 信息来源拆分只在输出完成时（原站 !typing 才 splitWebSources）；
     // 打字机/流式中正文原样，完成后剥掉来源尾段单独成块。
-    final shownAnswer = (!streaming && !typing && message != null)
-        ? (splitWebSources(message.answer)?.body ?? turn.answer)
-        : turn.answer;
+    final split = (!streaming && !typing && message != null)
+        ? splitWebSources(message.answer)
+        : null;
+    final shownAnswer = split?.body ?? turn.answer;
+    // 原站信息来源只从正文末尾拆（Assistant.tsx:294-296）；仓储
+    // 已拆过则 message.sources 有值，历史消息没拆时用这里拆的，
+    // 不能把正文剥掉却把来源丢了。
+    final webSources = (message?.sources.isNotEmpty ?? false)
+        ? message!.sources
+        : (split?.sources ?? const <WebSource>[]);
     // 相关知识点行从正文拆出单独渲染（原站 splitKnowledge +
     // .ans-know，Assistant.tsx:158-170/354）；流式/打字机中同样拆。
     final (:body, :know) = splitKnowledge(shownAnswer);
@@ -310,13 +317,13 @@ class _AnswerCardState extends State<AnswerCard> {
                       ),
                     ),
                   // 信息来源：和参考课本同一个块样式，行显示 URL 可点新标签。
-                  if (message.sources.isNotEmpty)
+                  if (webSources.isNotEmpty)
                     _FadeUp(
                       child: _RefsBlock(
                         title: '信息来源',
                         icon: Icons.search,
                         children: [
-                          for (final source in message.sources)
+                          for (final source in webSources)
                             _RefRow(
                               url: source.url.isNotEmpty
                                   ? source.url
@@ -1071,20 +1078,16 @@ class _ActionsState extends State<_Actions> {
       runSpacing: 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _CapButton(
-          icon: Icons.copy_outlined,
-          label: '复制',
-          onTap: widget.chat.switching ? null : _copy,
-        ),
-        _CapButton(
-          icon: Icons.ios_share,
-          label: '分享',
-          onTap: widget.chat.switching ? null : _share,
-        ),
-        _CapButton(
-          icon: Icons.note_alt_outlined,
-          label: _saving ? '存入中…' : '存入错题本',
-          onTap: _saving || widget.chat.switching ? null : _saveMistake,
+        _CapButton(icon: Icons.copy_outlined, label: '复制', onTap: _copy),
+        _CapButton(icon: Icons.ios_share, label: '分享', onTap: _share),
+        Tooltip(
+          // 原站 title={`科目：${mistakeSubject}`}（Assistant.tsx:431）。
+          message: '科目：$_subject',
+          child: _CapButton(
+            icon: Icons.note_alt_outlined,
+            label: _saving ? '存入中…' : '存入错题本',
+            onTap: _saving ? null : _saveMistake,
+          ),
         ),
         // 原站 select 内联样式：12px、border bd、radius6、padding2×4、bg/ink。
         Container(
@@ -1128,7 +1131,7 @@ class _ActionsState extends State<_Actions> {
           icon: Icons.favorite_border,
           label: _fav ? '已收藏' : '收藏',
           liked: _fav,
-          onTap: _favBusy || widget.chat.switching ? null : _favToggle,
+          onTap: _favBusy ? null : _favToggle,
         ),
       ],
     );

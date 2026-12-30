@@ -35,66 +35,6 @@ class DiagnosisTextbook {
 /// 原站 KB_PDF 白名单（Kb.tsx:15-49，33 本，逐本抄 file/off/
 /// lastBookPage）。新书入库时与原站、后端白名单同步改。
 const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
-  '人教A版高中数学必修第一册': DiagnosisTextbook(
-    file: 'math-b1.pdf',
-    offset: 7,
-    lastBookPage: 259,
-  ),
-  '人教A版高中数学必修第二册': DiagnosisTextbook(
-    file: 'math-b2.pdf',
-    offset: 7,
-    lastBookPage: 270,
-  ),
-  '人教版高中物理必修第一册': DiagnosisTextbook(
-    file: 'phys-b1.pdf',
-    offset: 5,
-    lastBookPage: 127,
-  ),
-  '人教版高中物理必修第二册': DiagnosisTextbook(
-    file: 'phys-b2.pdf',
-    offset: 5,
-    lastBookPage: 107,
-  ),
-  '人教版高中物理必修第三册': DiagnosisTextbook(
-    file: 'phys-b3.pdf',
-    offset: 5,
-    lastBookPage: 137,
-  ),
-  '人教版高中化学必修第一册': DiagnosisTextbook(
-    file: 'chem-b1.pdf',
-    offset: 5,
-    lastBookPage: 129,
-  ),
-  '人教版高中化学必修第二册': DiagnosisTextbook(
-    file: 'chem-b2.pdf',
-    offset: 5,
-    lastBookPage: 129,
-  ),
-  '人教版高中生物学必修1 分子与细胞': DiagnosisTextbook(
-    file: 'bio-b1.pdf',
-    offset: 9,
-    lastBookPage: 131,
-  ),
-  '人教版高中生物学必修2 遗传与进化': DiagnosisTextbook(
-    file: 'bio-b2.pdf',
-    offset: 9,
-    lastBookPage: 126,
-  ),
-  '人教版高中英语必修第一册': DiagnosisTextbook(
-    file: 'eng-b1.pdf',
-    offset: 7,
-    lastBookPage: 126,
-  ),
-  '人教版高中英语必修第二册': DiagnosisTextbook(
-    file: 'eng-b2.pdf',
-    offset: 7,
-    lastBookPage: 115,
-  ),
-  '人教版高中英语必修第三册': DiagnosisTextbook(
-    file: 'eng-b3.pdf',
-    offset: 7,
-    lastBookPage: 118,
-  ),
   '人教版高中语文必修上册': DiagnosisTextbook(
     file: 'chin-b-shang.pdf',
     offset: 7,
@@ -120,6 +60,16 @@ const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
     offset: 5,
     lastBookPage: 114,
   ),
+  '人教A版高中数学必修第一册': DiagnosisTextbook(
+    file: 'math-b1.pdf',
+    offset: 7,
+    lastBookPage: 259,
+  ),
+  '人教A版高中数学必修第二册': DiagnosisTextbook(
+    file: 'math-b2.pdf',
+    offset: 7,
+    lastBookPage: 270,
+  ),
   '人教A版高中数学选择性必修第一册': DiagnosisTextbook(
     file: 'math-x1.pdf',
     offset: 5,
@@ -134,6 +84,21 @@ const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
     file: 'math-x3.pdf',
     offset: 5,
     lastBookPage: 147,
+  ),
+  '人教版高中英语必修第一册': DiagnosisTextbook(
+    file: 'eng-b1.pdf',
+    offset: 7,
+    lastBookPage: 126,
+  ),
+  '人教版高中英语必修第二册': DiagnosisTextbook(
+    file: 'eng-b2.pdf',
+    offset: 7,
+    lastBookPage: 115,
+  ),
+  '人教版高中英语必修第三册': DiagnosisTextbook(
+    file: 'eng-b3.pdf',
+    offset: 7,
+    lastBookPage: 118,
   ),
   '人教版高中英语选择性必修第一册': DiagnosisTextbook(
     file: 'eng-x1.pdf',
@@ -155,6 +120,21 @@ const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
     offset: 7,
     lastBookPage: 118,
   ),
+  '人教版高中物理必修第一册': DiagnosisTextbook(
+    file: 'phys-b1.pdf',
+    offset: 5,
+    lastBookPage: 127,
+  ),
+  '人教版高中物理必修第二册': DiagnosisTextbook(
+    file: 'phys-b2.pdf',
+    offset: 5,
+    lastBookPage: 107,
+  ),
+  '人教版高中物理必修第三册': DiagnosisTextbook(
+    file: 'phys-b3.pdf',
+    offset: 5,
+    lastBookPage: 137,
+  ),
   '人教版高中物理选择性必修第一册': DiagnosisTextbook(
     file: 'phys-x1.pdf',
     offset: 5,
@@ -170,6 +150,16 @@ const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
     offset: 5,
     lastBookPage: 136,
   ),
+  '人教版高中化学必修第一册': DiagnosisTextbook(
+    file: 'chem-b1.pdf',
+    offset: 5,
+    lastBookPage: 129,
+  ),
+  '人教版高中化学必修第二册': DiagnosisTextbook(
+    file: 'chem-b2.pdf',
+    offset: 5,
+    lastBookPage: 129,
+  ),
   '人教版高中化学选择性必修1 化学反应原理': DiagnosisTextbook(
     file: 'chem-x1.pdf',
     offset: 5,
@@ -184,6 +174,16 @@ const diagnosisTextbookCatalog = <String, DiagnosisTextbook>{
     file: 'chem-x3.pdf',
     offset: 5,
     lastBookPage: 154,
+  ),
+  '人教版高中生物学必修1 分子与细胞': DiagnosisTextbook(
+    file: 'bio-b1.pdf',
+    offset: 9,
+    lastBookPage: 131,
+  ),
+  '人教版高中生物学必修2 遗传与进化': DiagnosisTextbook(
+    file: 'bio-b2.pdf',
+    offset: 9,
+    lastBookPage: 126,
   ),
   '人教版高中生物学选择性必修1 稳态与调节': DiagnosisTextbook(
     file: 'bio-x1.pdf',

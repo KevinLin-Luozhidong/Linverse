@@ -224,6 +224,33 @@ class FakeSettingsRepository
   }
 }
 
+/// 正常邮箱账号假后端：账号安全区用。
+class FakeAuth extends auth.UnavailableAuthRepository {
+  auth.Account? current = (
+    email: 'student@example.org',
+    username: 'student',
+    nickname: 'Learner',
+  );
+  auth.ChangePassword? changedPassword;
+  bool? logoutAll;
+
+  @override
+  Future<auth.Account?> currentAccount() async => current;
+
+  @override
+  Future<auth.AuthResult> changePassword(auth.ChangePassword request) async {
+    changedPassword = request;
+    return (message: '密码已修改', requiresLogin: false);
+  }
+
+  @override
+  Future<auth.AuthResult> logout({required bool allDevices}) async {
+    logoutAll = allDevices;
+    current = null;
+    return (message: '已退出', requiresLogin: true);
+  }
+}
+
 InMemoryLocalStorage seededStorage([Map<String, String> extra = const {}]) {
   return InMemoryLocalStorage({
     'linverse.profileId': '1',
@@ -255,11 +282,23 @@ extension on WidgetTester {
     await settle();
   }
 
+  Future<void> enterKey(String key, String value) async {
+    final field = find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byType(TextField),
+    );
+    await ensureVisible(field);
+    await settle();
+    await enterText(field, value);
+    await settle();
+  }
+
   Future<void> openSettings(
     FakeSettingsRepository repo,
     InMemoryLocalStorage storage, {
     ProfilePreferences? prefs,
     FakePlatform? platform,
+    auth.AuthRepository? authRepository,
   }) async {
     await binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => binding.setSurfaceSize(null));
@@ -272,6 +311,7 @@ extension on WidgetTester {
             preferences: prefs ?? ProfilePreferences(),
             platform: platform ?? FakePlatform(),
             localStorage: storage,
+            authRepository: authRepository,
           ),
         ),
       ),
@@ -287,6 +327,44 @@ extension on WidgetTester {
 }
 
 void main() {
+  group('字体大小连续 scale（滑杆 0.85–1.3 + 三档快捷）', () {
+    test('旧三档与数字字符串互转，越界夹取、坏值回标准', () {
+      expect(fontScaleFromSetting('small'), 0.875);
+      expect(fontScaleFromSetting('medium'), 1.0);
+      expect(fontScaleFromSetting('large'), 1.125);
+      expect(fontScaleFromSetting('1.20'), closeTo(1.2, 0.0001));
+      expect(fontScaleFromSetting('2'), maxFontScale);
+      expect(fontScaleFromSetting('0.5'), minFontScale);
+      expect(fontScaleFromSetting('junk'), 1.0);
+      expect(fontScaleFromSetting(null), 1.0);
+      // 正好落在三档存旧档名，中间值存数字字符串且能读回
+      expect(fontScaleSettingValue(0.875), 'small');
+      expect(fontScaleSettingValue(1.0), 'medium');
+      expect(fontScaleSettingValue(1.125), 'large');
+      expect(
+        fontScaleFromSetting(fontScaleSettingValue(1.234)),
+        closeTo(1.234, 0.0001),
+      );
+      expect(fontScaleLabel(1.125), '大');
+      expect(fontScaleLabel(1.2), '120%');
+      expect(fontSizePresetOf(1.2), isNull);
+    });
+
+    test('preferences 连续 scale 夹取并通知，三档快捷同步', () {
+      final prefs = ProfilePreferences();
+      var notified = 0;
+      prefs.addListener(() => notified++);
+      prefs.setFontScale(1.2);
+      expect(prefs.fontScale, 1.2);
+      prefs.setFontScale(9);
+      expect(prefs.fontScale, maxFontScale);
+      prefs.setSize(FontSize.small);
+      expect(prefs.fontScale, 0.875);
+      expect(prefs.size, FontSize.small);
+      expect(notified, 3);
+    });
+  });
+
   group('SettingsLocal（原站 api.ts 本机逻辑）', () {
     test('custom 名称按接口地址推断', () {
       expect(
@@ -312,8 +390,8 @@ void main() {
         ),
         'Gemini',
       );
-      expect(SettingsLocal.deriveCustomName('https://example.com/v1'), '自定义');
-      expect(SettingsLocal.deriveCustomName(), '自定义');
+      expect(SettingsLocal.deriveCustomName('https://example.com/v1'), '');
+      expect(SettingsLocal.deriveCustomName(), '');
     });
 
     test('Key/模型名按账号隔离，串供应商脏数据自愈', () {
@@ -410,11 +488,11 @@ void main() {
     });
   });
 
-  testWidgets('设置菜单真实状态 + 个人资料保存 + 无自创账号设置行', (tester) async {
+  testWidgets('设置菜单真实状态 + 个人资料保存', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage({'big': 'x' * 200000});
     await tester.openSettings(repo, storage);
-    for (final text in ['小林', '智谱', '已设置', '缓存 0.2 MB']) {
+    for (final text in ['小林', '智谱', '账号安全', '缓存 0.2 MB']) {
       expect(find.text(text), findsWidgets, reason: text);
     }
     await tester.tapText('个人资料');
@@ -435,9 +513,13 @@ void main() {
     expect(find.text('多账号'), findsNothing);
     expect(find.text('在新设备恢复账号'), findsNothing);
     expect(find.text('验证并恢复'), findsNothing);
-    await tester.tapText('密码');
+    expect(find.text('密码'), findsNothing);
+    await tester.tapText('账号安全');
     expect(find.text('我的账号密码'), findsNothing);
     expect(find.text('设置账号密码'), findsNothing);
+    // 管理员默认折叠，菜单不露面
+    expect(find.text('验证并显示管理员菜单'), findsNothing);
+    expect(find.text('清空所有数据'), findsNothing);
   });
 
   testWidgets('AI 接口供应商/Key/模型列表/custom 推断/旧 Key 采用/深度提示', (tester) async {
@@ -501,15 +583,66 @@ void main() {
     await tester.tapText('字体大小');
     await tester.tapText('小');
     expect(prefs.size, FontSize.small);
-    expect(prefs.size.scale, 0.875);
+    expect(prefs.fontScale, 0.875);
+    // 点三档滑杆同步跳到档位
+    var slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('font-scale-slider')),
+    );
+    expect(slider.value, 0.875);
+    expect(slider.min, minFontScale);
+    expect(slider.max, maxFontScale);
     await tester.pump(const Duration(milliseconds: 400));
     expect(repo.settings['1']!.fontSize, 'small');
+    // 拖滑杆：连续 scale 实时生效，松手防抖持久化为数字字符串
+    await tester.drag(
+      find.byKey(const ValueKey('font-scale-slider')),
+      const Offset(140, 0),
+    );
+    await tester.settle();
+    expect(prefs.fontScale, greaterThan(0.875));
+    expect(prefs.fontScale, lessThanOrEqualTo(maxFontScale));
+    slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('font-scale-slider')),
+    );
+    expect(slider.value, closeTo(prefs.fontScale, 0.001));
+    expect(find.text(fontScaleLabel(prefs.fontScale)), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      fontScaleFromSetting(repo.settings['1']!.fontSize),
+      closeTo(prefs.fontScale, 0.001),
+    );
+    // 再点大档：滑杆与 scale 一起跳到 1.125 并存旧档名
+    await tester.tapText('大');
+    expect(prefs.fontScale, 1.125);
+    slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('font-scale-slider')),
+    );
+    expect(slider.value, 1.125);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repo.settings['1']!.fontSize, 'large');
     await tester.back();
     expect(find.text('跟随系统'), findsWidgets);
-    expect(find.text('小'), findsWidgets);
+    expect(find.text('大'), findsWidgets);
   });
 
-  testWidgets('存储真实缓存/清理 + 危险区清空', (tester) async {
+  testWidgets('后端存的连续字号重进页面恢复（菜单百分比+滑杆位置）', (tester) async {
+    final repo = FakeSettingsRepository();
+    repo.settings['1'] = const BackendSettings(
+      fontSize: '1.200',
+      aiProvider: 'custom',
+    );
+    final prefs = ProfilePreferences();
+    await tester.openSettings(repo, seededStorage(), prefs: prefs);
+    expect(prefs.fontScale, closeTo(1.2, 0.001));
+    expect(find.text('120%'), findsWidgets);
+    await tester.tapText('字体大小');
+    final slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('font-scale-slider')),
+    );
+    expect(slider.value, closeTo(1.2, 0.001));
+  });
+
+  testWidgets('存储真实缓存/清理（危险清空已移管理员区）', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage({
       'linverse.deepThink': '1',
@@ -522,13 +655,109 @@ void main() {
     await tester.tapText('再点一次确认清理');
     expect(find.text('已清理'), findsOneWidget);
     expect(storage.read('linverse.deepThink'), isNull);
-    // 清空：错密码报后端原文
-    await tester.enterHint('输入所有者密码', 'wrongpass');
+    expect(find.text('清空所有数据'), findsNothing);
+  });
+
+  testWidgets('账号安全普通区：邮箱/用户名/改密码/换绑入口/退出登录', (tester) async {
+    final repo = FakeSettingsRepository();
+    final fakeAuth = FakeAuth();
+    await tester.openSettings(repo, seededStorage(), authRepository: fakeAuth);
+    // 菜单行直接显示当前邮箱
+    expect(find.text('student@example.org'), findsWidgets);
+    await tester.tapText('账号安全');
+    for (final text in [
+      '邮箱',
+      'student@example.org',
+      '用户名',
+      'student',
+      '修改密码',
+      '修改用户名',
+      '换绑邮箱',
+      '退出登录',
+      '管理员',
+    ]) {
+      expect(find.text(text), findsWidgets, reason: text);
+    }
+    // 改密码走 auth account_page 同一套表单
+    await tester.tapText('修改密码');
+    await tester.enterHint('原密码', 'oldpass123');
+    await tester.enterHint('新密码', 'newpass123');
+    await tester.enterHint('确认密码', 'newpass123');
+    await tester.tapText('保存修改');
+    expect(find.text('密码已修改'), findsOneWidget);
+    expect(fakeAuth.changedPassword?.password, 'oldpass123');
+    expect(fakeAuth.changedPassword?.newPassword, 'newpass123');
+    expect(find.text('换绑邮箱'), findsWidgets);
+    // 退出登录要确认，退出后回未登录态
+    await tester.tapText('退出登录');
+    expect(find.text('确认退出登录？'), findsOneWidget);
+    await tester.tapText('确认退出');
+    expect(find.text('已退出'), findsOneWidget);
+    expect(find.text('请登录后管理账号。'), findsOneWidget);
+    expect(fakeAuth.logoutAll, isFalse);
+  });
+
+  testWidgets('管理员先验证才显示菜单：锁定/改所有者密码/访问密码/注册开关/危险清空', (tester) async {
+    final repo = FakeSettingsRepository();
+    final storage = seededStorage();
+    await tester.openSettings(repo, storage);
+    await tester.tapText('账号安全');
+    // 折叠时什么都不显示；展开后未验证只有验证入口
+    expect(find.text('验证并显示管理员菜单'), findsNothing);
+    await tester.tapText('管理员');
+    expect(find.text('验证并显示管理员菜单'), findsOneWidget);
+    for (final text in ['修改访问密码', '修改所有者密码', '关闭新账号注册', '清空所有数据']) {
+      expect(find.text(text), findsNothing, reason: text);
+    }
+    // 错密码进不去
+    await tester.enterKey('admin-verify-pw', 'wrongpass');
+    await tester.tapText('验证并显示管理员菜单');
+    expect(find.text('所有者密码不对，请再试一次'), findsWidgets);
+    expect(find.text('修改访问密码'), findsNothing);
+    // 对密码才显示菜单
+    await tester.enterKey('admin-verify-pw', 'ownerpass123');
+    await tester.tapText('验证并显示管理员菜单');
+    expect(find.text('所有者验证通过，管理权限 30 分钟有效'), findsOneWidget);
+    expect(storage.read('linverse.ownerToken'), 'owner-token');
+    for (final text in ['修改访问密码', '修改所有者密码', '关闭新账号注册', '清空所有数据']) {
+      expect(find.text(text), findsWidgets, reason: text);
+    }
+    // 手动锁定后菜单立刻收起，重新验证才回来
+    await tester.tapText('锁定');
+    expect(find.text('验证并显示管理员菜单'), findsOneWidget);
+    expect(find.text('修改访问密码'), findsNothing);
+    await tester.enterKey('admin-verify-pw', 'ownerpass123');
+    await tester.tapText('验证并显示管理员菜单');
+    expect(find.text('修改所有者密码'), findsWidgets);
+    // 改所有者密码：旧密码错行内报错；改对后自动锁定，要用新密码验证
+    await tester.enterKey('admin-owner-old-pw', 'wrongpass');
+    await tester.enterKey('admin-owner-new-pw', 'newownerpass1');
+    await tester.tapText('修改所有者密码');
+    expect(find.text('所有者密码不对，请再试一次'), findsWidgets);
+    await tester.enterKey('admin-owner-old-pw', 'ownerpass123');
+    await tester.tapText('修改所有者密码');
+    expect(find.text('所有者密码已修改'), findsOneWidget);
+    expect(repo.dangerPw, 'newownerpass1');
+    expect(find.text('验证并显示管理员菜单'), findsOneWidget);
+    expect(find.text('修改访问密码'), findsNothing);
+    await tester.enterKey('admin-verify-pw', 'newownerpass1');
+    await tester.tapText('验证并显示管理员菜单');
+    // 修改访问密码
+    await tester.enterHint('输入新访问密码', 'newsitepass1');
+    await tester.enterKey('admin-site-owner-pw', 'newownerpass1');
+    await tester.tapText('修改访问密码');
+    expect(find.text('访问密码已修改，记得告诉朋友新密码'), findsOneWidget);
+    // 注册开关
+    await tester.enterKey('admin-signup-pw', 'newownerpass1');
+    await tester.tapText('关闭新账号注册');
+    expect(find.text('已关闭新账号注册'), findsOneWidget);
+    expect(repo.signup, isFalse);
+    // 危险清空：错密码报后端原文，对密码清空回个人中心未登录态
+    await tester.enterKey('admin-wipe-pw', 'wrongpass');
     await tester.tapText('清空所有数据');
     await tester.tapText('再点一次确认清空');
     expect(find.text('所有者密码不对：只有本人能清空数据'), findsOneWidget);
-    // 对密码清空成功，回到个人中心未登录态
-    await tester.enterHint('输入所有者密码', 'ownerpass123');
+    await tester.enterKey('admin-wipe-pw', 'newownerpass1');
     await tester.tapText('清空所有数据');
     await tester.tapText('再点一次确认清空');
     expect(find.text('已清空，重新开始'), findsOneWidget);
@@ -539,44 +768,30 @@ void main() {
     expect(storage.read('linverse.profileIndex'), isNull);
   });
 
-  testWidgets('密码整套：所有者/验证/注册开关/访问密码', (tester) async {
-    final repo = FakeSettingsRepository();
-    final storage = seededStorage();
-    await tester.openSettings(repo, storage);
-    await tester.tapText('密码');
-    // 所有者密码：旧密码错行内报错，对则修改成功
-    await tester.enterHint('输入旧密码', 'wrongpass');
-    await tester.enterHint('输入新密码', 'newownerpass1');
-    await tester.tapText('修改所有者密码');
-    expect(find.text('所有者密码不对，请再试一次'), findsWidgets);
-    await tester.enterHint('输入旧密码', 'ownerpass123');
-    await tester.tapText('修改所有者密码');
-    expect(find.text('所有者密码已修改'), findsOneWidget);
-    expect(repo.dangerPw, 'newownerpass1');
-    // 验证所有者身份（三个同 hint 字段依次是验证/注册开关/访问密码）
-    final verifyField = find.widgetWithText(TextField, '输入所有者密码').at(0);
-    await tester.ensureVisible(verifyField);
-    await tester.enterText(verifyField, 'newownerpass1');
-    await tester.settle();
-    await tester.tapText('验证所有者身份（30 分钟）');
-    expect(find.text('所有者验证通过，管理权限 30 分钟有效'), findsOneWidget);
-    expect(storage.read('linverse.ownerToken'), 'owner-token');
-    // 注册开关
-    final signupField = find.widgetWithText(TextField, '输入所有者密码').at(1);
-    await tester.ensureVisible(signupField);
-    await tester.enterText(signupField, 'newownerpass1');
-    await tester.settle();
-    await tester.tapText('关闭新账号注册');
-    expect(find.text('已关闭新账号注册'), findsOneWidget);
-    expect(repo.signup, isFalse);
-    // 修改访问密码
-    await tester.enterHint('输入新访问密码', 'newsitepass1');
-    final siteField = find.widgetWithText(TextField, '输入所有者密码').last;
-    await tester.ensureVisible(siteField);
-    await tester.enterText(siteField, 'newownerpass1');
-    await tester.settle();
-    await tester.tapText('修改访问密码');
-    expect(find.text('访问密码已修改，记得告诉朋友新密码'), findsOneWidget);
+  testWidgets('管理员首次设置：先设访问密码再设所有者密码，设完验证进入', (tester) async {
+    final repo = FakeSettingsRepository()
+      ..sitePw = false
+      ..danger = false;
+    await tester.openSettings(repo, seededStorage());
+    await tester.tapText('账号安全');
+    await tester.tapText('管理员');
+    // 还没有所有者密码可验证，只给首次设置，不给菜单
+    expect(find.text('验证并显示管理员菜单'), findsNothing);
+    expect(find.text('设置访问密码'), findsOneWidget);
+    expect(find.text('设置所有者密码'), findsOneWidget);
+    expect(find.text('清空所有数据'), findsNothing);
+    await tester.enterHint('输入新访问密码', 'sitepass123');
+    await tester.tapText('设置访问密码');
+    expect(find.textContaining('访问密码已设置'), findsOneWidget);
+    await tester.enterKey('admin-owner-new-pw', 'ownerpass123');
+    await tester.tapText('设置所有者密码');
+    expect(find.textContaining('所有者密码已设置'), findsOneWidget);
+    // 设完不直接进菜单，用刚设的密码验证
+    expect(find.text('验证并显示管理员菜单'), findsOneWidget);
+    expect(find.text('清空所有数据'), findsNothing);
+    await tester.enterKey('admin-verify-pw', 'ownerpass123');
+    await tester.tapText('验证并显示管理员菜单');
+    expect(find.text('清空所有数据'), findsWidgets);
   });
 
   testWidgets('头像选图裁剪上传刷新 + 失败 toast', (tester) async {

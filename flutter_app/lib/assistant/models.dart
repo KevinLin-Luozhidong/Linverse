@@ -146,6 +146,17 @@ typedef WebSource = ({String title, String url});
 typedef ModelOption = ({String id, String name, String? hint});
 typedef ModelGroup = ({String label, List<ModelOption> options});
 
+/// 原站 searchAvailability + getAiKey/isZhipu 汇总（Assistant.tsx
+/// 569-605）：内置/GPT 行是否出现、内置标签、联网搜索是否可用、
+/// 哪些自填模型已填 Key（决定未填 Key 胶囊与内置提示行）。
+typedef ModelAvailability = ({
+  bool builtinAvailable,
+  String builtinLabel,
+  bool gptAvailable,
+  bool searchAvailable,
+  Set<String> keyedModels,
+});
+
 const ModelGroup builtInModels = (
   label: '内置模型',
   options: [
@@ -281,6 +292,12 @@ class AssistantToken extends AssistantEvent {
 
 /// 原站 SSE status 事件（api.ts askStream onStatus）：流式进行中
 /// 的状态文案（正在查课本/正在回答…），显示在 .ans-think 行。
+/// 后端 reset（切兜底/重生成）：已显示的半截作废，清空后等新词。
+/// 旧实现仓储吞掉 reset 且停发后续 Token，界面冻结在半截上像中断。
+class AssistantReset extends AssistantEvent {
+  const AssistantReset();
+}
+
 class AssistantStatus extends AssistantEvent {
   const AssistantStatus(this.text);
   final String text;

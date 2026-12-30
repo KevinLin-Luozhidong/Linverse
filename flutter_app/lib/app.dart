@@ -374,11 +374,13 @@ class _LinverseAppState extends State<LinverseApp> {
                     OverlayEntry(builder: (context) => gateScreen),
                   ],
                 );
-          return preferences.size == FontSize.standard
+          // 连续字号 scale（滑杆 0.85–1.3，三档为快捷点）实时生效；
+          // 标准 1.0 时不套 MediaQuery，保留系统字号缩放。
+          return preferences.fontScale == FontSize.standard.scale
               ? content
               : MediaQuery(
                   data: MediaQuery.of(context).copyWith(
-                    textScaler: TextScaler.linear(preferences.size.scale),
+                    textScaler: TextScaler.linear(preferences.fontScale),
                   ),
                   child: content,
                 );

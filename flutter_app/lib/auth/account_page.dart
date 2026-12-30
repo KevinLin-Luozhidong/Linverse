@@ -7,8 +7,23 @@ import 'auth_form.dart';
 import 'repository.dart';
 import 'validation.dart';
 
+/// 正常账号安全：邮箱 / 用户名 / 改密码 / 换绑邮箱 / 退出登录。
+///
+/// 独立路由 `/account` 用整页（横幅 + 标题）；设置页内嵌时
+/// [embedded] 为真，只渲染内容本身（设置页已有顶栏和滚动区），
+/// 两处共用同一套状态与接口，不各写一份。
+/// 改密/换绑/退出成功后经 [onAccountChanged] 通知宿主刷新登录态。
 class AccountPage extends AuthPage {
-  const AccountPage({super.key, super.repository});
+  const AccountPage({
+    super.key,
+    super.repository,
+    this.embedded = false,
+    this.onAccountChanged,
+  });
+
+  final bool embedded;
+  final VoidCallback? onAccountChanged;
+
   @override
   State<AccountPage> createState() => _AccountState();
 }
@@ -63,6 +78,7 @@ class _AccountState extends AuthState<AccountPage> {
           load();
         }
         notice = result.message;
+        widget.onAccountChanged?.call();
       },
     );
   }
@@ -181,6 +197,7 @@ class _AccountState extends AuthState<AccountPage> {
         load();
       }
       notice = result.message;
+      widget.onAccountChanged?.call();
     }, validate: false);
   }
 
@@ -397,90 +414,194 @@ class _AccountState extends AuthState<AccountPage> {
     );
   }
 
+  String get _editTitle => switch (edit!) {
+    _Edit.password => '修改密码',
+    _Edit.username => '修改用户名',
+    _Edit.email => '换绑邮箱',
+  };
+
+  List<Widget> _signedOutChildren() => [
+    if (busy) ...[
+      const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: AuthSpin()),
+      ),
+      emptyBlock('正在读取账号…'),
+    ] else ...[
+      emptyBlock(error != null ? '暂时无法读取账号。' : '请登录后管理账号。'),
+      primary('去登录', () => Navigator.pushReplacementNamed(context, '/login')),
+      if (error != null) ghost('重新读取', load),
+    ],
+  ];
+
+  List<Widget> _menuChildren(Account current) => [
+    // 整页时用户名在横幅展示，资料组只列邮箱与昵称，避免同屏重复；
+    // 内嵌设置页没有横幅，直接列邮箱 + 用户名两行，昵称不在这里管。
+    _group([
+      _row(
+        '邮箱',
+        icon: Icons.mail_outline,
+        gradient: _sqGreen,
+        value: current.email,
+      ),
+      if (widget.embedded)
+        _row(
+          '用户名',
+          icon: Icons.person_outline,
+          gradient: _sqBlue,
+          value: current.username,
+        )
+      else
+        _row(
+          '昵称',
+          icon: Icons.badge_outlined,
+          gradient: _sqOrange,
+          value: current.nickname ?? '未设置',
+        ),
+    ]),
+    _group([
+      _row(
+        '修改密码',
+        icon: Icons.lock_outline,
+        gradient: _sqBlue,
+        action: () => select(_Edit.password),
+      ),
+      _row(
+        '修改用户名',
+        icon: Icons.person_outline,
+        gradient: _sqGreen,
+        action: () => select(_Edit.username),
+      ),
+      _row(
+        '换绑邮箱',
+        icon: Icons.mail_outline,
+        gradient: _sqOrange,
+        action: () => select(_Edit.email),
+      ),
+    ]),
+    _group([
+      _row(
+        '退出登录',
+        icon: Icons.logout,
+        gradient: _sqGray,
+        action: () => logout(false),
+      ),
+      _row(
+        '退出所有设备',
+        icon: Icons.devices_outlined,
+        gradient: _sqGray,
+        action: () => logout(true),
+      ),
+    ]),
+  ];
+
+  List<Widget> _editChildren(Account current) => [
+    // 内嵌时没有整页标题，先给一行「返回 + 当前操作」，不绕回设置菜单
+    if (widget.embedded)
+      Row(
+        children: [
+          linkButton('返回', () => select(null)),
+          const SizedBox(width: 4),
+          Text(
+            _editTitle,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Tokens.palette(context).ink,
+            ),
+          ),
+        ],
+      ),
+    note(switch (edit!) {
+      _Edit.password => '修改后可能退出所有设备，需要重新登录。',
+      _Edit.username => '每 30 天可修改一次，旧名保护 90 天。修改后可能需要重新登录。',
+      _Edit.email => '换绑冷却期为 15 天，找回密码后 24 小时内受限，由后端判定。换绑后可能需要重新登录。',
+    }),
+    if (edit == _Edit.password) ...[
+      passwordField(label: '原密码'),
+      ...passwordPair(save),
+    ] else if (edit == _Edit.username) ...[
+      field(
+        'username',
+        '新用户名',
+        AutofillHints.newUsername,
+        check: validateUsername,
+        helper: '4–20 位，英文字母开头，可用数字和下划线',
+      ),
+      passwordField(label: '复核密码', submit: save),
+    ] else ...[
+      passwordField(label: '复核密码', fieldKey: passwordKey),
+      Text(
+        '旧邮箱：${current.email}',
+        style: TextStyle(fontSize: 14, color: Tokens.palette(context).ink2),
+      ),
+      sendButton(CodePurpose.oldEmail, () => send(true), label: '发送旧邮箱验证码'),
+      codeField(key: 'oldCode', label: '旧邮箱验证码'),
+      emailField(label: '新邮箱', fieldKey: emailKey),
+      sendButton(CodePurpose.newEmail, () => send(false), label: '发送新邮箱验证码'),
+      codeField(label: '新邮箱验证码', submit: save),
+    ],
+    primary('保存修改', save),
+  ];
+
+  /// 内嵌外壳：设置页已有顶栏/滚动/背景，这里只给表单本身；
+  /// 错误与成功提示的呈现与整页 screen() 一致。
+  Widget _embedded(List<Widget> children) {
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: Form(
+        key: form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            ...children,
+            if (error != null || notice != null)
+              Semantics(
+                liveRegion: true,
+                child: error != null
+                    ? Text(
+                        error!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Tokens.red,
+                          height: 1.6,
+                        ),
+                      )
+                    : note(notice!, icon: Icons.check_circle_outline),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final current = account;
     if (current == null) {
-      return screen('账号设置', '', [
-        if (busy) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: AuthSpin()),
-          ),
-          emptyBlock('正在读取账号…'),
-        ] else ...[
-          emptyBlock(error != null ? '暂时无法读取账号。' : '请登录后管理账号。'),
-          primary(
-            '去登录',
-            () => Navigator.pushReplacementNamed(context, '/login'),
-          ),
-          if (error != null) ghost('重新读取', load),
-        ],
-      ]);
+      final children = _signedOutChildren();
+      return widget.embedded
+          ? _embedded(children)
+          : screen('账号设置', '', children);
     }
     if (edit == null) {
+      final children = _menuChildren(current);
+      if (widget.embedded) return _embedded(children);
       return PopScope(
         canPop: !busy,
         child: screen(
           '账号设置',
           '管理你的个人资料和登录安全。',
-          [
-            // 用户名在横幅标题/副行展示，资料组只列邮箱与昵称，避免同屏重复
-            _group([
-              _row(
-                '邮箱',
-                icon: Icons.mail_outline,
-                gradient: _sqGreen,
-                value: current.email,
-              ),
-              _row(
-                '昵称',
-                icon: Icons.badge_outlined,
-                gradient: _sqOrange,
-                value: current.nickname ?? '未设置',
-              ),
-            ]),
-            _group([
-              _row(
-                '修改密码',
-                icon: Icons.lock_outline,
-                gradient: _sqBlue,
-                action: () => select(_Edit.password),
-              ),
-              _row(
-                '修改用户名',
-                icon: Icons.person_outline,
-                gradient: _sqGreen,
-                action: () => select(_Edit.username),
-              ),
-              _row(
-                '换绑邮箱',
-                icon: Icons.mail_outline,
-                gradient: _sqOrange,
-                action: () => select(_Edit.email),
-              ),
-            ]),
-            _group([
-              _row(
-                '退出登录',
-                icon: Icons.logout,
-                gradient: _sqGray,
-                action: () => logout(false),
-              ),
-              _row(
-                '退出所有设备',
-                icon: Icons.devices_outlined,
-                gradient: _sqGray,
-                action: () => logout(true),
-              ),
-            ]),
-          ],
+          children,
           header: _banner(current),
           bare: true,
           back: busy ? () {} : null,
         ),
       );
     }
+    final children = _editChildren(current);
+    if (widget.embedded) return _embedded(children);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
@@ -488,58 +609,7 @@ class _AccountState extends AuthState<AccountPage> {
           select(null);
         }
       },
-      child: screen(
-        switch (edit!) {
-          _Edit.password => '修改密码',
-          _Edit.username => '修改用户名',
-          _Edit.email => '换绑邮箱',
-        },
-        '',
-        [
-          note(switch (edit!) {
-            _Edit.password => '修改后可能退出所有设备，需要重新登录。',
-            _Edit.username => '每 30 天可修改一次，旧名保护 90 天。修改后可能需要重新登录。',
-            _Edit.email => '换绑冷却期为 15 天，找回密码后 24 小时内受限，由后端判定。换绑后可能需要重新登录。',
-          }),
-          if (edit == _Edit.password) ...[
-            passwordField(label: '原密码'),
-            ...passwordPair(save),
-          ] else if (edit == _Edit.username) ...[
-            field(
-              'username',
-              '新用户名',
-              AutofillHints.newUsername,
-              check: validateUsername,
-              helper: '4–20 位，英文字母开头，可用数字和下划线',
-            ),
-            passwordField(label: '复核密码', submit: save),
-          ] else ...[
-            passwordField(label: '复核密码', fieldKey: passwordKey),
-            Text(
-              '旧邮箱：${current.email}',
-              style: TextStyle(
-                fontSize: 14,
-                color: Tokens.palette(context).ink2,
-              ),
-            ),
-            sendButton(
-              CodePurpose.oldEmail,
-              () => send(true),
-              label: '发送旧邮箱验证码',
-            ),
-            codeField(key: 'oldCode', label: '旧邮箱验证码'),
-            emailField(label: '新邮箱', fieldKey: emailKey),
-            sendButton(
-              CodePurpose.newEmail,
-              () => send(false),
-              label: '发送新邮箱验证码',
-            ),
-            codeField(label: '新邮箱验证码', submit: save),
-          ],
-          primary('保存修改', save),
-        ],
-        back: () => select(null),
-      ),
+      child: screen(_editTitle, '', children, back: () => select(null)),
     );
   }
 }

@@ -243,14 +243,38 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
   int tab = 0;
 
   void _handleKey(_MathKey key) {
+    var value = widget.input.value;
+    // 原站 caretRange：输入框没聚焦且光标在开头（0,0）时按追加到末尾处理
+    // （没点过输入框就先点符号，不该插到开头）；已聚焦、光标就在开头时
+    // 照原样插在开头。聚焦与否认准本控制器的 EditableText，别认错别的框。
+    final selection = value.selection;
+    if (selection.isValid &&
+        selection.start == 0 &&
+        selection.end == 0 &&
+        value.text.isNotEmpty &&
+        !_inputFocused()) {
+      value = value.copyWith(
+        selection: TextSelection.collapsed(offset: value.text.length),
+      );
+    }
     widget.input.value = key.backspace
-        ? editSymbol(widget.input.value, '')
-        : editSymbol(widget.input.value, key.snippet, caret: key.caret);
+        ? editSymbol(value, '')
+        : editSymbol(value, key.snippet, caret: key.caret);
+  }
+
+  bool _inputFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    final editable = focusContext
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    return editable != null && identical(editable.controller, widget.input);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
+    // --fss 字号档：键面字号/SVG 键帽乘它（Text 走 MediaQuery 自动缩放，
+    // 行高与 SVG 尺寸是固定数值，须手动跟），padding/border 不乘。
+    final textScaler = MediaQuery.textScalerOf(context);
     final keys = _groups[tab].$2;
     // .math-panel：border 1 line、radius 16、bg card、padding 10/10/12、
     // shadow 0 8px 24px rgba(0,0,0,.08)
@@ -312,6 +336,8 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
                         ),
                         child: Text(
                           '×',
+                          // .math-close 字号 20px 没乘 --fss，字号档不放大它
+                          textScaler: TextScaler.noScaling,
                           style: TextStyle(fontSize: 20, color: colors.ink3),
                         ),
                       ),
@@ -326,7 +352,7 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
           for (var r = 0; r * 6 < keys.length; r++) ...[
             if (r > 0) const SizedBox(height: 6),
             SizedBox(
-              height: _rowHeight(keys, r),
+              height: _rowHeight(keys, r, textScaler),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -340,6 +366,7 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
                               ),
                               mathKey: keys[r * 6 + c],
                               colors: colors,
+                              textScaler: textScaler,
                               onPressed: () => _handleKey(keys[r * 6 + c]),
                             )
                           : const SizedBox.shrink(),
@@ -356,17 +383,20 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
 
   /// 原站 .math-key 高度 = 内容高 + padding 9×2 + border 1×2；
   /// 内容高：SVG 键帽 26、普通键 17（line-height 1）、
-  /// 超过 2 字的键 13（.math-key--sm）。整行取最高键，其余拉伸对齐，
-  /// 与 CSS grid 同高行一致（如函数组首行全是 sm 键，行高 33）。
-  double _rowHeight(List<_MathKey> keys, int row) {
+  /// 超过 2 字的键 13（.math-key--sm），三者都乘 --fss（textScaler），
+  /// padding/border 的 20 不乘。整行取最高键，其余拉伸对齐，
+  /// 与 CSS grid 同高行一致（如函数组首行全是 sm 键，标准档行高 33）。
+  double _rowHeight(List<_MathKey> keys, int row, TextScaler textScaler) {
     var content = 0.0;
     for (var c = 0; c < 6 && row * 6 + c < keys.length; c++) {
       final key = keys[row * 6 + c];
-      final h = _symbolSvgs.containsKey(key.label)
-          ? 26.0
-          : key.label.length > 2
-          ? 13.0
-          : 17.0;
+      final h = textScaler.scale(
+        _symbolSvgs.containsKey(key.label)
+            ? 26.0
+            : key.label.length > 2
+            ? 13.0
+            : 17.0,
+      );
       if (h > content) content = h;
     }
     return content + 20;
@@ -412,7 +442,7 @@ class _MathTab extends StatelessWidget {
                 name,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.normal,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.normal,
                   color: on ? colors.blueDeep : colors.ink3,
                 ),
               ),
@@ -433,11 +463,13 @@ class _MathKeyButton extends StatefulWidget {
     super.key,
     required this.mathKey,
     required this.colors,
+    required this.textScaler,
     required this.onPressed,
   });
 
   final _MathKey mathKey;
   final GlassPalette colors;
+  final TextScaler textScaler;
   final VoidCallback onPressed;
 
   @override
@@ -483,13 +515,22 @@ class _MathKeyButtonState extends State<_MathKeyButton> {
                 child: Center(
                   child: svg != null
                       ? CustomPaint(
-                          size: const Size.square(26),
+                          // .math-key-svg：26px × --fss
+                          size: Size.square(widget.textScaler.scale(26)),
                           painter: _SymbolSvgPainter(svg, colors.ink),
                         )
                       : Text(
                           key.label,
                           softWrap: false,
                           style: TextStyle(
+                            // .math-key font-family 首选 LinverseSymbols
+                            // （STIX），中文键名（分数/绝对值/向量）回退汉字字体
+                            fontFamily: 'LinverseSymbols',
+                            fontFamilyFallback: const [
+                              'NotoSansIPA',
+                              'NotoSansSC',
+                              'Roboto',
+                            ],
                             fontSize: key.label.length > 2 ? 13 : 17,
                             height: 1,
                             color: colors.ink,

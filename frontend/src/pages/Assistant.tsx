@@ -227,8 +227,8 @@ function dedupeKbRefs(refs: KbRef[]): KbRef[] {
 // 无引用、无法识别或多科冲突时返回 null（显示“请选择科目”，保存前要求选择，
 // 避免继续静默归入数学）。书名别称：思想政治／道德与法治 → 政治。
 const SUBJECT_ALIASES: [RegExp, string][] = [
-  [/数学/, '数学'], [/物理/, '物理'], [/化学/, '化学'], [/英语/, '英语'],
-  [/生物/, '生物'], [/语文/, '语文'], [/历史/, '历史'], [/地理/, '地理'],
+  [/语文/, '语文'], [/数学/, '数学'], [/英语/, '英语'], [/物理/, '物理'],
+  [/化学/, '化学'], [/生物/, '生物'], [/历史/, '历史'], [/地理/, '地理'],
   [/思想政治|道德与法治|政治/, '政治'],
 ]
 function inferMistakeSubject(refs?: KbRef[]): string | null {
@@ -263,7 +263,7 @@ const AnswerCard = memo(function AnswerCard({ text, question, profileId, thinkTe
   // （后到的引用能更新默认值，用户手选也不会被覆盖）；手选状态存在本卡片实例里，
   // 按回答身份隔离——切会话后新卡片重新推导，不沿用上一张卡片的选择。
   const [manualSubject, setManualSubject] = useState<string | null>(null)
-  const SUBJECTS = ['数学', '物理', '化学', '英语', '语文', '生物', '历史', '地理', '政治']
+  const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '政治']
   const fav = profileId ? isFav(profileId, question, text) : false
   void favTick
   // 注意：这里不能先跑 cleanLatex——它会把 \frac{a}{b} 压成 a/b，

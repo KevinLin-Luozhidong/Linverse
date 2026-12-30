@@ -3027,7 +3027,10 @@ router.post('/ask', ah(async (req, res) => {
   if (need(res, profileId, 'profileId 必填')) return;
   if (need(res, question && question.trim(), 'question 不能为空')) return;
   const started = Date.now();
-  const deadlineAt = started + MAINLINE_RETRY_CONFIG.totalBudgetMs;
+  // 模型预算从真调模型时起算（runStream/runAsk 内现算）：旧口径从
+  // 路由入口起算，关卡/KB/OCR/搜索先吃掉几十秒，GPT 失败切智谱
+  // 兜底时预算已耗尽、兜底一调就报生成异常（回答中断主因之一）。
+  // 每次调用（含兜底）各得一份完整预算；前端靠心跳+空闲超时等。
 
   // 流式 SSE 通道抽成 openStream（2026-12-10 相关性关卡用）：关卡在检索/搜索
   // 之前就要能回拒答，流式请求也得先开 SSE 再发 done；正常路径仍在下面按
@@ -3043,8 +3046,22 @@ router.post('/ask', ah(async (req, res) => {
       'X-Accel-Buffering': 'no', // 让 Vercel/代理别缓冲，词到了就往下推
     });
     sendEvent = (type, data) => {
+      if (res.writableEnded || res.destroyed) return;
       try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
     };
+    // 心跳：GPT 推理/查课本/门暂存期间几十秒无词，旧实现一个字节
+    // 都不发，代理与移动网络按空闲连接掐流，前端收到半截无 done。
+    // SSE 注释行原站与 Flutter 解析器都忽略，只保活不改协议。
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) { clearInterval(heartbeat); return; }
+      try { res.write(': ping\n\n'); } catch { clearInterval(heartbeat); }
+    }, 15000);
+    heartbeat.unref?.();
+    // 心跳是 best-effort 保活，挂监听失败绝不能抛进关卡/主流程
+    // （曾因 res 无 on 抛错被关卡 catch 误判 failed-open）。
+    res.on?.('close', () => clearInterval(heartbeat));
+    res.on?.('finish', () => clearInterval(heartbeat));
+    if (res.flushHeaders) res.flushHeaders();
     sendEvent('status', { text: statusText });
   };
 
@@ -3476,7 +3493,7 @@ router.post('/ask', ah(async (req, res) => {
         // GPT 线路不传 maxTokens（上游忽略该字段）；智谱内置按原口径。
         maxTokens: usedGpt ? undefined : (usedBuiltin ? BUILTIN_MAX_TOKENS : undefined),
         proofGuidance,
-        deadlineAt,
+        deadlineAt: Date.now() + MAINLINE_RETRY_CONFIG.totalBudgetMs,
         onToken: gateBuffer ? (t) => { gatedTokens += t; } : (t) => sendEvent('token', { text: t }),
         onStatus: (t) => sendEvent('status', { text: t }),
         onPartial: (t) => sendEvent('partial', { text: t }),
@@ -3556,7 +3573,7 @@ router.post('/ask', ah(async (req, res) => {
     sentSources: kbSentSources,
     maxTokens: usedGpt ? undefined : (usedBuiltin ? BUILTIN_MAX_TOKENS : undefined),
     proofGuidance,
-    deadlineAt,
+    deadlineAt: Date.now() + MAINLINE_RETRY_CONFIG.totalBudgetMs,
     // 多轮对话：最近 N 条历史消息（前端已截取最多 8 条）
     historyMsgs: Array.isArray(historyMsgs) ? historyMsgs : [],
     ...overrides,

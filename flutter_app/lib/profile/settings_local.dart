@@ -22,6 +22,7 @@ class SettingsLocal {
   static const _aiModels = 'linverse.aiModels';
   static const _customNameKey = 'linverse.customName';
   static const _customModelOrigin = 'linverse.aiModels.customOrigin';
+  static const _customPresetsByProfile = 'linverse.customPresetsByProfile';
   static const ownerTokenKey = 'linverse.ownerToken';
 
   // ---- 当前数据账号 ID（本机设置按它隔离；会话本身见 auth）----
@@ -194,7 +195,7 @@ class SettingsLocal {
     if (endpoint.contains('deepseek')) return 'DeepSeek';
     if (endpoint.contains('openai')) return 'OpenAI';
     if (endpoint.contains('googleapis')) return 'Gemini';
-    return '自定义';
+    return '';
   }
 
   String customName([String endpoint = '']) {
@@ -236,6 +237,17 @@ class SettingsLocal {
     final map = _stringMap(id != null ? all[id] : null);
     final stored = map[provider];
     if (stored != null && stored.isNotEmpty) {
+      // 自定义默认空白：内置 GPT/Jarvis 模型名串进来直接清掉，不预填。
+      if (provider == 'custom' &&
+          (_modelFamily(stored) == 'openai' ||
+              stored.toLowerCase().contains('jarvis'))) {
+        map.remove(provider);
+        if (id != null) {
+          all[id] = map;
+          _writeMap(_aiModelsByProfile, all);
+        }
+        return '';
+      }
       // 别家模型名串到本供应商名下是脏数据，读到清掉回建议值（原站自愈）。
       if (provider != 'custom') {
         final family = _modelFamily(stored);
@@ -302,6 +314,27 @@ class SettingsLocal {
     return base;
   }
 
+
+  // ---- 自定义多存（多个预设，默认空白不预填）----
+  List<CustomPreset> customPresets(String? pid) {
+    final id = pid ?? profileId; if (id == null) return const [];
+    final raw = _readMap(_customPresetsByProfile)[id];
+    if (raw is! List) return const [];
+    return [for (final e in raw) if (e is Map) CustomPreset.fromMap(e)];
+  }
+  String activeCustomPresetId(String? pid) {
+    final id = pid ?? profileId; if (id == null) return '';
+    final v = _readMap(_customPresetsByProfile)['$id.active'];
+    return v is String ? v : '';
+  }
+  void saveCustomPresets(String? pid, List<CustomPreset> list, String activeId) {
+    final id = pid ?? profileId; if (id == null) return;
+    final all = _readMap(_customPresetsByProfile);
+    all[id] = [for (final e in list) e.toMap()];
+    all['$id.active'] = activeId;
+    _writeMap(_customPresetsByProfile, all);
+  }
+
   bool get deepThink => storage.read('linverse.deepThink') == '1';
 
   // ---- 所有者会话（原站 getOwnerToken/setOwnerToken/clearOwnerToken）----
@@ -333,4 +366,12 @@ class SettingsLocal {
     storage.remove('linverse.model');
     clearStoredModel(pid);
   }
+}
+
+class CustomPreset {
+  const CustomPreset({required this.id, this.name='', this.endpoint='', this.model='', this.key=''});
+  final String id, name, endpoint, model, key;
+  factory CustomPreset.fromMap(Map e) => CustomPreset(id:'${e['id']??''}', name:'${e['name']??''}', endpoint:'${e['endpoint']??''}', model:'${e['model']??''}', key:'${e['key']??''}');
+  Map<String,String> toMap() => {'id':id,'name':name,'endpoint':endpoint,'model':model,'key':key};
+  CustomPreset copyWith({String? name,String? endpoint,String? model,String? key}) => CustomPreset(id:id,name:name??this.name,endpoint:endpoint??this.endpoint,model:model??this.model,key:key??this.key);
 }

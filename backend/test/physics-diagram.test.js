@@ -342,7 +342,9 @@ describe('所有问答线路的图示提示词与最终答案校验', () => {
       global.fetch = async (_url, options) => {
         request = JSON.parse(options.body);
         const result = { choices: [{ message: { content: source }, delta: { content: source } }], candidates: [{ content: { parts: [{ text: source }] } }], message: { content: source }, done: false };
-        const body = streaming ? (request.stream && route.name === 'Ollama' ? JSON.stringify(result) + '\n' : `data: ${JSON.stringify(result)}\n\ndata: [DONE]\n\n`) : JSON.stringify(result);
+        // Ollama NDJSON 真协议以 done:true 行收尾（同 SSE 的 [DONE]）；
+        // 只发 done:false 就 EOF 是断流，pumpSseStream 会判一时性中断。
+        const body = streaming ? (request.stream && route.name === 'Ollama' ? JSON.stringify(result) + '\n' + JSON.stringify({ message: { content: '' }, done: true, done_reason: 'stop' }) + '\n' : `data: ${JSON.stringify(result)}\n\ndata: [DONE]\n\n`) : JSON.stringify(result);
         return new Response(body, { status: 200 });
       };
       try {
