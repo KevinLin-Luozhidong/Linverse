@@ -2,7 +2,7 @@
 const test=require('node:test');const assert=require('node:assert');
 const {MemoryStore}=require('../src/email-auth/store');
 const {CodeService,PURPOSES}=require('../src/email-auth/codes');
-const {FakeMailer,BrevoMailer,parseFrom}=require('../src/email-auth/mailer');
+const {FakeMailer,BrevoMailer,parseFrom,templates,loginMethods}=require('../src/email-auth/mailer');
 const {EmailAuthService}=require('../src/email-auth/service');
 const {usernameError,passwordError}=require('../src/email-auth/rules');
 const {loadConfig}=require('../src/email-auth/config');
@@ -176,4 +176,14 @@ test('config：默认 Brevo，缺 BREVO_API_KEY 不启用',()=>{
   assert.ok(loadConfig(base).missing.includes('BREVO_API_KEY'));
   const ok=loadConfig({...base,BREVO_API_KEY:'k'});
   assert.equal(ok.mailer,'brevo');assert.equal(ok.enabled,true);
+});
+
+test('欢迎信登录方式自适应实际可用方式',()=>{
+  assert.deepEqual(loginMethods({email:'a@b.c'}).map(m=>m.name),['密码登录','验证码登录']);
+  assert.deepEqual(loginMethods({}).map(m=>m.name),['密码登录']);
+  assert.deepEqual(loginMethods({email:'a@b.c',hasPassword:false}).map(m=>m.name),['验证码登录']);
+  const both=templates.welcome({username:'alice_1',email:'a@b.c',registeredAt:0});
+  assert.ok(both.html.includes('两种方式登录')&&both.text.includes('· 密码登录')&&both.text.includes('· 验证码登录'));
+  const codeOnly=templates.welcome({username:'alice_1',email:'a@b.c',registeredAt:0,hasPassword:false});
+  assert.ok(codeOnly.html.includes('一种方式登录')&&!codeOnly.text.includes('密码登录')&&!codeOnly.text.includes('密码：已设置'));
 });
