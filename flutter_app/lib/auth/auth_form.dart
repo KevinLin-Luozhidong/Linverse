@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
@@ -26,7 +27,11 @@ Color authBlueSoft(BuildContext context) =>
     Tokens.palette(context).blue
         .withValues(alpha: authDark(context) ? .14 : .12);
 
-/// G2 真玻璃卡：--g2-bg 底 + blur 14 + --g2-bd 边 + 高光阴影。
+/// G2 伪玻璃卡：--g2-bg 底 + --g2-bd 边 + 高光阴影，不做 BackdropFilter。
+/// 2026-12-30 用户真机录屏：iOS Safari 键盘收起时整页撕裂卡顿——
+/// 键盘动画每帧改视口高度，大卡 blur 14 + 顶栏 blur 12 每帧重画模糊，
+/// CanvasKit 跟不上。伪玻璃底色/边/高光/noise 与真玻璃同值，只少一层
+/// 对渐变背景的模糊（原站长列表同走伪玻璃性能红线），键盘/滚动不再重画。
 class AuthGlassCard extends StatelessWidget {
   const AuthGlassCard({
     super.key,
@@ -41,7 +46,7 @@ class AuthGlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassSurface(
-      tier: GlassTier.g2,
+      tier: GlassTier.g2Pseudo,
       borderRadius: BorderRadius.circular(radius),
       padding: (padding ?? EdgeInsets.zero).add(const EdgeInsets.all(1)),
       child: child,
@@ -167,8 +172,12 @@ abstract class AuthPage extends StatefulWidget {
 }
 
 abstract class AuthState<Page extends AuthPage> extends State<Page> {
+  // 入场动画 tween 固定同一对象：每帧 new Tween 会让
+  // TweenAnimationBuilder 每次重建（倒计时每秒 setState）都重启动画判定。
+  static final _entrance = Tween<double>(begin: 0, end: 1);
   final form = GlobalKey<FormState>();
   final _inputs = <String, TextEditingController>{};
+  final _nodes = <String, FocusNode>{};
   final _visible = <String>{};
   final _remaining = <CodePurpose, int>{};
   Timer? _timer;
@@ -202,7 +211,51 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     for (final controller in _inputs.values) {
       controller.dispose();
     }
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
     super.dispose();
+  }
+
+  /// 输入框拿到焦点（点按/键盘「下一项」/自动填充）后，等键盘动画
+  /// 走完再把框滚到键盘上方；已完整可见就不动，桌面点击不跳页。
+  FocusNode _node(String key) => _nodes.putIfAbsent(key, () {
+    final node = FocusNode();
+    node.addListener(() {
+      final fieldContext = node.context;
+      if (node.hasFocus && fieldContext != null) {
+        _reveal(fieldContext);
+      }
+    });
+    return node;
+  });
+
+  void _reveal(BuildContext fieldContext) {
+    Future.delayed(const Duration(milliseconds: 280), () {
+      if (!mounted || !fieldContext.mounted) {
+        return;
+      }
+      final keyboard = MediaQuery.viewInsetsOf(fieldContext).bottom;
+      if (keyboard <= 0) {
+        return;
+      }
+      final box = fieldContext.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        final top = box.localToGlobal(Offset.zero).dy;
+        final visibleBottom = MediaQuery.sizeOf(fieldContext).height - keyboard;
+        // 框下方还要露出主按钮（间距 16 + 按钮约 46），不然填完
+        // 确认密码/验证码，按钮正好被键盘盖住一半。
+        if (top >= 64 && top + box.size.height + 76 <= visibleBottom - 16) {
+          return;
+        }
+      }
+      Scrollable.ensureVisible(
+        fieldContext,
+        alignment: .08,
+        duration: const Duration(milliseconds: 250),
+        curve: authEase,
+      );
+    });
   }
 
   void transition(VoidCallback change) {
@@ -334,6 +387,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     TextInputType? keyboard,
     VoidCallback? submit,
     GlobalKey<FormFieldState<String>>? fieldKey,
+    List<TextInputFormatter>? formatters,
   }) {
     final colors = Tokens.palette(context);
     final hidden = !_visible.contains(key);
@@ -360,6 +414,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
           child: TextFormField(
             key: fieldKey ?? ValueKey(key),
             controller: input(key),
+            focusNode: _node(key),
+            inputFormatters: formatters,
             enabled: !busy,
             autofillHints: [hint],
             obscureText: secret && hidden,
@@ -484,6 +540,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
       submit: submit,
     ),
   ];
+
+  /// 验证码框：autofillHints oneTimeCode 让系统自动填充
+  /// （Web 映射 autocomplete="one-time-code"，iOS 键盘上方直接出码），
+  /// 数字键盘 + 只收 6 位数字，粘贴/自动填充带空格也不会进框。
   Widget codeField({
     String key = 'code',
     String label = '邮箱验证码',
@@ -496,6 +556,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     check: validateCode,
     helper: '6 位数字，10 分钟内有效',
     submit: submit,
+    formatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(6),
+    ],
   );
 
   /// .btn：--blue 底白字、padding 11px 18px、圆角 12、16px 600，
@@ -796,17 +860,29 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
         ],
       ),
     );
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Scaffold(
       backgroundColor: colors.bg,
+      // 键盘不缩放整页：默认 resize 会让 Scaffold/背景光晕/玻璃卡
+      // 跟着键盘动画每帧改高重排，iOS Safari 上收起慢、页面撕裂
+      // （2026-12-30 真机录屏）。改成页面尺寸固定，键盘盖在上面，
+      // 只给滚动区加等高底部留白，表单照样能滚到键盘上方。
+      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const GlassBackground(),
+          const RepaintBoundary(child: GlassBackground()),
           SafeArea(
             child: Column(
               children: [
-                // brief-nav 式顶行：返回 icon-btn 40（按下 .88）+ 居中品牌 + 占位
-                GlassBar(
+                // brief-nav 式顶行：返回 icon-btn 40（按下 .88）+ 居中品牌 + 占位。
+                // 顶栏同走伪玻璃（--g1-bg 底 + 下边，无 BackdropFilter），
+                // 理由同 AuthGlassCard：键盘/滚动时不重画模糊。
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.bar,
+                    border: Border(bottom: BorderSide(color: colors.edge)),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
                     child: Row(
@@ -860,10 +936,16 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) => SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                      child: Center(
+                      // 底部留白 = 键盘高：最后一项（按钮）也能滚出键盘上方；
+                      // 拖动收键盘、钳制滚动防 iOS 回弹撕裂。
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 32 + keyboard),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      physics: const ClampingScrollPhysics(),
+                      child: Align(
+                        alignment: Alignment.topCenter,
                         child: TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: 1),
+                          tween: _entrance,
                           duration: const Duration(milliseconds: 250),
                           curve: authEase,
                           builder: (context, t, child) => Opacity(

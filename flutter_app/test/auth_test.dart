@@ -392,6 +392,28 @@ void main() {
     expect(find.text('请重新登录'), findsOneWidget);
     expect(find.text('去登录'), findsOneWidget);
   });
+  testWidgets('验证码框系统自动填充 oneTimeCode 且只收 6 位数字', (tester) async {
+    final fake = FakeAuth();
+    await tester.open('/login', fake);
+    await tester.tapLabel('验证码登录');
+    final field = tester.widget<TextField>(
+      find.descendant(
+        of: find.byType(TextFormField).at(1),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(field.autofillHints, contains(AutofillHints.oneTimeCode));
+    expect(field.keyboardType, TextInputType.number);
+    await tester.fill(1, '12 34-5678');
+    expect(find.text('123456'), findsOneWidget);
+    // 键盘不缩放整页（iOS 收起撕裂修复）
+    expect(
+      tester
+          .widget<Scaffold>(find.byType(Scaffold).last)
+          .resizeToAvoidBottomInset,
+      isFalse,
+    );
+  });
   for (final all in [true, false]) {
     testWidgets('退出确认 allDevices=$all', (tester) async {
       final fake = FakeAuth()..current = student;
