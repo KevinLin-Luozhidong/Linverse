@@ -2,7 +2,7 @@
 const test=require('node:test');const assert=require('node:assert');
 const {MemoryStore}=require('../src/email-auth/store');
 const {CodeService,PURPOSES}=require('../src/email-auth/codes');
-const {FakeMailer}=require('../src/email-auth/mailer');
+const {FakeMailer,BrevoMailer,parseFrom}=require('../src/email-auth/mailer');
 const {EmailAuthService}=require('../src/email-auth/service');
 const {usernameError,passwordError}=require('../src/email-auth/rules');
 const {loadConfig}=require('../src/email-auth/config');
@@ -42,7 +42,7 @@ test('默认关闭：配置缺项即 unavailable',()=>{
   assert.equal(loadConfig({}).enabled,false);
   assert.equal(loadConfig({EMAIL_AUTH_ENABLED:'1'}).enabled,false);
   assert.equal(loadConfig({EMAIL_AUTH_ENABLED:'1',SUPABASE_URL:'https://x',SUPABASE_SERVICE_ROLE_KEY:'k',
-    EMAIL_AUTH_HMAC_SECRET:'x'.repeat(32),RESEND_API_KEY:'r',EMAIL_FROM:'a@b.c'}).enabled,true);
+    EMAIL_AUTH_HMAC_SECRET:'x'.repeat(32),BREVO_API_KEY:'r',EMAIL_FROM:'a@b.c'}).enabled,true);
   assert.equal(loadConfig({EMAIL_AUTH_ENABLED:'1',SUPABASE_URL:'https://x',SUPABASE_SERVICE_ROLE_KEY:'k',
     EMAIL_AUTH_HMAC_SECRET:'x'.repeat(32),EMAIL_AUTH_MAILER:'fake',NODE_ENV:'production'}).enabled,false);
 });
@@ -150,4 +150,30 @@ test('登录限流：失败5次锁定，密码对也拒',async()=>{
   for(let i=0;i<5;i++) await assert.rejects(s.svc.loginWithPassword({identifier:'a@example.com',password:'wrong',ip:'3.3.3.3'}));
   await assert.rejects(s.svc.loginWithPassword({identifier:'a@example.com',password:'correct horse 9',ip:'3.3.3.3'}),
     e=>e.code==='throttled');
+});
+
+test('Brevo 发送器：api-key 头 + sender 解析 + 失败抛错',async()=>{
+  assert.deepEqual(parseFrom('Linverse <no-reply@mail.linverse.us.ci>'),
+    {name:'Linverse',email:'no-reply@mail.linverse.us.ci'});
+  let seen;
+  const m=new BrevoMailer({apiKey:'test-key',from:'Linverse <no-reply@mail.linverse.us.ci>',
+    fetchImpl:async(url,opts)=>{seen={url,opts};return{ok:true,json:async()=>({messageId:'x'})};}});
+  assert.deepEqual(await m.send({to:'a@example.com',subject:'s',html:'<p>h</p>',text:'t'}),{messageId:'x'});
+  assert.equal(seen.url,'https://api.brevo.com/v3/smtp/email');
+  assert.equal(seen.opts.headers['api-key'],'test-key');
+  const body=JSON.parse(seen.opts.body);
+  assert.deepEqual(body.sender,{name:'Linverse',email:'no-reply@mail.linverse.us.ci'});
+  assert.deepEqual(body.to,[{email:'a@example.com'}]);
+  assert.equal(body.htmlContent,'<p>h</p>');assert.equal(body.textContent,'t');
+  const bad=new BrevoMailer({apiKey:'k',from:'a@b.c',fetchImpl:async()=>({ok:false,status:401})});
+  await assert.rejects(bad.send({to:'a@example.com',subject:'s',html:'h',text:'t'}),/brevo_failed_401/);
+});
+test('config：默认 Brevo，缺 BREVO_API_KEY 不启用',()=>{
+  const base={EMAIL_AUTH_ENABLED:'1',SUPABASE_URL:'https://x.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY:'k',EMAIL_AUTH_HMAC_SECRET:'x'.repeat(32),
+    EMAIL_FROM:'Linverse <no-reply@mail.linverse.us.ci>'};
+  assert.equal(loadConfig(base).enabled,false);
+  assert.ok(loadConfig(base).missing.includes('BREVO_API_KEY'));
+  const ok=loadConfig({...base,BREVO_API_KEY:'k'});
+  assert.equal(ok.mailer,'brevo');assert.equal(ok.enabled,true);
 });

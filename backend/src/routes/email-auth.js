@@ -3,7 +3,7 @@ const express=require('express');
 const {loadConfig}=require('../email-auth/config');
 const {CodeService}=require('../email-auth/codes');
 const {EmailAuthService,AuthError}=require('../email-auth/service');
-const {FakeMailer,ResendMailer}=require('../email-auth/mailer');
+const {FakeMailer,ResendMailer,BrevoMailer}=require('../email-auth/mailer');
 const {SupabaseAuth}=require('../email-auth/supabaseAuth');
 const {PgStore}=require('../email-auth/store');
 const {clientIp}=require('./site');
@@ -14,7 +14,7 @@ function buildService(env=process.env){
   const {pool}=require('../db');
   return new EmailAuthService({
     store:new PgStore(pool),
-    mailer:cfg.mailer==='fake'?new FakeMailer():new ResendMailer({apiKey:cfg.resendApiKey,from:cfg.emailFrom}),
+    mailer:cfg.mailer==='fake'?new FakeMailer():cfg.mailer==='resend'?new ResendMailer({apiKey:cfg.resendApiKey,from:cfg.emailFrom}):new BrevoMailer({apiKey:cfg.brevoApiKey,from:cfg.emailFrom}),
     auth:new SupabaseAuth({url:cfg.supabaseUrl,serviceKey:cfg.supabaseServiceKey}),
     codes:null,secret:cfg.hmacSecret,
   });

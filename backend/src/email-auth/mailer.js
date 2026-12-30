@@ -1,4 +1,4 @@
-// 邮件发送抽象层：Resend 实现 + 测试假发送。默认关闭时根本不会构造发送。
+// 邮件发送抽象层：Brevo（现行，mail.linverse.us.ci 已认证）/ Resend + 测试假发送。默认关闭时根本不会构造发送。
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const templates={
   code({code,purpose}){
@@ -32,4 +32,19 @@ class ResendMailer{
     return r.json().catch(()=>({}));
   }
 }
-module.exports={templates,FakeMailer,ResendMailer};
+
+function parseFrom(from){
+  const m=String(from||'').match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  return m?{name:m[1]||'Linverse',email:m[2].trim()}:{name:'Linverse',email:String(from||'').trim()};
+}
+class BrevoMailer{
+  constructor({apiKey,from,fetchImpl=globalThis.fetch}){this.apiKey=apiKey;this.from=from;this.fetchImpl=fetchImpl;}
+  async send({to,subject,html,text}){
+    const r=await this.fetchImpl('https://api.brevo.com/v3/smtp/email',{method:'POST',
+      headers:{'api-key':this.apiKey,'Content-Type':'application/json',Accept:'application/json'},
+      body:JSON.stringify({sender:parseFrom(this.from),to:[{email:to}],subject,htmlContent:html,textContent:text})});
+    if(!r.ok) throw new Error(`brevo_failed_${r.status}`);
+    return r.json().catch(()=>({}));
+  }
+}
+module.exports={templates,FakeMailer,ResendMailer,BrevoMailer,parseFrom};

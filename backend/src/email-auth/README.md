@@ -2,18 +2,18 @@
 
 2026-12-29 实现。规格：三种登录（用户名+密码 / 邮箱+密码 / 邮箱+验证码）、
 用户名自设 4–20 字母开头、密码 ≥8、注册验邮箱后设用户名+欢迎信、
-验证码 6 位 10 分钟五用途隔离限流防枚举。架构：Supabase Auth + 后端中转 + Resend。
+验证码 6 位 10 分钟五用途隔离限流防枚举。架构：Supabase Auth + 后端中转 + Brevo（2026-12-30 改：Resend 拒绝免费域名 mail.linverse.us.ci，Brevo 已认证该域名，免费 300 封/天）。
 
 ## 默认关闭（正式站零影响）
 未设置 `EMAIL_AUTH_ENABLED=1` 或任一必需配置缺失时，`/api/email-auth/*`
 一律返回 `503 {error:"unavailable"}`，不发邮件、不碰生产数据。
 必需环境变量：`EMAIL_AUTH_ENABLED=1`、`SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、
-`EMAIL_AUTH_HMAC_SECRET`（≥32 字符）、`RESEND_API_KEY`、`EMAIL_FROM`。
+`EMAIL_AUTH_HMAC_SECRET`（≥32 字符）、`BREVO_API_KEY`、`EMAIL_FROM`（如 `Linverse <no-reply@mail.linverse.us.ci>`）。`EMAIL_AUTH_MAILER` 默认 `brevo`，可设 `resend`（需 `RESEND_API_KEY`）。
 `EMAIL_AUTH_MAILER=fake` 仅非 production 可用（测试假发送）。
 
 ## 启用前置（都待用户拍板/操作，本批未做）
-1. 发信域名与 DNS（SPF/DKIM/DMARC）拍板并配置；
-2. Resend 账号与 key、发信地址确认；
+1. ~~发信域名与 DNS~~ 已完成：Brevo 认证 mail.linverse.us.ci（DKIM/DMARC 记录已入 DNSHE，2026-12-30）；
+2. Brevo API key 创建（控制台可能先要手机号验证）并配到预览后端环境变量；
 3. 手动执行 `supabase/email-auth-migration.sql`（未执行；故意不放自动迁移目录）；
 4. Supabase Auth 设置核对（关闭公开注册直连、确认邮件策略）；
 5. 真实邮件闭环实测（注册/登录/找回各一封，含 QQ/163/126/Outlook 送达）；
@@ -22,7 +22,7 @@
 ## 模块
 - `rules.js` 用户名/密码/邮箱纯规则（与 Flutter validation.dart 对齐）
 - `config.js` 开关与配置完整性（缺项即 unavailable）
-- `mailer.js` 发送抽象：ResendMailer / FakeMailer + 三种模板（验证码/欢迎/安全通知）
+- `mailer.js` 发送抽象：BrevoMailer / ResendMailer / FakeMailer + 三种模板（验证码/欢迎/安全通知）
 - `codes.js` 验证码核心：五用途隔离、HMAC 存储、10 分钟、错 5 次作废、新码废旧码、
   核销一次性、限流（邮箱 60 秒/时 5/天 15 全用途合计，IP 时 60）
 - `store.js` MemoryStore（仅测试）/ PgStore（对应迁移 SQL，未实测连库）
@@ -51,7 +51,7 @@ change-username、change-email/old-code、change-email/new-code、change-email�
 GET me。会话 token 走请求头 `x-session-token`。
 
 ## 未通项
-- 未连真实 Supabase/Resend 实测（无 key、无发信域名拍板）；PgStore 未连库实测。
+- 未连真实 Supabase/Brevo 实测（Brevo key 未创建）；PgStore 未连库实测。预览 /api 目前转发正式后端，启用前须隔离预览后端或用户拍板在正式后端开（正式站不动令下不能直接开）。
 - 欢迎信 outbox 重试执行器、旧 profile 数据与新 UUID 业务数据衔接、附件私有化未做。
 - 人机验证+四位图形验证码按计划账号做好后再加（4.9）。
 - Flutter `EmailAuthRepository` 已接线但默认不启用（dart-define 开关）。
