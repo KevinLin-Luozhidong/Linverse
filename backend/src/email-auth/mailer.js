@@ -93,20 +93,19 @@ const templates={
   code({code,purpose}){
     const label={registration:'注册验证',login:'登录验证',recovery:'找回密码','old_email':'换绑邮箱验证（旧邮箱）','new_email':'换绑邮箱验证（新邮箱）'}[purpose]||'邮箱验证';
     return {subject:`Linverse ${label}验证码：${code}`,
-      text:`你的 Linverse ${label}验证码是 ${code}，10 分钟内有效。\n在页面里填入这 6 位数字即可。\n不是你操作？忽略这封邮件即可，你的账号不会有任何变化。Linverse 绝不会向你索要验证码或密码。\n你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。不用回复这封邮件。`,
+      text:`你的 Linverse ${label}验证码是 ${code}，10 分钟内有效。\n在页面里填入这 6 位数字即可。\n\n【如果不是你本人操作】\n如果你未曾发起此请求，可能有人正在尝试访问你的账号。请直接忽略这封邮件，验证码 10 分钟后自动失效，你的账号不会有任何变化；不要把验证码告诉任何人。如账号有异常，可用找回密码（${SITE}#/recover）通过邮箱验证码重置密码。\n安全提示：Linverse 绝不会以任何理由向你索要验证码或密码。\n\nLinverse · ${SITE}\n这是一封系统自动发送的邮件，请勿直接回复。\n你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。`,
       html:shell({tag:label,title:`确认是你本人，填入验证码`,
         intro:`有人正在 Linverse 用这个邮箱进行${label}。把下面这 6 位数字填回页面，就能继续。`,
         body:keyCard({label:`${label}验证码`,status:'10 分钟内有效',value:code,hint:'长按数字可复制 · 不要把验证码告诉任何人'})
-          +section('01','不是你本人操作？','直接忽略这封邮件即可，你的账号不会有任何变化。验证码过期后自动失效。')
-          +section('02','我们绝不会向你要验证码','Linverse 不会通过邮件、电话或聊天向你索要验证码或密码。有人向你要，就是骗子。'),
-        footer:`你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。不用回复这封邮件。`})};
+          +securityBlock({warnText:'如果你未曾发起此请求，<b style="color:'+INK+'">可能有人正在尝试访问你的账号</b>。请直接忽略这封邮件，验证码 10 分钟后自动失效，你的账号不会有任何变化；不要把验证码告诉任何人。如账号有异常，可用「找回密码」通过邮箱验证码重置密码。'}),
+        footer:richFooter({why:`你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。`})})};
   },
   welcome({username,email,registeredAt}){
     const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
     const info=[`用户名：${username}`,email?`绑定邮箱：${email}`:null,date?`注册日期：${date}`:null,
       '登录方式：密码登录（邮箱或用户名 + 密码）/ 验证码登录（绑定邮箱 + 验证码）','密码：已设置 · 出于安全原因，不在邮件中显示'].filter(Boolean).join('\n');
     return {subject:'欢迎来到 Linverse',
-      text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 两种方式登录：密码登录填邮箱或用户名加密码；验证码登录填绑定邮箱收验证码。\n\n打开 Linverse：${SITE}\n\n【如果不是你本人操作】\n如果你没有在 Linverse 注册账号，可能有人误填或冒用了你的邮箱。你可以用找回密码（${SITE}#/recover）通过邮箱验证码重置密码、接管账号；也可以忽略这封邮件，不要把任何验证码告诉别人。\n安全提示：Linverse 绝不会以任何理由向你索要验证码或密码。\n\nLinverse · ${SITE}\n这是一封系统自动发送的邮件，请勿直接回复。\n你收到这封信，是因为有人使用 ${email||'这个邮箱'} 在 Linverse 注册了账号。`,
+      text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 两种方式登录：密码登录填邮箱或用户名加密码；验证码登录填绑定邮箱收验证码。\n\n打开 Linverse：${SITE}\n\nLinverse · ${SITE}\n这是一封系统自动发送的邮件，请勿直接回复。\n你收到这封信，是因为有人使用 ${email||'这个邮箱'} 在 Linverse 注册了账号。`,
       html:shell({tag:'注册成功',title:`欢迎来到 Linverse，${username}`,
         intro:'账号已经建好，账号信息在下面，留着以后查。',
         body:accountCard({username,email,registeredAt})
@@ -114,7 +113,7 @@ const templates={
           +section('02','33 本课本都在','必修加选修共 33 本，原书可以在线看，也可以下载到手机里。')
           +section('03','查漏补缺','做几道题就能定位薄弱知识点，知道先补哪里，不用整本书重看。')
           +section('04','两种方式登录','密码登录：填邮箱或用户名，再填密码。验证码登录：填绑定邮箱，收验证码登录。忘密码时用验证码找回。')
-          +securityBlock({warnText:'如果你没有在 Linverse 注册账号，<b style="color:'+INK+'">可能有人误填或冒用了你的邮箱</b>。这个账号绑定的是你的邮箱，你可以用「找回密码」通过邮箱验证码重置密码、接管账号；也可以忽略这封邮件，不要把任何验证码告诉别人。'}),
+          +button(SITE,'打开 Linverse'),
         footer:richFooter({email,why:`你收到这封信，是因为有人使用 ${esc(email||'这个邮箱')} 在 Linverse 注册了账号。`})})};
   },
   security({event}){
