@@ -153,6 +153,64 @@ mixin _CheckinMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
+/// tabIn（styles.css .tabview）：250ms --ease，
+/// opacity 0 + translateY(8px) → 正常。只动 tab 内容，
+/// 底栏/边栏不动；旧 tab 同帧隐藏，不并排不覆盖。
+class _TabIn extends StatefulWidget {
+  const _TabIn({required this.tick, required this.child});
+  final int tick;
+  final Widget child;
+
+  @override
+  State<_TabIn> createState() => _TabInState();
+}
+
+class _TabInState extends State<_TabIn> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
+  late final Animation<double> _animation = CurvedAnimation(
+    parent: _controller,
+    curve: toolsEase,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(_TabIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 切回重播，但不换 key：子页状态（草稿/滚动）原样保留
+    if (widget.tick != oldWidget.tick) _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) => Opacity(
+        opacity: _animation.value,
+        child: Transform.translate(
+          offset: Offset(0, 8 * (1 - _animation.value)),
+          child: child,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -190,6 +248,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with _CheckinMixin {
   late AppTab _tab;
   late final Set<AppTab> _visited;
+
+  /// tabIn 重播计数：原站 .tabview display none→block 时
+  /// tabIn 动画（250ms 淡入 + 上移 8px）每次切回都重播。
+  final _tabTicks = <AppTab, int>{};
   ShellMeView _meView = ShellMeView.profile;
 
   /// 设置重置计数（原站 App.tsx settingsKey）：点「设置」递增，
@@ -245,6 +307,7 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
     final prev = _tab;
     setState(() {
       _visited.add(next);
+      if (next != prev) _tabTicks[next] = (_tabTicks[next] ?? 0) + 1;
       // 重复点个人中心 / 离开个人中心都回主页（原站 goMeView('profile')），
       // 不重挂载：回主页时 ProfilePage 靠 active 变真原地刷新统计。
       if (next == AppTab.me && prev == AppTab.me) {
@@ -328,7 +391,10 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
                                       // BackdropFilter 的重栅格不连带
                                       // 边栏/其他页整层重绘。
                                       child: RepaintBoundary(
-                                        child: _page(tab, desktop, width),
+                                        child: _TabIn(
+                                          tick: _tabTicks[tab] ?? 0,
+                                          child: _page(tab, desktop, width),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -470,11 +536,7 @@ class _TabOverlayState extends State<TabOverlay> with _CheckinMixin {
       }
       return;
     }
-    // 工具页切走不反向缩回卡片，快速淡切（原站 tabIn 量级）
-    ToolExpandTransition.suppressReverseShrink = true;
-    Timer(const Duration(milliseconds: 450), () {
-      ToolExpandTransition.suppressReverseShrink = false;
-    });
+    // 原站切 tab：旧 tabview 同帧隐藏、新 tabview tabIn 入场
     navigator.pushNamedAndRemoveUntil('/?tab=${next.name}', (r) => false);
   }
 

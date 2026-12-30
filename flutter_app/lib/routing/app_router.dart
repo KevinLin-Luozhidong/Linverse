@@ -79,253 +79,20 @@ class FadeThroughPageRoute extends PageRouteBuilder<void> {
       );
 }
 
-/// 卡片/chip 放大成目标页（重做版，2026-12-30 用户判上一版差）。
-///
-/// 上一版差在哪：480ms 太慢；克隆卡用 rect 拉伸重排版，内容被
-/// Spacer 撑成空白大卡；目标页 50% 后才淡入，前半程只有一张
-/// 空卡在涨；顶部 chip 切换时旧页还反向缩回、新页同时放大打架。
-///
-/// 重做按原站数值与手感（frontend/src/pages/Tools.tsx fly-card
-/// 150ms + styles.css --ease cubic-bezier(0.32,0.72,0,1)，
-/// panelIn 280ms）：卡片 340ms、chip 280ms 快速放大，不拖。
-/// 目标页从第一帧就在放大中的圆角窗口里（ClipPath 裁剪，
-/// 内容按最终版式、不拉伸不变形），克隆卡内容不缩放不重排、
-/// 只在原位快速淡出，卡面随窗口扩大淡掉，目标页同步显现——
-/// 是卡片本身长成页面，不是空白卡盖上去再换页。
-/// 路由不透明关闭：窗口外仍看得见工具首页/上一工具页，
-/// 返回时窗口缩回卡片原位，首页在外面等着，不闪底色。
-/// chip 互切/切 tab 时旧页不反向缩回（suppressReverseShrink），
-/// 静止垫在新窗口下面，新页长满即接管，不双向打架。
-class CardExpandPageRoute extends PageRouteBuilder<void> {
-  CardExpandPageRoute({
-    super.settings,
-    required this.data,
-    required WidgetBuilder builder,
-  }) : super(
-         opaque: false,
-         transitionDuration: Duration(milliseconds: data.fromChip ? 280 : 340),
-         reverseTransitionDuration: Duration(
-           milliseconds: data.fromChip ? 300 : 320,
-         ),
-         pageBuilder: (context, animation, secondaryAnimation) =>
-             RepaintBoundary(child: builder(context)),
-         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-           if (MediaQuery.disableAnimationsOf(context)) return child;
-           return AnimatedBuilder(
-             animation: Listenable.merge([animation, secondaryAnimation]),
-             child: child,
-             builder: (context, child) {
-               const ease = Cubic(0.32, 0.72, 0, 1); // 原站 --ease
-               final raw = animation.value.clamp(0.0, 1.0);
-               final secondary = secondaryAnimation.value;
-               // 被下一页覆盖（PDF/助手等 push 上来）：整页先淡出，
-               // 不缩回、不与新页并排。
-               if (secondary > 0) {
-                 final out = ease.transform((secondary / .45).clamp(0.0, 1.0));
-                 return Opacity(opacity: 1 - out, child: child);
-               }
-               // chip 互切/切 tab：旧页静止垫底，等新窗口长满接管，
-               // 不反向缩回与新页放大打架。
-               if (ToolExpandTransition.suppressReverseShrink &&
-                   animation.status == AnimationStatus.reverse) {
-                 return child!;
-               }
-               if (raw >= 1) return child!;
-               final t = ease.transform(raw);
-               final colors = Tokens.palette(context);
-               final size = MediaQuery.sizeOf(context);
-               final full = Offset.zero & size;
-               final rect = Rect.lerp(data.source, full, t)!;
-               final radius = (data.fromChip ? 18.0 : 28.0) * (1 - t);
-               // 克隆卡面：10%–55% 淡掉，放大过程看得见，目标页
-               // 同步透显、无空白期；内容淡得更快（前 35%），
-               // 不拉伸、不重排。
-               final surfaceOpacity =
-                   1 - ease.transform(((raw - .10) / .45).clamp(0.0, 1.0));
-               final contentOpacity =
-                   1 - ease.transform((raw / .35).clamp(0.0, 1.0));
-               final startColor = data.fromChip
-                   ? Color.alphaBlend(colors.blueSoft, colors.bg)
-                   : Color.alphaBlend(colors.card, colors.bg);
-               return Stack(
-                 fit: StackFit.expand,
-                 children: [
-                   // 目标页：最终版式，只被放大中的圆角窗口裁剪显现
-                   ClipPath(
-                     key: const ValueKey('tool-expand-clip'),
-                     clipper: _ExpandClipper(rect, radius),
-                     child: child,
-                   ),
-                   if (surfaceOpacity > 0)
-                     Positioned.fromRect(
-                       rect: rect,
-                       child: IgnorePointer(
-                         child: Opacity(
-                           opacity: surfaceOpacity.clamp(0.0, 1.0),
-                           child: Container(
-                             key: const ValueKey('tool-expand-clone'),
-                             decoration: BoxDecoration(
-                               color: startColor,
-                               border: Border.all(
-                                 color: data.fromChip
-                                     ? colors.blue
-                                     : colors.line,
-                                 width: data.fromChip ? 1.5 : 1,
-                               ),
-                               borderRadius: BorderRadius.circular(radius),
-                               boxShadow: [
-                                 BoxShadow(
-                                   color: colors.cardShadow,
-                                   offset: const Offset(0, 12),
-                                   blurRadius: 32,
-                                 ),
-                               ],
-                             ),
-                             // 内容固定原卡尺寸锚在左上，不随窗口拉伸
-                             child: OverflowBox(
-                               alignment: Alignment.topLeft,
-                               minWidth: data.source.width,
-                               maxWidth: data.source.width,
-                               minHeight: data.source.height,
-                               maxHeight: data.source.height,
-                               child: Opacity(
-                                 opacity: contentOpacity.clamp(0.0, 1.0),
-                                 child: data.fromChip
-                                     ? _chipClone(data, colors)
-                                     : _cardClone(data, colors),
-                               ),
-                             ),
-                           ),
-                         ),
-                       ),
-                     ),
-                 ],
-               );
-             },
-           );
-         },
-       );
-  final ToolExpandTransition data;
-
-  static Widget _chipClone(ToolExpandTransition data, GlassPalette colors) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LineIcon(data.icon, size: 14, color: colors.blueDeep),
-            const SizedBox(width: 6),
-            Text(
-              data.name,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: colors.blueDeep,
-                height: 1.2,
-                decoration: TextDecoration.none,
-                fontFamily: 'NotoSansSC',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static Widget _cardClone(ToolExpandTransition data, GlassPalette colors) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(25, 31, 25, 27),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: data.gradient,
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Center(
-              child: LineIcon(data.icon, size: 30, color: Colors.white),
-            ),
-          ),
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.only(top: 24, bottom: 8),
-            child: Text(
-              data.name,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: colors.ink,
-                height: 1.2,
-                decoration: TextDecoration.none,
-                fontFamily: 'NotoSansSC',
-              ),
-            ),
-          ),
-          Text(
-            data.desc,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              color: colors.ink2,
-              height: 1.7,
-              decoration: TextDecoration.none,
-              fontFamily: 'NotoSansSC',
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 18),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  data.count,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: colors.blueDeep,
-                    decoration: TextDecoration.none,
-                    fontFamily: 'NotoSansSC',
-                  ),
-                ),
-                const SizedBox(width: 4),
-                LineIcon(LineIconName.chev, size: 16, color: colors.blueDeep),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 放大窗口裁剪：目标页只在 rect 圆角矩形内可见，
-/// rect 从卡片/chip 位置长到全屏，圆角同步收掉。
-class _ExpandClipper extends CustomClipper<Path> {
-  const _ExpandClipper(this.rect, this.radius);
-  final Rect rect;
-  final double radius;
-
-  @override
-  Path getClip(Size size) => Path()
-    ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
-
-  @override
-  bool shouldReclip(_ExpandClipper old) =>
-      old.rect != rect || old.radius != radius;
+/// 瞬间切换路由：原站 tab/工具工作区是 display 显隐，没有路由
+/// 转场——动效在页内（tabIn 250ms / panelIn 280ms / fly-card
+/// 150ms）。旧页同帧消失、新页同帧出现，不淡出不覆盖。
+class InstantPageRoute extends PageRouteBuilder<void> {
+  InstantPageRoute({super.settings, required WidgetBuilder builder})
+    : super(
+        opaque: true,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            RepaintBoundary(child: builder(context)),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+            child,
+      );
 }
 
 abstract final class AppRouter {
@@ -449,7 +216,7 @@ abstract final class AppRouter {
     final arguments = settings.arguments;
     final recent = arguments is List<String>
         ? arguments
-        : arguments is ToolExpandTransition
+        : arguments is ToolFlyTransition
         ? arguments.recentTitles
         : <String>[];
     final auth = identical(repository, const UnavailableAuthRepository())
@@ -500,9 +267,12 @@ abstract final class AppRouter {
           children: [
             SafeArea(bottom: false, child: ToolsWorkspaceBar(active: target)),
             Expanded(
-              child: target == 'dict'
-                  ? DictionaryPage(repository: dictionaryRepository)
-                  : KbPage(repository: kbRepository, recentTitles: recent),
+              // panelIn 只动面板，顶栏 chip 栏不动（原站同款）
+              child: ToolPanelIn(
+                child: target == 'dict'
+                    ? DictionaryPage(repository: dictionaryRepository)
+                    : KbPage(repository: kbRepository, recentTitles: recent),
+              ),
             ),
             Padding(
               padding: EdgeInsets.only(
@@ -581,12 +351,22 @@ abstract final class AppRouter {
         platform: platform,
       ),
     };
-    if (arguments is ToolExpandTransition && tools.contains(target)) {
-      return CardExpandPageRoute(
+    // 工具工作区与主 tab：原站 display 显隐瞬间切换，动效在页内
+    // （panelIn/fly-card/tabIn）；查漏卡片不飞（原站切 tab）。
+    if (tools.contains(target)) {
+      final fly = arguments is ToolFlyTransition && target != 'diagnosis'
+          ? arguments
+          : null;
+      return InstantPageRoute(
         settings: settings,
-        data: arguments,
-        builder: page,
+        builder: (context) => fly == null
+            ? page(context)
+            : ToolFlyOverlay(data: fly, child: page(context)),
       );
+    }
+    if (const {'assistant', 'tools', 'me'}.contains(target) &&
+        arguments is! AssistantFavorite) {
+      return InstantPageRoute(settings: settings, builder: page);
     }
     return FadeThroughPageRoute(settings: settings, builder: page);
   }

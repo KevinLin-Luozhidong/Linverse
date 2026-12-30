@@ -3,7 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/routing/app_router.dart';
 import 'package:linverse_app/shell/app_shell.dart';
 import 'package:linverse_app/tools/tools_home.dart'
-    show LineIconName, ToolExpandTransition;
+    show
+        LineIconName,
+        MiniChip,
+        ToolChipRegistry,
+        ToolFlyOverlay,
+        ToolFlyTransition,
+        ToolPanelIn,
+        ToolsWorkspaceBar;
 
 void main() {
   testWidgets('转场 fade-through 不横移重叠', (tester) async {
@@ -29,7 +36,7 @@ void main() {
     expect(find.text('新页'), findsOneWidget);
   });
 
-  testWidgets('卡片放大重做：340ms 窗口放大、目标页同步显现不拉伸', (tester) async {
+  testWidgets('点卡原站时序：工作区立刻出现、克隆卡缩小飞进 chip', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -40,122 +47,85 @@ void main() {
         home: const Scaffold(body: Text('工具首页')),
       ),
     );
-    const source = Rect.fromLTWH(20, 120, 266, 300);
+    const source = Rect.fromLTWH(20, 105, 266, 300);
     nav.currentState!.push(
-      CardExpandPageRoute(
-        data: const ToolExpandTransition(
-          source: source,
-          id: 'mistakes',
-          name: '错题本',
-          desc: '拍照收录错题',
-          icon: LineIconName.notebook,
-          gradient: [Color(0xff3b82f6), Color(0xff60a5fa)],
-          count: '0 道错题',
-          fromChip: false,
+      InstantPageRoute(
+        builder: (_) => const Scaffold(
+          body: ToolFlyOverlay(
+            data: ToolFlyTransition(
+              source: source,
+              id: 'mistakes',
+              name: '错题本',
+              desc: '拍照收录错题',
+              icon: LineIconName.notebook,
+              gradient: [Color(0xff3b82f6), Color(0xff60a5fa)],
+              count: '3 道错题',
+            ),
+            child: Column(
+              children: [
+                ToolsWorkspaceBar(active: 'mistakes'),
+                Expanded(child: ToolPanelIn(child: Text('错题页'))),
+              ],
+            ),
+          ),
         ),
-        builder: (_) => const Scaffold(body: Text('错题页')),
       ),
     );
+    // 同一帧工作区已出现（原站 display 显隐，无路由转场）
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    final clone = find.byKey(const ValueKey('tool-expand-clone'));
-    expect(clone, findsOneWidget);
-    // 目标页第一帧起就在放大窗口里，不是后半程才出现
-    expect(find.byKey(const ValueKey('tool-expand-clip')), findsOneWidget);
     expect(find.text('错题页'), findsOneWidget);
-    final mid = tester.getRect(clone);
-    // 已离开卡位在放大，但还没铺满全屏
-    expect(mid.width, greaterThan(source.width));
-    expect(mid.width, lessThan(390));
-    expect(mid.left, lessThan(source.left));
-    await tester.pumpAndSettle();
-    expect(clone, findsNothing);
-    expect(find.text('错题页'), findsOneWidget);
-    // 返回反向缩回
+    expect(find.byType(MiniChip), findsWidgets);
+    // 克隆卡先停原位
+    await tester.pump();
+    final fly = find.byKey(const ValueKey('tool-fly-card'));
+    expect(fly, findsOneWidget);
+    expect(tester.getRect(fly), source);
+    // 150ms 缩小飞向 chip：中途已变小、向左上移动
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 80));
+    final mid = tester.getRect(fly);
+    expect(mid.width, lessThan(source.width));
+    expect(mid.height, lessThan(source.height));
+    expect(mid.top, lessThan(source.top));
+    // 飞到 chip 位置后移除（220ms 兜底内）
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(fly, findsNothing);
+    expect(ToolChipRegistry.rectOf('mistakes'), isNotNull);
+    // 返回瞬间回首页（原站无反向动画）
     nav.currentState!.pop();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    // 窗口先缩，克隆卡面后段才淡回（与进入对称）
-    expect(find.byKey(const ValueKey('tool-expand-clip')), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(clone, findsOneWidget);
-    await tester.pumpAndSettle();
     expect(find.text('工具首页'), findsOneWidget);
+    expect(find.text('错题页'), findsNothing);
   });
 
-  testWidgets('顶部 chip 放大：280ms 小胶囊放大成整页', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final nav = GlobalKey<NavigatorState>();
+  testWidgets('panelIn 原站数值：280ms 右移 28px 淡入', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: nav,
-        home: const Scaffold(body: Text('错题页')),
-      ),
-    );
-    nav.currentState!.pushReplacement(
-      CardExpandPageRoute(
-        data: const ToolExpandTransition(
-          source: Rect.fromLTWH(120, 52, 92, 34),
-          id: 'notes',
-          name: '笔记本',
-          desc: '',
-          icon: LineIconName.edit,
-          gradient: [Color(0xff22c55e), Color(0xff4ade80)],
-          count: '',
-          fromChip: true,
-        ),
-        builder: (_) => const Scaffold(body: Text('笔记页')),
+      const MaterialApp(
+        home: Scaffold(body: ToolPanelIn(child: Text('面板'))),
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 90));
-    final clone = find.byKey(const ValueKey('tool-expand-clone'));
-    expect(clone, findsOneWidget);
-    expect(tester.getRect(clone).width, greaterThan(92));
-    await tester.pumpAndSettle();
-    expect(find.text('笔记页'), findsOneWidget);
-  });
-
-  testWidgets('chip 互切旧页不反向缩回', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    addTearDown(() => ToolExpandTransition.suppressReverseShrink = false);
-    final nav = GlobalKey<NavigatorState>();
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: nav,
-        home: const Scaffold(body: Text('工具首页')),
-      ),
+    var opacity = tester.widget<Opacity>(
+      find.ancestor(of: find.text('面板'), matching: find.byType(Opacity)),
     );
-    nav.currentState!.push(
-      CardExpandPageRoute(
-        data: const ToolExpandTransition(
-          source: Rect.fromLTWH(20, 120, 266, 300),
-          id: 'mistakes',
-          name: '错题本',
-          desc: '',
-          icon: LineIconName.notebook,
-          gradient: [Color(0xff3b82f6), Color(0xff60a5fa)],
-          count: '',
-          fromChip: false,
-        ),
-        builder: (_) => const Scaffold(body: Text('错题页')),
-      ),
+    expect(opacity.opacity, 0);
+    await tester.pump(const Duration(milliseconds: 140));
+    opacity = tester.widget<Opacity>(
+      find.ancestor(of: find.text('面板'), matching: find.byType(Opacity)),
     );
-    await tester.pumpAndSettle();
-    ToolExpandTransition.suppressReverseShrink = true;
-    nav.currentState!.pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    // 静止垫底：无克隆卡缩回、无裁剪窗口
-    expect(find.byKey(const ValueKey('tool-expand-clone')), findsNothing);
-    expect(find.byKey(const ValueKey('tool-expand-clip')), findsNothing);
-    expect(find.text('错题页'), findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(find.text('工具首页'), findsOneWidget);
+    expect(opacity.opacity, greaterThan(0.5));
+    expect(opacity.opacity, lessThan(1));
+    final transform = tester.widget<Transform>(
+      find.ancestor(of: find.text('面板'), matching: find.byType(Transform)),
+    );
+    final dx = transform.transform.getTranslation().x;
+    expect(dx, greaterThan(0));
+    expect(dx, lessThan(28));
+    await tester.pump(const Duration(milliseconds: 160));
+    opacity = tester.widget<Opacity>(
+      find.ancestor(of: find.text('面板'), matching: find.byType(Opacity)),
+    );
+    expect(opacity.opacity, 1);
   });
 
   test('tab 参数解析', () {

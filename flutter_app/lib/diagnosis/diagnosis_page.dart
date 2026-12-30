@@ -10,7 +10,7 @@ import '../profile/settings_local.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
-import '../tools/tools_home.dart' show ToolsWorkspaceBar;
+import '../tools/tools_home.dart' show ToolPanelIn, ToolsWorkspaceBar;
 import 'explain.dart';
 import 'repository.dart';
 import 'textbook.dart';
@@ -472,34 +472,41 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                     onBeforeSwitch: _confirmSwitch,
                   ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _head(colors),
-                                ...switch (phase) {
-                                  _Phase.pick => _pick(colors),
-                                  _Phase.quiz => _quiz(colors),
-                                  _Phase.result => _result(colors),
-                                },
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 28),
-                                  child: Text(
-                                    '知识点与题目来源：xiaoyang111222/cn-math-taxonomy（CC BY-NC 4.0）',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.ink3,
+                    child: ToolPanelIn(
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                32,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _head(colors),
+                                  ...switch (phase) {
+                                    _Phase.pick => _pick(colors),
+                                    _Phase.quiz => _quiz(colors),
+                                    _Phase.result => _result(colors),
+                                  },
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 28),
+                                    child: Text(
+                                      '知识点与题目来源：xiaoyang111222/cn-math-taxonomy（CC BY-NC 4.0）',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.ink3,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

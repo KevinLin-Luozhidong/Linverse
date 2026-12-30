@@ -347,43 +347,50 @@ class MiniChip extends StatelessWidget {
     return Pressable(
       scale: .94,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: toolsEase,
-        padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
+      // 原站 .mini-chip transition 只含 transform/border-color/color：
+      // 底色瞬间切换，边框与字色 200ms 过渡。
+      child: Container(
         decoration: BoxDecoration(
           color: active ? colors.blueSoft : colors.card,
-          border: Border.all(
-            color: active ? colors.blue : colors.edge,
-            width: 1.5,
-          ),
           borderRadius: BorderRadius.circular(18),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              TweenAnimationBuilder<Color?>(
-                tween: ColorTween(end: fg),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: toolsEase,
+          padding: const EdgeInsets.fromLTRB(12, 7, 14, 7),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: active ? colors.blue : colors.edge,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: fg),
+                  duration: const Duration(milliseconds: 200),
+                  curve: toolsEase,
+                  builder: (_, color, _) =>
+                      LineIcon(icon!, size: iconSize, color: color),
+                ),
+                const SizedBox(width: 6),
+              ],
+              AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 200),
                 curve: toolsEase,
-                builder: (_, color, _) =>
-                    LineIcon(icon!, size: iconSize, color: color),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                  height: 1.2,
+                ),
+                child: Text(label),
               ),
-              const SizedBox(width: 6),
             ],
-            AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 200),
-              curve: toolsEase,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: fg,
-                height: 1.2,
-              ),
-              child: Text(label),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -791,12 +798,14 @@ const _tools = [
   ]),
 ];
 
-/// 卡片/chip 放大转场数据：点哪张卡（或顶部哪个 chip），
-/// 就从它当时在屏幕上的位置大小开始放大成目标页（FLIP）。
-/// 原站 fly-card 是卡片缩小飞入 chip（150ms）；用户 2026-12-30
-/// 明确要反过来：卡片放大到另外的界面、苹果般丝滑。
-class ToolExpandTransition {
-  const ToolExpandTransition({
+/// 原站 fly-card 转场数据（Tools.tsx pick + styles.css .fly-card，
+/// 2026-12-30 逐帧校对原站后按原样复刻，取代此前的卡片放大版）：
+/// 点卡片那一帧工作区立刻出现（顶栏 chip 已高亮、面板 panelIn
+/// 280ms 从右 28px 滑入淡入），克隆卡停在原位两帧后 150ms
+/// 缩小飞进左上角对应 chip（translate + scaleX/scaleY 不等比，
+/// transform-origin 左上），飞到即移除。不是卡片放大成页。
+class ToolFlyTransition {
+  const ToolFlyTransition({
     required this.source,
     required this.id,
     required this.name,
@@ -804,7 +813,6 @@ class ToolExpandTransition {
     required this.icon,
     required this.gradient,
     required this.count,
-    required this.fromChip,
     this.recentTitles = const [],
   });
   final Rect source;
@@ -814,13 +822,257 @@ class ToolExpandTransition {
   final LineIconName icon;
   final List<Color> gradient;
   final String count;
-  final bool fromChip;
   final List<String> recentTitles;
+}
 
-  /// chip 互切/切 tab 前置 true：旧工具页不反向缩回，
-  /// 静止垫在新页放大窗口下面，避免双向动画打架；
-  /// 切换方负责约 450ms 后复位，正常返回仍缩回卡片。
-  static bool suppressReverseShrink = false;
+/// panelIn（styles.css .tool-panel-in）：280ms --ease，
+/// opacity 0 + translateX(28px) → 正常。点卡进工作区、顶部
+/// chip 互切、点当前 chip 都重播这一条；顶栏本身不动。
+class ToolPanelIn extends StatefulWidget {
+  const ToolPanelIn({super.key, this.tick = 0, required this.child});
+
+  /// tick 变化重播动画（点当前 chip），子页不重挂、滚动保留。
+  final int tick;
+  final Widget child;
+
+  @override
+  State<ToolPanelIn> createState() => _ToolPanelInState();
+}
+
+class _ToolPanelInState extends State<ToolPanelIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+  late final Animation<double> _animation = CurvedAnimation(
+    parent: _controller,
+    curve: toolsEase,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(ToolPanelIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tick != oldWidget.tick) _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) => Opacity(
+        opacity: _animation.value,
+        child: Transform.translate(
+          offset: Offset(28 * (1 - _animation.value), 0),
+          child: child,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// 工作区顶栏 chip 的全局位置登记：fly-card 挂载后量目标 chip
+/// 位置（原站 useLayoutEffect 里 chipRefs 量 rect）。
+abstract final class ToolChipRegistry {
+  static final _keys = <String, GlobalKey>{};
+  static void register(String id, GlobalKey key) => _keys[id] = key;
+  static void unregister(String id, GlobalKey key) {
+    if (_keys[id] == key) _keys.remove(id);
+  }
+
+  static Rect? rectOf(String id) {
+    final key = _keys[id];
+    return key == null ? null : _globalRect(key);
+  }
+}
+
+/// fly-card 克隆卡：fixed 定位在原卡片位置，量到 chip 后下一帧
+/// 开始 150ms 缩小飞入，结束移除；220ms 兜底清理（原站同款）。
+class ToolFlyOverlay extends StatefulWidget {
+  const ToolFlyOverlay({super.key, required this.data, required this.child});
+  final ToolFlyTransition data;
+  final Widget child;
+
+  @override
+  State<ToolFlyOverlay> createState() => _ToolFlyOverlayState();
+}
+
+class _ToolFlyOverlayState extends State<ToolFlyOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+  );
+  OverlayEntry? _entry;
+  Rect? _target;
+  Timer? _cleanup;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  void _start() {
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+    final target = ToolChipRegistry.rectOf(widget.data.id);
+    if (target == null) return; // 原站量不到 chip 直接不飞
+    _target = target;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    _entry = OverlayEntry(builder: (_) => _clone());
+    overlay.insert(_entry!);
+    // 原站克隆卡先摆原位、下一帧设 transform 触发过渡
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.forward();
+    });
+    _cleanup = Timer(const Duration(milliseconds: 220), _remove);
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _remove();
+    });
+  }
+
+  void _remove() {
+    _cleanup?.cancel();
+    _entry?.remove();
+    _entry = null;
+  }
+
+  @override
+  void dispose() {
+    _remove();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _clone() {
+    final data = widget.data;
+    final colors = Tokens.palette(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = toolsEase.transform(_controller.value);
+        final target = _target!;
+        final dx = (target.left - data.source.left) * t;
+        final dy = (target.top - data.source.top) * t;
+        final sx = 1 + (target.width / data.source.width - 1) * t;
+        final sy = 1 + (target.height / data.source.height - 1) * t;
+        return Positioned(
+          left: data.source.left,
+          top: data.source.top,
+          width: data.source.width,
+          height: data.source.height,
+          child: IgnorePointer(
+            child: Transform(
+              alignment: Alignment.topLeft,
+              transform: Matrix4.identity()
+                ..translateByDouble(dx, dy, 0, 1)
+                ..scaleByDouble(sx, sy, 1, 1),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Container(
+        key: const ValueKey('tool-fly-card'),
+        padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border.all(color: colors.line),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: data.gradient,
+                ),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Center(
+                child: LineIcon(data.icon, size: 30, color: Colors.white),
+              ),
+            ),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.only(top: 24, bottom: 8),
+              child: Text(
+                data.name,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: colors.ink,
+                  height: 1.2,
+                  decoration: TextDecoration.none,
+                  fontFamily: 'NotoSansSC',
+                ),
+              ),
+            ),
+            Text(
+              data.desc,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14,
+                color: colors.ink2,
+                height: 1.7,
+                decoration: TextDecoration.none,
+                fontFamily: 'NotoSansSC',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    data.count,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: colors.blueDeep,
+                      decoration: TextDecoration.none,
+                      fontFamily: 'NotoSansSC',
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  LineIcon(LineIconName.chev, size: 16, color: colors.blueDeep),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 Rect? _globalRect(GlobalKey key) {
@@ -911,7 +1163,7 @@ class _ToolsHomeState extends State<ToolsHome> {
       '/?tab=tools&tool=${tool.id}',
       arguments: rect == null
           ? (tool.id == 'kb' ? widget.recentTitles : null)
-          : ToolExpandTransition(
+          : ToolFlyTransition(
               source: rect,
               id: tool.id,
               name: tool.name,
@@ -919,7 +1171,6 @@ class _ToolsHomeState extends State<ToolsHome> {
               icon: tool.icon,
               gradient: tool.gradient,
               count: countText(tool.id),
-              fromChip: false,
               recentTitles: widget.recentTitles,
             ),
     );
@@ -1228,6 +1479,9 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
   @override
   void initState() {
     super.initState();
+    for (final entry in _chipKeys.entries) {
+      ToolChipRegistry.register(entry.key, entry.value);
+    }
     // 窄屏五 chip 横滑装不下：进页把当前 chip 滚入可见区，
     // 高亮态第一眼可见（只在挂载时滚，不抢用户后续横滑）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1243,33 +1497,22 @@ class _ToolsWorkspaceBarState extends State<ToolsWorkspaceBar> {
     });
   }
 
+  @override
+  void dispose() {
+    for (final entry in _chipKeys.entries) {
+      ToolChipRegistry.unregister(entry.key, entry.value);
+    }
+    super.dispose();
+  }
+
   Future<void> _switchTo(String id) async {
     final navigator = Navigator.of(context);
     final confirm = widget.onBeforeSwitch;
     if (confirm != null && !await confirm(id)) return;
     if (mounted) {
-      final rect = _globalRect(_chipKeys[id]!);
-      final tool = _tools.firstWhere((t) => t.id == id);
-      // 旧页静止垫底、新 chip 窗口放大接管，不双向打架
-      ToolExpandTransition.suppressReverseShrink = true;
-      Timer(const Duration(milliseconds: 450), () {
-        ToolExpandTransition.suppressReverseShrink = false;
-      });
-      navigator.pushReplacementNamed(
-        '/?tab=tools&tool=$id',
-        arguments: rect == null
-            ? null
-            : ToolExpandTransition(
-                source: rect,
-                id: tool.id,
-                name: tool.name,
-                desc: tool.desc,
-                icon: tool.icon,
-                gradient: tool.gradient,
-                count: '',
-                fromChip: true,
-              ),
-      );
+      // 原站 chip 互切：旧面板瞬间隐藏、新面板 panelIn 重播，
+      // 顶栏不动、没有飞卡也没有放大（Tools.tsx goTool）。
+      navigator.pushReplacementNamed('/?tab=tools&tool=$id');
     }
   }
 

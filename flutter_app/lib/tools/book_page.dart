@@ -13,8 +13,8 @@ import 'repository.dart';
 import 'tools_home.dart';
 
 /// 工具工作区（Tools.tsx 工作区 + Mistakes.tsx / Notes.tsx）。
-/// 原站工具常驻挂载、FLIP 飞入 mini-chip；现有路由是整页 push，
-/// 这里复刻 mini-chip 切换栏 + panelIn 滑入，FLIP 飞行登记 P1。
+/// 原站工具常驻挂载、卡片缩小飞入 mini-chip（fly-card 150ms）；
+/// 路由瞬间切换 + 页内 panelIn/fly-card 复刻原站时序。
 class BookPage extends StatefulWidget {
   const BookPage({
     super.key,
@@ -1144,18 +1144,9 @@ class _BookPageState extends State<BookPage> {
                             MediaQuery.sizeOf(context).width,
                           ),
                         ),
-                        child: TweenAnimationBuilder<double>(
-                          key: ValueKey(panelTick),
-                          tween: Tween(begin: 0, end: 1),
-                          duration: const Duration(milliseconds: 250),
-                          curve: toolsEase,
-                          builder: (context, t, child) => Opacity(
-                            opacity: t,
-                            child: Transform.translate(
-                              offset: Offset(0, 8 * (1 - t)),
-                              child: child,
-                            ),
-                          ),
+                        // panelIn 原站数值：280ms、右移 28px 淡入
+                        child: ToolPanelIn(
+                          tick: panelTick,
                           child: SingleChildScrollView(
                             padding: const EdgeInsets.fromLTRB(14, 6, 14, 90),
                             child: isMistakes ? mistakesBody() : notesBody(),
