@@ -10,7 +10,7 @@
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const BLUE='#2563eb',INK='#0f1b2d',GRAY='#5b6b85',FAINT='#8fa0ba',LINE='rgba(101,134,190,.25)',AMBER='#d97706';
 const GLOW='radial-gradient(760px at 6% -6%, rgba(59,130,246,.34), transparent 68%),radial-gradient(680px at 102% 30%, rgba(139,92,246,.30), transparent 68%),radial-gradient(720px at -4% 104%, rgba(34,211,238,.26), transparent 68%),radial-gradient(560px at 88% 108%, rgba(245,158,11,.16), transparent 70%)';
-const HERO='linear-gradient(120deg,#2563eb 0%,#7c3aed 62%,#c026d3 125%)';
+const HERO='linear-gradient(120deg,#3a7bd5 0%,#8a63d2 62%,#c65bb8 125%)';
 const ORB='radial-gradient(circle at 32% 26%,rgba(255,255,255,.85),rgba(255,255,255,0) 42%),linear-gradient(140deg,#38bdf8 0%,#3b82f6 38%,#8b5cf6 78%,#d946ef 115%)';
 const STRIP='linear-gradient(90deg,#38bdf8,#3b82f6,#8b5cf6,#d946ef)';
 function shell({tag,title,intro,body,footer}){
@@ -34,7 +34,7 @@ function shell({tag,title,intro,body,footer}){
 </table></td></tr></table></body></html>`;
 }
 function keyCard({label,status,value,hint,size=40,spacing=8}){
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.16),rgba(59,130,246,.12) 38%,rgba(139,92,246,.16) 78%,rgba(217,70,239,.10));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.10),rgba(59,130,246,.07) 38%,rgba(139,92,246,.10) 78%,rgba(217,70,239,.06));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
 <tr><td style="padding:0"><div style="height:5px;border-radius:16px 16px 0 0;background-color:#3b82f6;background-image:${STRIP}"></div></td></tr>
 <tr><td style="padding:16px 20px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
@@ -55,13 +55,13 @@ function section(no,title,text){
 </tr></table>`;
 }
 function button(href,label){
-  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background-color:#2563eb;background-image:linear-gradient(120deg,#2563eb,#7c3aed);border-radius:999px;box-shadow:0 8px 22px rgba(99,102,241,.38),inset 0 1px 0 rgba(255,255,255,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
+  return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background-color:#2563eb;background-image:linear-gradient(120deg,#3a7bd5,#8a63d2);border-radius:999px;box-shadow:0 8px 22px rgba(99,102,241,.38),inset 0 1px 0 rgba(255,255,255,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
 }
 function accountCard({username,email,registeredAt}){
   const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
   const rows=[['用户名',username,true],email?['绑定邮箱',email]:null,date?['注册日期',date]:null,
-    ['登录方式','用户名+密码 / 邮箱+密码 / 邮箱+验证码'],['密码','你自己设置的，邮件里不显示']].filter(Boolean);
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.16),rgba(59,130,246,.12) 38%,rgba(139,92,246,.16) 78%,rgba(217,70,239,.10));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
+    ['登录方式','密码登录（邮箱或用户名 + 密码）/ 验证码登录（绑定邮箱 + 验证码）'],['密码','已设置 · 出于安全原因，不在邮件中显示']].filter(Boolean);
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.10),rgba(59,130,246,.07) 38%,rgba(139,92,246,.10) 78%,rgba(217,70,239,.06));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
 <tr><td style="padding:0"><div style="height:5px;border-radius:16px 16px 0 0;background-color:#3b82f6;background-image:${STRIP}"></div></td></tr>
 <tr><td style="padding:16px 20px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td style="font-size:13px;font-weight:800;color:${INK}">账号信息</td>
@@ -69,10 +69,26 @@ function accountCard({username,email,registeredAt}){
 ${rows.map(([k,v,bold],i)=>`<tr><td style="padding:9px 20px;${i?'border-top:1px solid '+LINE+';':''}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="76" valign="top" style="font-size:13px;color:${GRAY}">${esc(k)}</td>
 <td style="font-size:14px;line-height:1.55;word-break:break-all;color:${bold?BLUE:INK};font-weight:${bold?800:600}">${esc(v)}</td></tr></table></td></tr>`).join('')}
-<tr><td style="padding:6px 20px 16px;font-size:12px;color:${FAINT}">登录时填用户名或绑定邮箱都可以 · 这封信留着，以后忘了用户名可以回来查</td></tr>
+<tr><td style="padding:6px 20px 16px;font-size:12px;color:${FAINT}">密码登录填邮箱或用户名都可以 · 这封信留着，以后忘了用户名可以回来查</td></tr>
 </table>`;
 }
 const SITE='https://next.linverse.us.ci/';
+function securityBlock({warnText}){
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff7e8" style="margin-top:24px;background-color:#fff7e8;background-image:linear-gradient(120deg,rgba(251,191,36,.14),rgba(249,115,22,.06));border:1px solid rgba(217,119,6,.35);border-left:5px solid #f59e0b;border-radius:16px">
+<tr><td style="padding:18px 20px">
+<div style="font-size:16px;font-weight:800;color:${INK}">⚠ 如果不是你本人操作</div>
+<div style="margin-top:8px;font-size:14px;line-height:1.75;color:${GRAY}">${warnText}</div>
+</td></tr></table>
+<p style="margin:18px 0 0" align="center"><a href="${SITE}" style="display:block;padding:14px 20px;background-color:#3a7bd5;background-image:linear-gradient(120deg,#3a7bd5,#8a63d2);border-radius:999px;box-shadow:0 8px 22px rgba(99,102,241,.30),inset 0 1px 0 rgba(255,255,255,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">管理账号安全</a></p>
+<p style="margin:10px 0 0" align="center"><a href="${SITE}#/recover" style="display:block;padding:13px 20px;background:rgba(255,255,255,.65);border:1px solid ${LINE};border-radius:999px;font-size:15px;font-weight:700;color:${BLUE};text-decoration:none">找回密码</a></p>
+<p style="margin:16px 0 0;font-size:13px;line-height:1.7;color:${GRAY}"><span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;vertical-align:-4px;margin-right:6px;border-radius:50%;background-color:#3a7bd5;color:#ffffff;font-size:12px;font-weight:800">i</span>安全提示：Linverse 绝不会以任何理由向你索要验证码或密码。</p>`;
+}
+function richFooter({email,why}){
+  return `<span style="font-size:14px;font-weight:800;color:${INK}">Linverse</span><br>`
+    +`<a href="${SITE}" style="color:${BLUE};text-decoration:none">next.linverse.us.ci</a>${email?` · 绑定邮箱 ${esc(email)}`:''}<br>`
+    +`这是一封系统自动发送的邮件，请勿直接回复。<br>${why}`;
+}
+
 const templates={
   code({code,purpose}){
     const label={registration:'注册验证',login:'登录验证',recovery:'找回密码','old_email':'换绑邮箱验证（旧邮箱）','new_email':'换绑邮箱验证（新邮箱）'}[purpose]||'邮箱验证';
@@ -88,18 +104,18 @@ const templates={
   welcome({username,email,registeredAt}){
     const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
     const info=[`用户名：${username}`,email?`绑定邮箱：${email}`:null,date?`注册日期：${date}`:null,
-      '登录方式：用户名+密码 / 邮箱+密码 / 邮箱+验证码','密码：你自己设置的，邮件里不显示'].filter(Boolean).join('\n');
+      '登录方式：密码登录（邮箱或用户名 + 密码）/ 验证码登录（绑定邮箱 + 验证码）','密码：已设置 · 出于安全原因，不在邮件中显示'].filter(Boolean).join('\n');
     return {subject:'欢迎来到 Linverse',
-      text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 三种方式登录：用户名+密码、邮箱+密码、邮箱+验证码，记得哪个用哪个。\n\n打开 Linverse：${SITE}\n你收到这封信，是因为你刚在 Linverse 注册了账号。不用回复这封邮件。`,
+      text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 两种方式登录：密码登录填邮箱或用户名加密码；验证码登录填绑定邮箱收验证码。\n\n打开 Linverse：${SITE}\n\n【如果不是你本人操作】\n如果你没有在 Linverse 注册账号，可能有人误填或冒用了你的邮箱。你可以用找回密码（${SITE}#/recover）通过邮箱验证码重置密码、接管账号；也可以忽略这封邮件，不要把任何验证码告诉别人。\n安全提示：Linverse 绝不会以任何理由向你索要验证码或密码。\n\nLinverse · ${SITE}\n这是一封系统自动发送的邮件，请勿直接回复。\n你收到这封信，是因为有人使用 ${email||'这个邮箱'} 在 Linverse 注册了账号。`,
       html:shell({tag:'注册成功',title:`欢迎来到 Linverse，${username}`,
         intro:'账号已经建好，账号信息在下面，留着以后查。',
         body:accountCard({username,email,registeredAt})
           +section('01','问问题，答案带教材出处','直接提问，回答会标明出自哪本课本、哪一页，不用自己翻书核对。')
           +section('02','33 本课本都在','必修加选修共 33 本，原书可以在线看，也可以下载到手机里。')
           +section('03','查漏补缺','做几道题就能定位薄弱知识点，知道先补哪里，不用整本书重看。')
-          +section('04','三种方式登录','用户名+密码、邮箱+密码、邮箱+验证码，记得哪个用哪个；忘密码用验证码找回。')
-          +button(SITE,'打开 Linverse'),
-        footer:'你收到这封信，是因为你刚在 Linverse 注册了账号。不用回复这封邮件。'})};
+          +section('04','两种方式登录','密码登录：填邮箱或用户名，再填密码。验证码登录：填绑定邮箱，收验证码登录。忘密码时用验证码找回。')
+          +securityBlock({warnText:'如果你没有在 Linverse 注册账号，<b style="color:'+INK+'">可能有人误填或冒用了你的邮箱</b>。这个账号绑定的是你的邮箱，你可以用「找回密码」通过邮箱验证码重置密码、接管账号；也可以忽略这封邮件，不要把任何验证码告诉别人。'}),
+        footer:richFooter({email,why:`你收到这封信，是因为有人使用 ${esc(email||'这个邮箱')} 在 Linverse 注册了账号。`})})};
   },
   security({event}){
     return {subject:'Linverse 账号安全通知',
@@ -107,9 +123,8 @@ const templates={
       html:shell({tag:'安全通知',title:'你的账号有一项安全操作',
         intro:`你的 Linverse 账号发生了以下操作：<b style="color:${INK}">${esc(event)}</b>。`,
         body:section('01','是你本人操作？','不用做任何事，这封信只是留个记录。')
-          +section('02','不是你操作？','请尽快用邮箱验证码找回密码，并联系站长。Linverse 绝不会向你索要验证码或密码，有人向你要就是骗子。')
-          +button(SITE,'打开 Linverse'),
-        footer:'你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。不用回复这封邮件。'})};
+          +securityBlock({warnText:'如果你未曾发起此操作，<b style="color:'+INK+'">可能有人正在尝试访问你的账号</b>。请尽快通过「找回密码」用邮箱验证码重置密码，并检查账号安全设置。'}),
+        footer:richFooter({why:'你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。'})})};
   },
 };
 class FakeMailer{
