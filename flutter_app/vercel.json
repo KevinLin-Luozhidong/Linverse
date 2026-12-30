@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://linverse.vercel.app/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://linverse-git-stage1-flutter-wip-2516394036a-2194s-projects.vercel.app/api/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
