@@ -7,6 +7,7 @@ const {FakeMailer,ResendMailer,BrevoMailer}=require('../email-auth/mailer');
 const {SupabaseAuth}=require('../email-auth/supabaseAuth');
 const {PgStore}=require('../email-auth/store');
 const {clientIp}=require('./site');
+const {requestMeta}=require('../email-auth/requestMeta');
 
 function buildService(env=process.env){
   const cfg=loadConfig(env);
@@ -45,7 +46,7 @@ function makeRouter(serviceFactory=buildService){
   router.post('/register/start',h((s,req)=>s.startRegistration({...req.body,ip:ip(req)})));
   router.post('/register/resend',h((s,req)=>s.resendRegistrationCode({...req.body,ip:ip(req)})));
   router.post('/register/verify',h((s,req)=>s.verifyRegistration(req.body)));
-  router.post('/register/finish',h((s,req)=>s.finishRegistration(req.body)));
+  router.post('/register/finish',h((s,req)=>s.finishRegistration({...req.body,meta:requestMeta(req,ip(req))})));
   router.post('/recovery/send',h((s,req)=>s.sendRecoveryCode({...req.body,ip:ip(req)})));
   router.post('/recovery/reset',h((s,req)=>s.resetPassword(req.body)));
   router.post('/change-password',h((s,req)=>s.changePassword(token(req),{...req.body,ip:ip(req)})));

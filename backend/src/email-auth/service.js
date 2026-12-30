@@ -75,7 +75,7 @@ class EmailAuthService{
     await this.store.putProfile({...p,confirmed:true});
     return {verification:this.signVerification({purpose:'registration_verified',email,userId:p.userId})};
   }
-  async finishRegistration({verification,username,nickname}){
+  async finishRegistration({verification,username,nickname,meta}){
     const v=this.readVerification(verification);
     const ue=usernameError(username);
     if(ue) throw new AuthError(ue,ue==='reserved_username'?'这是保留名称，请换一个。':'请输入 4–20 位用户名，以字母开头，只用英文字母、数字或下划线。');
@@ -88,7 +88,7 @@ class EmailAuthService{
     await this.store.putProfile({...p,nickname:nickname?String(nickname).slice(0,40):null});
     const sessionToken=await this.issueSession(v.userId,true);
     // 欢迎信：失败不使账号失效，进 outbox 受控重试+去重
-    try{ await this.mailer.send({to:v.email,kind:'welcome',...templates.welcome({username:String(username),email:v.email,registeredAt:this.now()})}); }
+    try{ await this.mailer.send({to:v.email,kind:'welcome',...templates.welcome({username:String(username),email:v.email,registeredAt:this.now(),meta:meta||{}})}); }
     catch{ await this.store.addOutbox({dedupeKey:`welcome:${v.userId}`,userId:v.userId,email:v.email,username:String(username)}); }
     return {account:await this.accountOf(v.userId),sessionToken,message:'注册成功',requiresLogin:false};
   }

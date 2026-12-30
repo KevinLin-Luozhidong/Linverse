@@ -64,11 +64,13 @@ function loginMethods({email,hasPassword=true}={}){
   return m;
 }
 function escEmail(e){return esc(e).replace('@','@<wbr>');}
-function accountCard({username,email,registeredAt,hasPassword=true}){
-  const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
+function fmtTime(ts){return ts?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ts)):null;}
+function accountCard({username,email,registeredAt,hasPassword=true,meta={}}){
+  const date=fmtTime(registeredAt);
   const methods=loginMethods({email,hasPassword});
   const methodsHtml=methods.map((m,i)=>`<div style="${i?'margin-top:7px;':''}line-height:1.6"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:${i?'#8b5cf6':BLUE};vertical-align:2px;margin-right:8px"></span><b style="color:${INK}">${esc(m.name)}</b><span style="color:${GRAY}"> · ${esc(m.desc)}</span></div>`).join('');
-  const rows=[['用户名',esc(username),true],email?['绑定邮箱',escEmail(email)]:null,date?['注册日期',esc(date)]:null,
+  const rows=[['用户名',esc(username),true],email?['绑定邮箱',escEmail(email)]:null,date?['注册时间',esc(date)]:null,
+    meta.ip?['IP 地址',esc(meta.ip)]:null,meta.location?['位置（估算）',esc(meta.location)]:null,meta.device?['设备',esc(meta.device)]:null,
     methods.length?['登录方式',methodsHtml]:null,
     hasPassword?['密码','已设置 · 出于安全原因，不在邮件中显示']:null].filter(Boolean);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.10),rgba(59,130,246,.07) 38%,rgba(139,92,246,.10) 78%,rgba(217,70,239,.06));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
@@ -79,7 +81,7 @@ function accountCard({username,email,registeredAt,hasPassword=true}){
 ${rows.map(([k,v,bold],i)=>`<tr><td style="padding:12px 20px;${i?'border-top:1px solid '+LINE+';':''}">
 <div style="font-size:12px;line-height:1.5;color:${GRAY}">${esc(k)}</div>
 <div style="margin-top:3px;font-size:14px;line-height:1.65;overflow-wrap:anywhere;color:${bold?BLUE:INK};font-weight:${bold?800:600}">${v}</div></td></tr>`).join('')}
-<tr><td style="padding:10px 20px 18px;font-size:12px;line-height:1.7;color:${FAINT}">这封信留着，以后忘了用户名可以回来查。</td></tr>
+<tr><td style="padding:10px 20px 18px;font-size:12px;line-height:1.7;color:${FAINT}">这封信留着，以后忘了用户名可以回来查。${meta.location?'位置根据 IP 估算，可能不准确。':''}</td></tr>
 </table>`;
 }
 const SITE='https://next.linverse.us.ci/';
@@ -110,18 +112,19 @@ const templates={
           +securityBlock({warnText:'如果你未曾发起此请求，<b style="color:'+INK+'">可能有人正在尝试访问你的账号</b>。请直接忽略这封邮件，验证码 10 分钟后自动失效，你的账号不会有任何变化；不要把验证码告诉任何人。如账号有异常，可用「找回密码」通过邮箱验证码重置密码。'}),
         footer:richFooter({why:`你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。`})})};
   },
-  welcome({username,email,registeredAt,hasPassword=true}){
-    const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
+  welcome({username,email,registeredAt,hasPassword=true,meta={}}){
+    const date=fmtTime(registeredAt);
     const methods=loginMethods({email,hasPassword});
     const count=['','一种','两种'][methods.length]||`${methods.length} 种`;
-    const info=[`用户名：${username}`,email?`绑定邮箱：${email}`:null,date?`注册日期：${date}`:null,
+    const info=[`用户名：${username}`,email?`绑定邮箱：${email}`:null,date?`注册时间：${date}`:null,
+      meta.ip?`IP 地址：${meta.ip}`:null,meta.location?`位置（估算）：${meta.location}（根据 IP 估算，可能不准确）`:null,meta.device?`设备：${meta.device}`:null,
       methods.length?`登录方式：\n${methods.map(m=>`  · ${m.name}（${m.desc}）`).join('\n')}`:null,
       hasPassword?'密码：已设置 · 出于安全原因，不在邮件中显示':null].filter(Boolean).join('\n');
     return {subject:'欢迎来到 Linverse',
       text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 ${count}方式登录：${methods.map(m=>`${m.name}（${m.desc}）`).join('；')}。${hasPassword&&email?'忘密码时用验证码找回。':''}\n\n打开 Linverse：${SITE}\n\nLinverse · ${SITE}\n这是一封系统自动发送的邮件，请勿直接回复。\n你收到这封信，是因为有人使用 ${email||'这个邮箱'} 在 Linverse 注册了账号。`,
       html:shell({tag:'注册成功',title:`欢迎来到 Linverse，${username}`,
         intro:'账号已经建好，信息在下面，留着以后查。',
-        body:accountCard({username,email,registeredAt,hasPassword})
+        body:accountCard({username,email,registeredAt,hasPassword,meta})
           +section('01','问问题，答案带教材出处','直接提问，回答会标明出自哪本课本、哪一页，不用自己翻书核对。')
           +section('02','33 本课本都在','必修加选修共 33 本，原书可以在线看，也可以下载到手机里。')
           +section('03','查漏补缺','做几道题就能定位薄弱知识点，知道先补哪里，不用整本书重看。')

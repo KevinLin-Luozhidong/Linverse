@@ -187,3 +187,15 @@ test('欢迎信登录方式自适应实际可用方式',()=>{
   const codeOnly=templates.welcome({username:'alice_1',email:'a@b.c',registeredAt:0,hasPassword:false});
   assert.ok(codeOnly.html.includes('一种方式登录')&&!codeOnly.text.includes('密码登录')&&!codeOnly.text.includes('密码：已设置'));
 });
+
+test('欢迎信带真实注册 IP/位置/设备/时间，无数据整行不显示',()=>{
+  const {requestMeta}=require('../src/email-auth/requestMeta');
+  const meta=requestMeta({headers:{'x-vercel-ip-country':'CN','x-vercel-ip-country-region':'Guangdong','x-vercel-ip-city':'Shantou',
+    'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'}},'203.0.113.9');
+  assert.deepEqual(meta,{ip:'203.0.113.9',location:'中国 · Guangdong · Shantou',device:'iPhone · Safari'});
+  const w=templates.welcome({username:'alice_1',email:'a@b.c',registeredAt:Date.UTC(2026,11,30,5,1),meta});
+  for(const k of ['注册时间','IP 地址','203.0.113.9','位置（估算）','中国 · Guangdong · Shantou','设备','iPhone · Safari','位置根据 IP 估算']) assert.ok(w.html.includes(k)&&w.text.includes(k.replace('位置根据 IP 估算','根据 IP 估算')),k);
+  const bare=templates.welcome({username:'alice_1',email:'a@b.c',registeredAt:Date.UTC(2026,11,30,5,1)});
+  assert.ok(!bare.html.includes('IP 地址')&&!bare.text.includes('位置（估算）')&&!bare.html.includes('>设备<'));
+  assert.deepEqual(requestMeta({headers:{}},'unknown'),{ip:null,location:null,device:null});
+});
