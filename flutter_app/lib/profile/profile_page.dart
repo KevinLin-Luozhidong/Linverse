@@ -3623,7 +3623,7 @@ class _SafeNote extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
     ),
     child: DefaultTextStyle(
-      style: TextStyle(fontSize: 12, height: 1.7, color: pal.colors.ink2),
+      style: TextStyle(fontSize: 12, height: 1.7, color: pal.colors.ink2, fontFamily: 'NotoSansSC'),
       child: child ?? Text(text ?? ''),
     ),
   );
