@@ -102,8 +102,8 @@ class InstantPageRoute extends PageRouteBuilder<void> {
 ///
 /// 做法：窗口 rect 从卡片/chip 原位慢慢长满全屏，目标页内容
 /// 本身同步缩放长大（scale 从卡宽/屏宽 → 1），不是静态内容被
-/// 窗口揭开——眼睛能一路追着它长。950ms（chip 850ms，2026-12-30 晚用户报 560ms 太快没动画感
-/// 后放慢），曲线 Cubic(0.3,0,0.7,1) 接近匀速慢起慢收：
+/// 窗口揭开——眼睛能一路追着它长。700ms（chip 620ms；2026-12-30 晚 560ms 太快、950ms 动画对了
+/// 但偏慢，用户令保持效果只加快），曲线 Cubic(0.3,0,0.7,1) 接近匀速慢起慢收：
 /// 前 25% 只走约 19%、50% 走一半、末段收稳，全程看得见在长。
 /// 克隆卡面盖在最上层前半程淡掉，内容不拉伸不变形。
 /// 返回反向缩回卡片原位；chip 互切旧页静止垫底不打架。
@@ -118,8 +118,8 @@ class CardExpandPageRoute extends PageRouteBuilder<void> {
     required WidgetBuilder builder,
   }) : super(
          opaque: false,
-         transitionDuration: Duration(milliseconds: data.fromChip ? 850 : 950),
-         reverseTransitionDuration: const Duration(milliseconds: 800),
+         transitionDuration: Duration(milliseconds: data.fromChip ? 620 : 700),
+         reverseTransitionDuration: const Duration(milliseconds: 580),
          pageBuilder: (context, animation, secondaryAnimation) =>
              RepaintBoundary(child: builder(context)),
          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
