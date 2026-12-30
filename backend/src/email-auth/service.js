@@ -88,7 +88,7 @@ class EmailAuthService{
     await this.store.putProfile({...p,nickname:nickname?String(nickname).slice(0,40):null});
     const sessionToken=await this.issueSession(v.userId,true);
     // 欢迎信：失败不使账号失效，进 outbox 受控重试+去重
-    try{ await this.mailer.send({to:v.email,kind:'welcome',...templates.welcome({username:String(username)})}); }
+    try{ await this.mailer.send({to:v.email,kind:'welcome',...templates.welcome({username:String(username),email:v.email,registeredAt:this.now()})}); }
     catch{ await this.store.addOutbox({dedupeKey:`welcome:${v.userId}`,userId:v.userId,email:v.email,username:String(username)}); }
     return {account:await this.accountOf(v.userId),sessionToken,message:'注册成功',requiresLogin:false};
   }

@@ -57,6 +57,21 @@ function section(no,title,text){
 function button(href,label){
   return `<p style="margin:24px 0 4px" align="center"><a href="${href}" style="display:inline-block;padding:13px 40px;background-color:#2563eb;background-image:linear-gradient(120deg,#2563eb,#7c3aed);border-radius:999px;box-shadow:0 8px 22px rgba(99,102,241,.38),inset 0 1px 0 rgba(255,255,255,.35);font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a></p>`;
 }
+function accountCard({username,email,registeredAt}){
+  const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
+  const rows=[['用户名',username,true],email?['绑定邮箱',email]:null,date?['注册日期',date]:null,
+    ['登录方式','用户名+密码 / 邮箱+密码 / 邮箱+验证码'],['密码','你自己设置的，邮件里不显示']].filter(Boolean);
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eaf1fe" style="background-color:#eaf1fe;background-image:linear-gradient(120deg,rgba(56,189,248,.16),rgba(59,130,246,.12) 38%,rgba(139,92,246,.16) 78%,rgba(217,70,239,.10));border:1px solid ${LINE};border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.90)">
+<tr><td style="padding:0"><div style="height:5px;border-radius:16px 16px 0 0;background-color:#3b82f6;background-image:${STRIP}"></div></td></tr>
+<tr><td style="padding:16px 20px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="font-size:13px;font-weight:800;color:${INK}">账号信息</td>
+<td align="right" style="font-size:12px;color:${AMBER}">注册成功</td></tr></table></td></tr>
+${rows.map(([k,v,bold],i)=>`<tr><td style="padding:9px 20px;${i?'border-top:1px solid '+LINE+';':''}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="76" valign="top" style="font-size:13px;color:${GRAY}">${esc(k)}</td>
+<td style="font-size:14px;line-height:1.55;word-break:break-all;color:${bold?BLUE:INK};font-weight:${bold?800:600}">${esc(v)}</td></tr></table></td></tr>`).join('')}
+<tr><td style="padding:6px 20px 16px;font-size:12px;color:${FAINT}">登录时填用户名或绑定邮箱都可以 · 这封信留着，以后忘了用户名可以回来查</td></tr>
+</table>`;
+}
 const SITE='https://next.linverse.us.ci/';
 const templates={
   code({code,purpose}){
@@ -70,12 +85,15 @@ const templates={
           +section('02','我们绝不会向你要验证码','Linverse 不会通过邮件、电话或聊天向你索要验证码或密码。有人向你要，就是骗子。'),
         footer:`你收到这封信，是因为有人在 Linverse 用这个邮箱发起了${label}。不用回复这封邮件。`})};
   },
-  welcome({username}){
+  welcome({username,email,registeredAt}){
+    const date=registeredAt?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}).format(new Date(registeredAt)):null;
+    const info=[`用户名：${username}`,email?`绑定邮箱：${email}`:null,date?`注册日期：${date}`:null,
+      '登录方式：用户名+密码 / 邮箱+密码 / 邮箱+验证码','密码：你自己设置的，邮件里不显示'].filter(Boolean).join('\n');
     return {subject:'欢迎来到 Linverse',
-      text:`欢迎来到 Linverse！你的用户名是 ${username}。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 三种方式登录：用户名+密码、邮箱+密码、邮箱+验证码，记得哪个用哪个。\n\n打开 Linverse：${SITE}\n你收到这封信，是因为你刚在 Linverse 注册了账号。不用回复这封邮件。`,
+      text:`欢迎来到 Linverse！账号已经建好。\n\n【账号信息】\n${info}\n这封信留着，以后忘了用户名可以回来查。\n\n01 问问题，答案带教材出处：直接提问，回答会标明出自哪本课本、哪一页。\n02 33 本课本都在：必修加选修共 33 本，原书可以在线看，也可以下载。\n03 查漏补缺：做题定位薄弱知识点，知道先补哪里。\n04 三种方式登录：用户名+密码、邮箱+密码、邮箱+验证码，记得哪个用哪个。\n\n打开 Linverse：${SITE}\n你收到这封信，是因为你刚在 Linverse 注册了账号。不用回复这封邮件。`,
       html:shell({tag:'注册成功',title:`欢迎来到 Linverse，${username}`,
-        intro:'账号已经建好。下面四件事，知道就能开始用。',
-        body:keyCard({label:'你的用户名',status:'注册成功',value:username,size:32,spacing:2,hint:'登录时填这个用户名，或填你的邮箱都可以'})
+        intro:'账号已经建好，账号信息在下面，留着以后查。',
+        body:accountCard({username,email,registeredAt})
           +section('01','问问题，答案带教材出处','直接提问，回答会标明出自哪本课本、哪一页，不用自己翻书核对。')
           +section('02','33 本课本都在','必修加选修共 33 本，原书可以在线看，也可以下载到手机里。')
           +section('03','查漏补缺','做几道题就能定位薄弱知识点，知道先补哪里，不用整本书重看。')
