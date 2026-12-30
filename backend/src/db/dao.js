@@ -74,6 +74,11 @@ async function resetAll() {
 
 // 读配置：没有返回 null。白名单内的鉴权键先看缓存（含缓存住的 null，避免反复查空）
 async function getSiteConfig(key) {
+  // 预览隔离：SITE_PASSWORD_HASH_OVERRIDE 只在预览分支 env 设置时，门密码以它为准，
+  // 不读共享库的正式门密码（改预览门不影响正式站）。正式环境不设此 env，行为不变。
+  if (key === 'site_password_hash' && process.env.SITE_PASSWORD_HASH_OVERRIDE) {
+    return process.env.SITE_PASSWORD_HASH_OVERRIDE;
+  }
   if (CACHED_CONFIG_KEYS.has(key)) {
     const hit = cacheGet(configCache, key);
     if (hit.found) return hit.value;
@@ -86,6 +91,8 @@ async function getSiteConfig(key) {
 
 // 写配置：有则更新，无则插入。写成功后同步刷新缓存，改密码立即生效不用等 TTL
 async function setSiteConfig(key, value) {
+  // 预览隔离时禁止把门密码写回共享库，避免误改正式站门密码。
+  if (key === 'site_password_hash' && process.env.SITE_PASSWORD_HASH_OVERRIDE) return;
   await query(
     `INSERT INTO site_config (key, value) VALUES ($1, $2)
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
