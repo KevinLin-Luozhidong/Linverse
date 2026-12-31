@@ -178,6 +178,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   final form = GlobalKey<FormState>();
   final _inputs = <String, TextEditingController>{};
   final _nodes = <String, FocusNode>{};
+  ContextMenuController? _pasteMenu;
   final _visible = <String>{};
   final _remaining = <CodePurpose, int>{};
   Timer? _timer;
@@ -208,6 +209,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   @override
   void dispose() {
     _timer?.cancel();
+    _pasteMenu?.remove();
     for (final controller in _inputs.values) {
       controller.dispose();
     }
@@ -375,6 +377,83 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     );
   }
 
+  void _showPaste(String key) {
+    final node = _node(key);
+    final controller = input(key);
+    if (busy || !node.hasFocus || controller.text.isNotEmpty) return;
+    final editable = node.context?.findAncestorStateOfType<EditableTextState>();
+    if (editable == null) return;
+
+    editable.hideToolbar();
+    _pasteMenu?.remove();
+    final scroll = Scrollable.maybeOf(editable.context)?.position;
+    late final ContextMenuController menu;
+    menu = ContextMenuController(
+      onRemove: () {
+        node.removeListener(menu.remove);
+        controller.removeListener(menu.remove);
+        scroll?.removeListener(menu.remove);
+        _pasteMenu = null;
+      },
+    );
+    _pasteMenu = menu;
+    node.addListener(menu.remove);
+    controller.addListener(menu.remove);
+    scroll?.addListener(menu.remove);
+    final anchors = editable.contextMenuAnchors;
+    menu.show(
+      context: editable.context,
+      contextMenuBuilder: (_) => TextFieldTapRegion(
+        onTapOutside: (_) => menu.remove(),
+        child: AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: anchors,
+          buttonItems: [
+            ContextMenuButtonItem(
+              type: ContextMenuButtonType.paste,
+              onPressed: () {
+                menu.remove();
+                _pasteEmpty(editable);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pasteEmpty(EditableTextState editable) async {
+    String? text;
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on PlatformException {
+      text = null;
+    } on MissingPluginException {
+      text = null;
+    }
+    if (!mounted ||
+        !editable.mounted ||
+        busy ||
+        !editable.widget.focusNode.hasFocus ||
+        editable.textEditingValue.text.isNotEmpty) {
+      return;
+    }
+    if (text != null && text.isNotEmpty) {
+      editable.userUpdateTextEditingValue(
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+        SelectionChangedCause.toolbar,
+      );
+    }
+    final message = const AuthFailure(AuthError.unknown).message;
+    if (editable.textEditingValue.text.isEmpty) {
+      setState(() => error = message);
+    } else if (error == message) {
+      setState(() => error = null);
+    }
+  }
+
   /// .field + .field-label（13px ink2 600，下距 6）+ .input 玻璃凹槽
   /// （--g-input-bg、1.5 边、圆角 12、padding 11px 13px、16px，聚焦蓝边）
   Widget field(
@@ -415,6 +494,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             key: fieldKey ?? ValueKey(key),
             controller: input(key),
             focusNode: _node(key),
+            onTap: () => _showPaste(key),
             inputFormatters: formatters,
             enabled: !busy,
             autofillHints: [hint],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/auth/repository.dart';
@@ -182,6 +183,91 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets(
+    '聚焦空框单点粘贴，已有文字单点只定位',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
+        if (call.method != 'Clipboard.getData') return null;
+        reads++;
+        return {'text': address};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.open('/login', FakeAuth());
+      final field = find.byType(TextFormField).first;
+      await tester.tap(field);
+      await tester.settle();
+      expect(find.text('Paste'), findsNothing);
+      await tester.tap(field);
+      await tester.settle();
+      expect(reads, 0);
+      await tester.tapLabel('Paste');
+      expect(reads, 1);
+      expect(find.text(address), findsOneWidget);
+      await tester.tapAt(tester.getTopLeft(field) + const Offset(20, 22));
+      await tester.settle();
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .controller
+            .selection
+            .baseOffset,
+        lessThan(address.length),
+      );
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets('密码粘贴被拒后可重试，验证码粘贴仍过滤并限长', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? clipboard;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.hasStrings') return {'value': false};
+      if (call.method != 'Clipboard.getData') return null;
+      if (clipboard == null) throw PlatformException(code: 'denied');
+      return {'text': clipboard};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.open('/login', FakeAuth());
+    final field = find.byType(TextFormField).at(1);
+    Future<void> paste() async {
+      await tester.tap(field);
+      await tester.settle();
+      await tester.tapLabel('Paste');
+    }
+
+    await tester.showKeyboard(field);
+    await tester.settle();
+    await paste();
+    expect(
+      find.text(const AuthFailure(AuthError.unknown).message),
+      findsOneWidget,
+    );
+    clipboard = secret;
+    await paste();
+    final password = tester.widget<EditableText>(
+      find.byType(EditableText).at(1),
+    );
+    expect(password.obscureText, isTrue);
+    expect(password.controller.text, secret);
+    await tester.tapLabel('验证码登录');
+    await tester.showKeyboard(field);
+    await tester.settle();
+    clipboard = '01-23a4567';
+    await paste();
+    expect(find.text('012345'), findsOneWidget);
+  });
+
   testWidgets('默认未接入；账号页直达入口', (tester) async {
     await tester.pumpWidget(const LinverseApp(initialRoute: '/account'));
     await tester.settle();
