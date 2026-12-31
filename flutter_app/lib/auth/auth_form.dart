@@ -401,6 +401,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     final node = _node(key);
     return Listener(
       onPointerDown: (_) {
+        // 按落指时该框是否聚焦判断：自动聚焦后光标已可见，第一次点也算再点；
+        // 从别的框切过来则只聚焦新框，不能在这次点击读取剪贴板。
         _focusedAtDown = node.hasFocus && !busy
             ? (node: node, value: input(key).value)
             : null;
@@ -424,8 +426,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     final node = _node(key);
     final value = input(key).value;
     if (busy) return;
-    if (value.text.isNotEmpty &&
-        (down?.node != node || down?.value.text != value.text)) {
+    if (down?.node != node || down?.value.text != value.text) {
       return;
     }
     final editable = node.context?.findAncestorStateOfType<EditableTextState>();
@@ -451,6 +452,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     } finally {
       _readingClipboard = false;
     }
+    // 系统粘贴确认可能延迟返回；tap 后文本已变化时丢弃过期读取，避免覆盖新输入。
     if (!mounted ||
         !editable.mounted ||
         busy ||

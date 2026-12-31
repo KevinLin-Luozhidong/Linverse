@@ -259,7 +259,7 @@ void main() {
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
-    '移动端首次点空框直接读，等待时不重入',
+    '移动端首次点空框只聚焦，再点才读取粘贴，等待时不重入',
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       final pending = Completer<String>();
@@ -278,6 +278,14 @@ void main() {
       await tester.tap(field);
       await tester.settle();
       expect(find.text('Paste'), findsNothing);
+      expect(reads, 0);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).first)
+            .focusNode.hasFocus,
+        isTrue,
+      );
+      await tester.tap(field);
+      await tester.settle();
       expect(reads, 1);
       await tester.tap(field);
       await tester.settle();
@@ -286,6 +294,8 @@ void main() {
       pending.complete(address);
       await tester.settle();
       expect(find.text(address), findsOneWidget);
+      expect(find.text('Paste'), findsNothing);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
@@ -340,6 +350,46 @@ void main() {
       expect(reads, 2);
       expect(controller.text, 'aXY cd');
       expect(controller.selection, const TextSelection.collapsed(offset: 3));
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    '移动端切到验证码框首次只聚焦，再点才读取并过滤空格横线及限长',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
+        if (call.method != 'Clipboard.getData') return null;
+        reads++;
+        return {'text': '01 2-3a4567'};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.open('/login', FakeAuth());
+      await tester.tapLabel('验证码登录');
+      await tester.showKeyboard(find.byType(TextFormField).first);
+      await tester.settle();
+      final field = find.byType(TextFormField).at(1);
+      final code = tester.widget<EditableText>(find.byType(EditableText).at(1));
+      expect(code.focusNode.hasFocus, isFalse);
+      expect(code.keyboardType, TextInputType.number);
+      await tester.tap(field);
+      await tester.settle();
+      expect(code.focusNode.hasFocus, isTrue);
+      expect(reads, 0);
+      expect(code.controller.text, isEmpty);
+      await tester.tap(field);
+      await tester.settle();
+      expect(reads, 1);
+      expect(code.controller.text, '012345');
+      expect(find.text('Paste'), findsNothing);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     },
     variant: const TargetPlatformVariant({
