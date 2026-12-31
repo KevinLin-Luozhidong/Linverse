@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../platform/image_attachment.dart';
 import '../platform/local_storage.dart';
 import 'models.dart';
+import 'account_model.dart';
+import 'physics_parser.dart';
 import 'repository.dart';
 
 enum ReplyState { streaming, typing, complete, stopped, failed }
@@ -73,7 +75,12 @@ class AssistantController extends ChangeNotifier {
   ModelOption get model => selection?.value ?? _model;
   set model(ModelOption value) {
     _model = value;
-    selection?.value = value;
+    final current = selection;
+    if (current is AccountModel) {
+      current.choose(value);
+    } else {
+      current?.value = value;
+    }
   }
 
   // 三开关写回本机存储（原站 Assistant.tsx:1259/1269/1276），
@@ -220,9 +227,8 @@ class AssistantController extends ChangeNotifier {
         case AssistantError():
           fail(event);
         case AssistantDone():
-          final answer = event.text ?? turn.answer;
-          if (answer.trim().isEmpty ||
-              event.messageId.trim().isEmpty ||
+          final answer = answerWithProse(event.text ?? turn.answer);
+          if (event.messageId.trim().isEmpty ||
               event.conversationId.trim().isEmpty ||
               (request.conversationId != null &&
                   request.conversationId != event.conversationId)) {
@@ -236,6 +242,7 @@ class AssistantController extends ChangeNotifier {
             modelName: request.model.name,
             answer: answer,
             citations: event.citations,
+            inlineRefs: event.inlineRefs,
             candidates: event.candidates,
             sources: event.sources,
             citationStatus: event.citationStatus,

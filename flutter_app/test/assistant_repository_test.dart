@@ -451,17 +451,13 @@ void main() {
     expect(transport.aborts, greaterThanOrEqualTo(1));
   });
 
-  test('done 空正文报中断不伪造成功', () async {
+  test('done 空正文以重试提示落消息，不触发回落', () async {
     final transport = _FakeTransport([
       (_) => _sse(_event('done', {'answer': '  ', 'conversationId': 'c7'})),
     ]);
     final repo = _repo(transport);
     final events = await repo.ask(_request()).toList();
-    expect(
-      (events.single as AssistantError).failure,
-      AssistantFailure.interrupted,
-    );
-    expect(repo.lastErrorMessage, '刚才没收到回答，点重试');
+    expect((events.single as AssistantDone).text, '刚才没收到回答，点重试');
     expect(transport.requests, hasLength(1));
   });
 

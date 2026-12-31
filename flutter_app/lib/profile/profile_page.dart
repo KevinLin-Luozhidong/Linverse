@@ -671,12 +671,7 @@ class _ProfilePageState extends State<ProfilePage>
   void _applyAppearance(String fontSize, String theme) {
     final prefs = widget.preferences;
     if (prefs == null) return;
-    prefs.setMode(switch (theme) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    });
-    prefs.setFontScale(fontScaleFromSetting(fontSize));
+    prefs.applyAppearance(fontSize, theme);
   }
 
   /// 滑杆拖动中只实时生效不落盘（免得每帧发保存+弹 toast），
@@ -699,6 +694,7 @@ class _ProfilePageState extends State<ProfilePage>
     _applyAppearance(fontSize, theme);
     final pid = _profileId;
     if (pid == null) return;
+    _local.cacheAppearance(pid, fontSize, theme);
     // 防抖：300ms 内连点只发最后一次保存（原站同款）
     _appearTimer?.cancel();
     _appearTimer = Timer(const Duration(milliseconds: 300), () async {
@@ -789,11 +785,16 @@ class _ProfilePageState extends State<ProfilePage>
         _endpoint.text = rawPv == 'custom' ? (s.aiEndpoint ?? '') : '';
         _lastEndpoint = _endpoint.text;
         _customName.text = _local.customName(_endpoint.text);
+        if (pv == 'custom') _restorePreset();
         _providerLoaded = true;
       });
+      _local.cacheAppearance(pid, _fontSize, _theme);
       _applyAppearance(_fontSize, _theme);
     } catch (_) {
-      if (!stale()) setState(() => _providerLoaded = true);
+      if (!stale()) setState(() {
+        if (_provider == 'custom') _restorePreset();
+        _providerLoaded = true;
+      });
     }
   }
 
@@ -853,7 +854,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   /// 保存 AI 设置：Key/模型名写本机，其余写后端（原站 saveAi）。
   /// 返回是否存上：选择模型时要先把接口地址存到后端再拉列表。
-  Future<bool> _saveAi() async {
+  Future<bool> _saveAi({CustomPreset? selected}) async {
     final pid = _profileId;
     if (pid == null || _savingAi) return false;
     if (!_providerLoaded) {
@@ -861,31 +862,35 @@ class _ProfilePageState extends State<ProfilePage>
       return false;
     }
     setState(() => _savingAi = true);
-    _local.setAiKey(_aiKey.text.trim(), _provider, pid);
-    _local.setAiModel(_aiModel.text.trim(), _provider, pid);
-    _persistPreset();
-    if (_provider == 'custom') {
-      _local.setCustomName(
-        _customName.text != SettingsLocal.deriveCustomName(_endpoint.text)
-            ? _customName.text
-            : '',
-      );
-    }
+    final provider = _provider;
+    final fields = selected ?? _presetFromFields(_activePresetId);
+    final prefs = widget.preferences;
     try {
       final source = _settingsSource;
       if (source == null) throw const SettingsFailure('保存失败');
       await source.saveSettings(pid, {
-        'aiProvider': _provider,
+        'aiProvider': provider,
         // 后端 aiModel 只存智谱的模型名（老版本兼容兜底），原站同款
-        if (_provider == 'custom') 'aiModel': _aiModel.text.trim(),
-        if (_provider == 'custom') 'aiEndpoint': _endpoint.text.trim(),
+        if (provider == 'custom') 'aiModel': fields.model,
+        if (provider == 'custom') 'aiEndpoint': fields.endpoint,
       });
-      _local.setCurrentModel(_provider, pid, manual: true);
-      if (_provider == 'custom') {
+      _local.setAiKey(fields.key, provider, pid);
+      _local.setAiModel(fields.model, provider, pid);
+      _local.setCurrentModel(provider, pid, manual: true);
+      if (provider == 'custom') {
+        _local.setCustomName(fields.name != SettingsLocal.deriveCustomName(fields.endpoint)
+            ? fields.name : '');
         _local.setCustomModelOrigin(
-          SettingsLocal.customModelOriginKey(pid, _endpoint.text),
+          SettingsLocal.customModelOriginKey(pid, fields.endpoint),
         );
+        if (selected != null) {
+          _local.saveCustomPresets(pid, _local.customPresets(pid), selected.id);
+          if (mounted && _profileId == pid) _restorePreset();
+        } else {
+          _persistPreset(saved: fields, profileId: pid);
+        }
       }
+      prefs?.onModelSaved?.call(pid, fields.endpoint);
       if (mounted) _toast('已保存');
       return true;
     } catch (e) {
@@ -903,46 +908,48 @@ class _ProfilePageState extends State<ProfilePage>
     model: _aiModel.text.trim(),
     key: _aiKey.text.trim(),
   );
-  void _persistPreset() {
+  void _persistPreset({CustomPreset? saved, String? profileId}) {
     if (_provider != 'custom') return;
-    final cur = _presetFromFields(
-      _activePresetId.isEmpty
-          ? 'p${DateTime.now().millisecondsSinceEpoch}'
-          : _activePresetId,
-    );
+    final pid = profileId ?? _profileId;
+    final fields = saved ?? _presetFromFields(_activePresetId);
+    final cur = fields.id.isEmpty
+        ? CustomPreset(id: 'p${DateTime.now().microsecondsSinceEpoch}', name: fields.name,
+            model: fields.model, key: fields.key, endpoint: fields.endpoint)
+        : fields;
     if (cur.name.isEmpty &&
         cur.endpoint.isEmpty &&
         cur.model.isEmpty &&
         cur.key.isEmpty) {
       return;
     }
-    _activePresetId = cur.id;
-    final list = [..._local.customPresets(_profileId)];
+    if (pid == _profileId) _activePresetId = cur.id;
+    final list = [..._local.customPresets(pid)];
     final i = list.indexWhere((e) => e.id == cur.id);
     if (i >= 0) {
       list[i] = cur;
     } else {
       list.add(cur);
     }
-    _local.saveCustomPresets(_profileId, list, cur.id);
+    _local.saveCustomPresets(pid, list, cur.id);
   }
 
-  void _selectPreset(CustomPreset e) {
-    _persistPreset();
-    setState(() {
-      _activePresetId = e.id;
-      _customName.text = e.name;
-      _endpoint.text = e.endpoint;
-      _lastEndpoint = e.endpoint;
-      _aiModel.text = e.model;
-      _aiKey.text = e.key;
-      _modelList = null;
-    });
-    _local.saveCustomPresets(
-      _profileId,
-      _local.customPresets(_profileId),
-      e.id,
-    );
+  void _restorePreset() {
+    final id = _local.activeCustomPresetId(_profileId);
+    final preset = _local.customPresets(_profileId).where((item) => item.id == id).firstOrNull;
+    _activePresetId = preset?.id ?? '';
+    if (preset == null) return;
+    _customName.text = preset.name;
+    _endpoint.text = preset.endpoint;
+    _lastEndpoint = preset.endpoint;
+    _aiModel.text = preset.model;
+    _aiKey.text = preset.key;
+    _modelList = null;
+  }
+
+  void _selectPreset(CustomPreset preset) {
+    if (_savingAi || !_providerLoaded) return;
+    if (_activePresetId != preset.id) _persistPreset();
+    unawaited(_saveAi(selected: preset));
   }
 
   void _newPreset() {
@@ -972,7 +979,7 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   void _switchProvider(String next) {
-    if (next == _provider) return;
+    if (next == _provider || _savingAi) return;
     // 设置还没读回来时别切：框里还是空值，切过去会把已存的名字清掉
     if (!_providerLoaded) return;
     final pid = _profileId;
@@ -992,6 +999,7 @@ class _ProfilePageState extends State<ProfilePage>
       _modelList = null;
       if (next == 'custom') {
         _customName.text = _local.customName(_endpoint.text);
+        _restorePreset();
       }
     });
   }
@@ -2572,13 +2580,15 @@ class _ProfilePageState extends State<ProfilePage>
                   label:
                       '${e.id == _activePresetId ? '✓ ' : ''}${e.name.isEmpty ? '未命名' : e.name}',
                   ghost: e.id != _activePresetId,
+                  enabled: !_savingAi && _providerLoaded,
                   onTap: () => _selectPreset(e),
                 ),
-              _Btn(pal: pal, label: '＋ 新增', ghost: true, onTap: _newPreset),
+              _Btn(pal: pal, label: '＋ 新增', ghost: true, enabled: !_savingAi && _providerLoaded, onTap: _newPreset),
               if (_activePresetId.isNotEmpty)
                 _Btn(
                   pal: pal,
                   label: '删除当前',
+                  enabled: !_savingAi && _providerLoaded,
                   danger: true,
                   onTap: _deletePreset,
                 ),

@@ -450,10 +450,11 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
+    final active = TickerMode.of(context);
     return PopScope<void>(
-      canPop: phase == _Phase.pick && !busy,
+      canPop: !active || phase == _Phase.pick && !busy,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _handleBack();
+        if (!popped && active) _handleBack();
       },
       child: Scaffold(
         body: Stack(

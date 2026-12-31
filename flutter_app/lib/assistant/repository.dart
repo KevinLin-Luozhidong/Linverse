@@ -11,6 +11,9 @@ import '../kb/repository.dart' show HttpPdfSource, KbBook;
 import '../pdf/pdf_source.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'physics_parser.dart';
+import 'source_refs.dart';
+import '../profile/settings_local.dart';
 
 abstract interface class AssistantRepository {
   Future<List<ModelOption>> myModels();
@@ -319,12 +322,23 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         // 后端消息是 user/assistant 交替行（ChatMsg），Flutter 一轮
         // 一卡：user 行的问题配下一条 assistant 行的回答与引用。
         final out = <AssistantMessage>[];
-        var question = '';
+        AssistantMessage? pending;
         for (final row in data['messages'] as List) {
           if (row is! Map) continue;
           final content = row['content'];
           if (row['role'] == 'user') {
-            question = content is String ? content : '';
+            if (pending != null) out.add(pending);
+            final url = row['imageUrl'];
+            pending = AssistantMessage(
+              id: '${row['id'] ?? 'user:$conversationId:${out.length}'}',
+              question: content is String ? content : '',
+              imageUrl: url is String && url.isNotEmpty
+                  ? (url.startsWith('/uploads/') ? _uri(url).toString() : url)
+                  : null,
+              userOnly: true,
+              answer: '',
+              modelName: '',
+            );
           } else if (row['role'] == 'assistant') {
             final meta = row['metadata'];
             // 原站 openConv 还原口径：kbRefs 优先 metadata 数组、
@@ -337,7 +351,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
             final answer = content is String ? content : '';
             final message = AssistantMessage(
               id: '${row['id'] ?? out.length}',
-              question: question,
+              question: pending?.question ?? '',
+              imageUrl: pending?.imageUrl,
+              inlineRefs: inlineSourceLabels(refs),
               answer: answer,
               modelName: '',
               citations: _citations(refs),
@@ -345,23 +361,12 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
               sources: splitWebSources(answer)?.sources ?? const [],
               citationStatus: status is String ? status : null,
             );
-            question = '';
+            pending = null;
             _seen['$conversationId/${message.id}'] = message;
             out.add(message);
           }
         }
-        if (question.isNotEmpty) {
-          // 只有提问没回答（生成中断）：原站只显示用户气泡，
-          // 这里保留问题、回答留空，不丢数据。
-          out.add(
-            AssistantMessage(
-              id: 'pending:$conversationId:${out.length}',
-              question: question,
-              answer: '',
-              modelName: '',
-            ),
-          );
-        }
+        if (pending != null) out.add(pending);
         return out;
       });
 
@@ -883,7 +888,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       // 内置智谱行在后端叫 builtin；custom 是用户自填智谱线路。
       final model = request.model.id == 'zhipu' ? 'builtin' : request.model.id;
       final aiKey = aiKeyFor?.call(request.model.id)?.trim();
-      final modelName = modelNameFor?.call(request.model.id)?.trim();
+      final modelName = SettingsLocal.effectiveName(
+        request.model.id, modelNameFor?.call(request.model.id)?.trim() ?? '', request.deepThinking,
+      );
       final search = request.webSearch ? searchKey?.call()?.trim() : null;
       return {
         'profileId': profile,
@@ -896,7 +903,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         'model': model,
         'deepThink': request.deepThinking,
         if (aiKey != null && aiKey.isNotEmpty) 'aiKey': aiKey,
-        if (modelName != null && modelName.isNotEmpty) 'modelName': modelName,
+        if (modelName.isNotEmpty) 'modelName': modelName,
         'webSearch': request.webSearch,
         if (search != null && search.isNotEmpty) 'searchKey': search,
         'useKb': request.useKb,
@@ -909,11 +916,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       Map<String, Object?> json, {
       bool typewriter = false,
     }) {
-      final answer = json['answer'];
+      final rawAnswer = json['answer'];
+      final answer = answerWithProse(rawAnswer is String ? rawAnswer : '');
       final conversationId = json['conversationId'];
-      if (answer is! String || answer.trim().isEmpty) {
-        throw const _AskFailure('刚才没收到回答，点重试', interrupted: true);
-      }
       if (conversationId is! String ||
           conversationId.isEmpty ||
           (request.conversationId != null &&
@@ -957,6 +962,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         fallback: fallback,
       );
       return AssistantDone(
+        inlineRefs: inlineSourceLabels(json['kbRefs']),
         notice: lastNotice,
         searchError: json['searchError'] is String
             ? json['searchError'] as String

@@ -171,6 +171,9 @@ class AssistantMessage {
     required this.question,
     required this.answer,
     required this.modelName,
+    this.imageUrl,
+    this.userOnly = false,
+    this.inlineRefs,
     this.citations = const [],
     this.candidates = const [],
     this.sources = const [],
@@ -186,6 +189,9 @@ class AssistantMessage {
   final String question;
   final String answer;
   final String modelName;
+  final String? imageUrl;
+  final bool userOnly;
+  final Map<int, String>? inlineRefs;
   final List<VerifiedCitation> citations;
   final List<UnverifiedCandidate> candidates;
   final List<WebSource> sources;
@@ -307,6 +313,7 @@ class AssistantStatus extends AssistantEvent {
 
 class AssistantDone extends AssistantEvent {
   const AssistantDone({
+    this.inlineRefs,
     this.notice,
     this.searchError,
     required this.conversationId,
@@ -325,6 +332,7 @@ class AssistantDone extends AssistantEvent {
 
   final String conversationId;
   final String messageId;
+  final Map<int, String>? inlineRefs;
   final String? notice;
   final String? searchError;
 

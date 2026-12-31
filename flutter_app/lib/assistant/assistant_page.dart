@@ -29,6 +29,7 @@ class AssistantPage extends StatefulWidget {
     this.briefingRepository = const UnavailableBriefingRepository(),
     this.platform = const PlatformAdapter(),
     this.model,
+    this.active = true,
     this.explanationTopic,
     this.initialItem,
     this.unmasteredCount = 0,
@@ -43,6 +44,7 @@ class AssistantPage extends StatefulWidget {
   final BriefingRepository briefingRepository;
   final PlatformAdapter platform;
   final ValueNotifier<ModelOption>? model;
+  final bool active;
   final String? explanationTopic;
   final LibraryItem? initialItem;
   final int unmasteredCount;
@@ -81,6 +83,7 @@ class _AssistantPageState extends State<AssistantPage> {
   ModelAvailability? availability;
   bool availabilityLoaded = false;
   Timer? availabilityTimer;
+  int availabilityGeneration = 0;
   OverlayEntry? toastEntry;
   Timer? toastTimer;
   int? loadedUnmastered;
@@ -221,10 +224,12 @@ class _AssistantPageState extends State<AssistantPage> {
   // 原站 refreshBuiltin + 失败重试（Assistant.tsx:578-605）：
   // 成功不重试，失败 3 秒、再 5 秒各补一次。
   void loadAvailability(int attempt) {
+    availabilityTimer?.cancel();
+    final generation = ++availabilityGeneration;
     final repo = widget.repository;
     Future.sync(repo.availability).then(
       (value) {
-        if (!mounted || repo != widget.repository) return;
+        if (!mounted || generation != availabilityGeneration) return;
         chat.webSearchAvailable = value.searchAvailable;
         setState(() {
           availability = value;
@@ -232,7 +237,7 @@ class _AssistantPageState extends State<AssistantPage> {
         });
       },
       onError: (_) {
-        if (!mounted || repo != widget.repository) return;
+        if (!mounted || generation != availabilityGeneration) return;
         chat.webSearchAvailable = false;
         setState(() => availabilityLoaded = true);
         if (attempt < 2) {
@@ -257,6 +262,9 @@ class _AssistantPageState extends State<AssistantPage> {
       chat.dispose();
       clearDraft();
       connect();
+    } else if (widget.active && !oldWidget.active) {
+      personal = Future.sync(widget.repository.myModels);
+      loadAvailability(0);
     }
   }
 
@@ -374,6 +382,14 @@ class _AssistantPageState extends State<AssistantPage> {
                   child: ValueListenableBuilder(
                     valueListenable: chat.selection!,
                     builder: (context, model, child) => ModelMenu(
+                      active: widget.active,
+                      onOpen: () {
+                        setState(() => personal = Future.sync(widget.repository.myModels));
+                        if (!(availability?.builtinAvailable ?? false) ||
+                            availability!.builtinLabel.isEmpty) {
+                          loadAvailability(0);
+                        }
+                      },
                       chat: chat,
                       personal: models,
                       availability: availability,
@@ -535,7 +551,6 @@ class _AssistantPageState extends State<AssistantPage> {
     final pane = LibraryPane(
       chat: chat,
       onToast: toast,
-      onOpened: () => setState(clearDraft),
       onClose: desktop ? null : () => scaffold.currentState!.closeDrawer(),
     );
     return Scaffold(

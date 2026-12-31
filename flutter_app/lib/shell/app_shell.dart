@@ -422,6 +422,7 @@ class _AppShellState extends State<AppShell> with _CheckinMixin {
       // 助手页断点按视口宽判（原站 CSS 媒体查询口径），边栏在页外
       // 占 240 后 1024–1263 宽会话栏仍显示。
       AppTab.assistant => AssistantPage(
+        active: _tab == AppTab.assistant,
         // 错题条生产接线（原站 getStats/listMistakes）：未掌握数走统计，
         // 点条取最多 5 道未掌握拼原站出题问题。
         unmasteredLoader: checkinSource == null

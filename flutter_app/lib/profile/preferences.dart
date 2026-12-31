@@ -65,6 +65,20 @@ String fontScaleLabel(double scale) =>
     fontSizePresetOf(scale)?.label ?? '${(scale * 100).round()}%';
 
 class ProfilePreferences extends ChangeNotifier {
+  void Function(String pid, String endpoint)? onModelSaved;
+  String? forcedTheme;
+  int appearanceRevision = 0;
+
+  void applyAppearance(String fontSize, String theme) {
+    appearanceRevision++;
+    setMode(switch (forcedTheme ?? theme) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    });
+    setFontScale(fontScaleFromSetting(fontSize));
+  }
+
   ThemeMode _mode = ThemeMode.system;
   double _fontScale = FontSize.standard.scale;
   bool _notifications = false;

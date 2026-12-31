@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/glass.dart';
+import '../profile/settings_local.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
 import 'models.dart';
@@ -20,9 +21,13 @@ class ModelMenu extends StatefulWidget {
     required this.chat,
     required this.personal,
     this.availability,
+    this.active = true,
+    this.onOpen,
   });
 
   final AssistantController chat;
+  final bool active;
+  final VoidCallback? onOpen;
   final AsyncSnapshot<List<ModelOption>> personal;
 
   /// 原站 builtinModels/webSearchAvailable 依据；null=还没查到
@@ -42,8 +47,21 @@ class _ModelMenuState extends State<ModelMenu> {
 
   @override
   void dispose() {
-    _close();
+    _entry?.remove();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ModelMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_open) return;
+    if (!widget.active) {
+      _entry?.remove();
+      _entry = null;
+      _open = false;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _entry?.markNeedsBuild());
+    }
   }
 
   void _close() {
@@ -58,6 +76,7 @@ class _ModelMenuState extends State<ModelMenu> {
       _close();
       return;
     }
+    widget.onOpen?.call();
     _open = true;
     _entry = OverlayEntry(builder: _overlay);
     Overlay.of(context).insert(_entry!);
@@ -74,16 +93,8 @@ class _ModelMenuState extends State<ModelMenu> {
     final personal = widget.personal;
     // 原站 effectiveModelName（api.ts:738-745）：深度思考开时
     // OpenAI 切 o3、Gemini 切 gemini-2.5-flash（已是推理模型不切）。
-    String displayName(ModelOption o) {
-      if (!chat.deepThinking || o.name.isEmpty) return o.name;
-      if (o.id == 'openai' && !RegExp(r'^(o1|o3|o4)(-|$)').hasMatch(o.name)) {
-        return 'o3';
-      }
-      if (o.id == 'gemini' && !RegExp(r'gemini-(2\.5|3)').hasMatch(o.name)) {
-        return 'gemini-2.5-flash';
-      }
-      return o.name;
-    }
+    String displayName(ModelOption option) =>
+        SettingsLocal.effectiveName(option.id, option.name, chat.deepThinking);
 
     final avail = widget.availability;
     final builtinOptions = <ModelOption>[
@@ -144,7 +155,7 @@ class _ModelMenuState extends State<ModelMenu> {
       ),
     );
     Widget modelRow(ModelOption option) {
-      final on = chat.model == option;
+      final on = chat.model.id == option.id;
       return row(
         on: on,
         onTap: () {
@@ -250,11 +261,11 @@ class _ModelMenuState extends State<ModelMenu> {
 
     double modelW(ModelOption o) =>
         22 +
-        (chat.model == o ? 25 : 0) +
+        (chat.model.id == o.id ? 25 : 0) +
         textW(
           displayName(o),
           15,
-          chat.model == o ? FontWeight.w700 : FontWeight.normal,
+          chat.model.id == o.id ? FontWeight.w700 : FontWeight.normal,
         ) +
         (o.hint == null ? 0 : 14 + textW(o.hint!, 12));
     final widths = <double>[
@@ -285,20 +296,16 @@ class _ModelMenuState extends State<ModelMenu> {
       },
       child: Stack(
         children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _close,
-              child: const SizedBox.expand(),
-            ),
-          ),
           CompositedTransformFollower(
             link: _link,
             showWhenUnlinked: false,
             targetAnchor: Alignment.bottomLeft,
             followerAnchor: Alignment.topLeft,
             offset: const Offset(0, 8),
-            child: Material(
+            child: TapRegion(
+              groupId: _link,
+              onTapOutside: (_) => _close(),
+              child: Material(
               color: Colors.transparent,
               child: GlassSurface(
                 tier: GlassTier.menu,
@@ -344,7 +351,7 @@ class _ModelMenuState extends State<ModelMenu> {
                 ),
               ),
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -353,9 +360,12 @@ class _ModelMenuState extends State<ModelMenu> {
   @override
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
+    final selected = chat.model;
+    final label = selected.id == 'zhipu' && widget.availability?.builtinLabel.isNotEmpty == true
+        ? widget.availability!.builtinLabel : selected.name;
     return CompositedTransformTarget(
       link: _link,
-      child: GlassSurface(
+      child: TapRegion(groupId: _link, child: GlassSurface(
         tier: GlassTier.g2,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: colors.line, width: 1.5),
@@ -373,17 +383,7 @@ class _ModelMenuState extends State<ModelMenu> {
                   Flexible(
                     child: Text(
                       // 胶囊显有效模型名（深度思考切 o3/gemini-2.5-flash）。
-                      chat.deepThinking &&
-                              chat.model.id == 'openai' &&
-                              !RegExp(r'^(o1|o3|o4)(-|$)')
-                                  .hasMatch(chat.model.name)
-                          ? 'o3'
-                          : chat.deepThinking &&
-                                chat.model.id == 'gemini' &&
-                                !RegExp(r'gemini-(2\.5|3)')
-                                    .hasMatch(chat.model.name)
-                          ? 'gemini-2.5-flash'
-                          : chat.model.name,
+                      SettingsLocal.effectiveName(selected.id, label, chat.deepThinking),
                       style: TextStyle(
                         color: colors.ink,
                         fontSize: 15,
@@ -399,7 +399,7 @@ class _ModelMenuState extends State<ModelMenu> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

@@ -34,6 +34,16 @@ class SettingsLocal {
 
   void clearProfileId() => storage.remove(profileIdKey);
 
+  bool hasManualModelChoice(String pid) =>
+      _readMap(_modelManualByProfile)[pid]?.toString().isNotEmpty == true;
+
+  void cacheAppearance(String pid, String fontSize, String theme) {
+    storage.write('linverse.appearance.$pid', jsonEncode({'fontSize': fontSize, 'theme': theme}));
+  }
+
+  Map<String, String> appearance(String pid) =>
+      _stringMap(_readMap('linverse.appearance.$pid'));
+
   /// 清空所有数据时清掉本机数据会话与旧多账号残留键。
   void clearProfileAuth() {
     for (final key in storage.keys) {
@@ -306,7 +316,10 @@ class SettingsLocal {
   /// 有效模型名（原站 effectiveModelName）：深度思考开时 OpenAI 切 o3、
   /// Gemini 切 gemini-2.5-flash，已是推理模型不切。
   String effectiveModelName(String provider, String? pid, bool deepThink) {
-    final base = aiModel(provider, pid);
+    return effectiveName(provider, aiModel(provider, pid), deepThink);
+  }
+
+  static String effectiveName(String provider, String base, bool deepThink) {
     if (!deepThink || base.isEmpty) return base;
     if (provider == 'openai' && !RegExp(r'^(o1|o3|o4)(-|$)').hasMatch(base)) {
       return 'o3';

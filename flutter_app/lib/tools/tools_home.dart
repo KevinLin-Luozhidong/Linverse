@@ -1471,7 +1471,6 @@ class _ToolsWorkspaceState extends State<ToolsWorkspace> {
     context.findAncestorStateOfType<_ToolFlyOverlayState>()?._remove();
     FocusScope.of(context).unfocus();
     setState(() {
-      ticks.remove('diagnosis');
       active = id;
       ticks[id] = (ticks[id] ?? 0) + 1;
     });

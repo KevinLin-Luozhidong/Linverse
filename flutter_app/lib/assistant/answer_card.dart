@@ -13,6 +13,7 @@ import 'image_crop.dart';
 import 'models.dart';
 import 'physics_diagram.dart';
 import 'physics_parser.dart';
+import 'source_refs.dart';
 
 // 原站对照：frontend/src/pages/Assistant.tsx AnswerCard（约 353–449 行）
 // + frontend/src/styles.css .answer/.ans-refs/.ans-ref/.ans-ref-detail/
@@ -213,6 +214,7 @@ class _AnswerCardState extends State<AnswerCard> {
     // 相关知识点行从正文拆出单独渲染（原站 splitKnowledge +
     // .ans-know，Assistant.tsx:158-170/354）；流式/打字机中同样拆。
     final (:body, :know) = splitKnowledge(shownAnswer);
+    final renderedBody = replaceSourceIds(body, message?.inlineRefs);
     // .ans-think 文案（Assistant.tsx:358/1451/1466-1470）：流式中
     // 显示 streamStatus 并带转圈；打字机中为空（TypeMsg 传 ""）；
     // 完成后显示已联网搜索/已查课本/备用模型回答/耗时拼接。
@@ -223,6 +225,7 @@ class _AnswerCardState extends State<AnswerCard> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
+        if (turn.question.isNotEmpty || turn.preview != null || message?.imageUrl != null)
         Align(
           alignment: Alignment.centerRight,
           child: Container(
@@ -238,6 +241,21 @@ class _AnswerCardState extends State<AnswerCard> {
               children: [
                 if (turn.preview case final image?)
                   ImageThumbnail(image: image),
+                if (message?.imageUrl case final url?)
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(10)),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: theme.brightness == Brightness.dark
+                          ? const Color(0x1affffff) : const Color(0x1a000000)),
+                    ),
+                    child: Image.network(url, fit: BoxFit.contain, semanticLabel: '题目图片',
+                        errorBuilder: (_, _, _) => const Text('题目图片')),
+                  ),
+                if (turn.question.isNotEmpty)
                 Text(
                   turn.question,
                   style: theme.textTheme.bodyLarge?.copyWith(
@@ -249,6 +267,7 @@ class _AnswerCardState extends State<AnswerCard> {
           ),
         ),
         // 原站 .m-card 是错题卡；回答随聊天长列表滚动，不逐条模糊。
+        if (message?.userOnly != true)
         GlassSurface(
           tier: GlassTier.g2Pseudo,
           margin: EdgeInsets.zero,
@@ -260,7 +279,7 @@ class _AnswerCardState extends State<AnswerCard> {
               spacing: 12,
               children: [
                 for (final part in splitPhysicsDiagrams(
-                  body,
+                  renderedBody,
                   streaming: streaming || typing,
                 ))
                   if (part.diagram case final diagram?)

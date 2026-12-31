@@ -2,6 +2,20 @@ import 'dart:convert';
 
 typedef _Json = Map<String, dynamic>;
 
+String answerWithProse(String answer) {
+  final text = splitPhysicsDiagrams(answer)
+      .where((part) => part.diagram == null)
+      .map((part) => part.text)
+      .join()
+      .replaceAll(RegExp(r'[（(](?:参考|见)[:：][^）)]*[）)]'), '')
+      .split('\n')
+      .where((line) => !line.trimLeft().startsWith('```'))
+      .join('\n');
+  return RegExp(r'[\p{L}\p{N}√∈∪∩≤≥≠±×÷→∫∑∏∂∞]', unicode: true).hasMatch(text)
+      ? answer
+      : '刚才没收到回答，点重试';
+}
+
 class PhysicsSpec {
   const PhysicsSpec._(this.data);
   final _Json data;

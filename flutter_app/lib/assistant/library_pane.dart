@@ -10,13 +10,11 @@ class LibraryPane extends StatefulWidget {
   const LibraryPane({
     super.key,
     required this.chat,
-    required this.onOpened,
     this.onClose,
     this.onToast,
   });
 
   final AssistantController chat;
-  final VoidCallback onOpened;
 
   /// 原站抽屉失败/批量删除成功走页面 toast（Assistant.tsx
   /// openConv/newConv/delConv/batchDel/toggleFavConv）。
@@ -115,7 +113,6 @@ class _LibraryPaneState extends State<LibraryPane> {
       await action();
       if (mounted) {
         if (opening) {
-          widget.onOpened();
           widget.onClose?.call();
         } else {
           refresh();
@@ -530,7 +527,6 @@ class _LibraryPaneState extends State<LibraryPane> {
                               // 原站 newConv 已在空白会话上只关抽屉、
                               // 不重复建空行（Assistant.tsx:782）。
                               if (chat.turns.isEmpty) {
-                                widget.onOpened();
                                 widget.onClose?.call();
                                 return;
                               }

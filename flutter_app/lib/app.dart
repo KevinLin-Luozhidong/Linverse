@@ -11,7 +11,7 @@ import 'api/http_transport_stub.dart'
     if (dart.library.js_interop) 'api/http_transport_web.dart'
     as http_platform;
 import 'assistant/http_transport.dart';
-import 'assistant/models.dart';
+import 'assistant/account_model.dart';
 import 'assistant/repository.dart';
 import 'auth/email_repository.dart';
 import 'auth/login_page.dart';
@@ -242,6 +242,7 @@ class LinverseApp extends StatefulWidget {
   }
 
   const LinverseApp({
+    this.localStorage,
     super.key,
     this.initialRoute,
     this.repository = const UnavailableAuthRepository(),
@@ -260,6 +261,7 @@ class LinverseApp extends StatefulWidget {
   /// 原站站点门控制器；生产装配必传。null 时不设门，
   /// 供测试/预览与未来邮箱规格页面直达（路由保留不删）。
   final SiteGateController? siteGate;
+  final LocalStorage? localStorage;
   final String? initialRoute;
   final AssistantRepository assistantRepository;
   final ToolsRepository toolsRepository;
@@ -298,7 +300,10 @@ class _RouteTracker extends NavigatorObserver {
 }
 
 class _LinverseAppState extends State<LinverseApp> {
-  final model = ValueNotifier(builtInModels.options.first);
+  late final local = SettingsLocal(widget.localStorage ?? createLocalStorage());
+  late final model = AccountModel(local);
+  int settingsGeneration = 0;
+  String? loadedProfile;
   final preferences = ProfilePreferences();
   final routeTracker = _RouteTracker();
   final _gateNavKey = GlobalKey<NavigatorState>();
@@ -317,14 +322,75 @@ class _LinverseAppState extends State<LinverseApp> {
             : WidgetsBinding.instance.platformDispatcher.defaultRouteName);
     final theme = Uri.tryParse(initialRoute)?.queryParameters['forceTheme'];
     if (theme == 'dark' || theme == 'light') {
+      preferences.forcedTheme = theme;
       preferences.setDark(theme == 'dark');
     }
+    preferences.onModelSaved = (pid, endpoint) {
+      if (mounted && model.profileId == pid) {
+        model.revision++;
+        model.restore(pid, endpoint);
+      }
+    };
+    final pid = widget.siteGate?.profileId ?? local.profileId;
+    _restore(pid);
+    _loadAccount();
     widget.siteGate?.addListener(_onSiteGateChanged);
     widget.siteGate?.start();
   }
 
   void _onSiteGateChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _loadAccount();
+    setState(() {});
+  }
+
+  void _restore(String? pid) {
+    model.restore(pid);
+    final cached = pid == null ? const <String, String>{} : local.appearance(pid);
+    preferences.applyAppearance(cached['fontSize'] ?? 'medium', cached['theme'] ?? 'system');
+  }
+
+  Future<void> _loadAccount() async {
+    final source = widget.profileRepository;
+    if (source is! SettingsRepository) return;
+    final gate = widget.siteGate;
+    if (gate != null && (gate.phase != SiteGatePhase.pass || gate.checkingSession || gate.needsLogin)) {
+      settingsGeneration++;
+      loadedProfile = null;
+      if (gate.needsLogin) _restore(null);
+      return;
+    }
+    if (loadedProfile != null && loadedProfile == gate?.profileId) return;
+    final generation = ++settingsGeneration;
+    final revision = model.revision;
+    bool stale() => !mounted || generation != settingsGeneration;
+    try {
+      final settings = source as SettingsRepository;
+      final pid = gate?.profileId ?? await settings.currentProfileId();
+      if (stale() || pid == null) return;
+      loadedProfile = pid;
+      if (model.profileId != pid) _restore(pid);
+      final appearance = preferences.appearanceRevision;
+      final data = await settings.loadSettings(pid);
+      if (stale()) return;
+      if (preferences.appearanceRevision == appearance) {
+        final size = data.fontSize ?? 'medium';
+        final theme = data.theme ?? 'system';
+        local.cacheAppearance(pid, size, theme);
+        preferences.applyAppearance(size, theme);
+      }
+      if (model.revision != revision) return;
+      local.seedCustomModel(pid, data.aiModel, data.aiEndpoint);
+      if (!local.hasManualModelChoice(pid)) {
+        final provider = data.aiProvider ?? '';
+        final fallback = provider.isEmpty || provider == 'demo' ||
+            (provider == 'custom' && local.aiKey('custom', pid).isEmpty);
+        local.setCurrentModel(fallback ? 'gpt' : provider, pid);
+      }
+      model.restore(pid, data.aiEndpoint ?? '');
+    } catch (_) {
+      if (!stale()) loadedProfile = null;
+    }
   }
 
   @override
