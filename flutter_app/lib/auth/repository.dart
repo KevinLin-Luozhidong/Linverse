@@ -17,7 +17,7 @@ typedef PasswordLogin = ({
   bool remember,
 });
 typedef CodeLogin = ({String email, String code, bool remember});
-typedef EmailCode = ({String email, String code});
+typedef EmailCode = ({String email, String code, String password});
 typedef Registration = ({String email, String password});
 typedef Profile = ({String verification, String username, String? nickname});
 typedef ResetPassword = ({String email, String code, String password});
@@ -39,6 +39,7 @@ enum AuthError {
   throttled,
   expired,
   restricted,
+  signupClosed,
   unknown,
 }
 
@@ -54,6 +55,7 @@ class AuthFailure implements Exception {
     AuthError.throttled => '操作太频繁，请稍后再试。',
     AuthError.expired => '验证已过期，请重新验证。',
     AuthError.restricted => '暂时不能进行此操作，请检查限制时间。',
+    AuthError.signupClosed => '站长暂未开放新账号注册',
     AuthError.unknown => '暂时无法完成，请稍后再试。',
   };
 }

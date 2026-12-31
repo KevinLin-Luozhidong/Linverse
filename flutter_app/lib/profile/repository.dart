@@ -51,7 +51,9 @@ class UnavailableProfileRepository implements ProfileRepository {
 /// 必须通过 profileAuthHeaders 读取同一 store，不能缓存首次登录的请求头。
 class HttpProfileRepository
     implements ProfileRepository, ProfileStatsRepository, SettingsRepository {
-  HttpProfileRepository(this.client, {required this.sessionStore});
+  HttpProfileRepository(this.client, {required this.sessionStore, this.onClearSession});
+
+  final Future<void> Function()? onClearSession;
 
   final HttpApiClient client;
   final ProfileSessionStore sessionStore;
@@ -191,7 +193,7 @@ class HttpProfileRepository
       });
 
   @override
-  Future<void> clearSession() => sessionStore.clear();
+  Future<void> clearSession() => onClearSession?.call() ?? sessionStore.clear();
 
   @override
   Future<BackendSettings> loadSettings(String profileId) => _settings(() async {

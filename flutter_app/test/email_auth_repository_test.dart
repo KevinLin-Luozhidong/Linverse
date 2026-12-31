@@ -72,10 +72,11 @@ void main() {
       ('code', AuthError.code),
       ('username_taken', AuthError.usernameTaken),
       ('throttled', AuthError.throttled),
+      ('signup_closed', AuthError.signupClosed),
     ]) {
       fake.reply('{"error":"$code","message":"x"}', 400);
       await expectLater(
-        repo.verifyRegistration((email: 'a@example.com', code: '123456')),
+        repo.verifyRegistration((email: 'a@example.com', code: '123456', password: 'correct horse 9')),
         throwsA(isA<AuthFailure>().having((e) => e.code, 'code', expected)),
       );
     }
@@ -91,7 +92,9 @@ void main() {
     final v = await repo.verifyRegistration((
       email: 'a@example.com',
       code: '123456',
+      password: 'correct horse 9',
     ));
+    expect(jsonDecode(fake.calls.last.body!)['password'], 'correct horse 9');
     expect(v, 'v123');
     fake.reply(
       '{"account":{"username":"Alice_1","email":"a@example.com","nickname":"小明"},'

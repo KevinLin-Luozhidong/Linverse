@@ -30,12 +30,26 @@ enum SiteGatePhase { loading, open, pass }
 class SiteGateController extends ChangeNotifier {
   SiteGateController(
     this.repository, {
+    this.validateAccount,
+    this.onInvalidSession,
     SiteGateCache? cache,
     this.fallbackDelay = const Duration(milliseconds: 2500),
   }) : cache = cache ?? cache_platform.createSiteGateCache();
 
   final SiteGateRepository repository;
+  final Future<bool> Function()? validateAccount;
+  final Future<void> Function()? onInvalidSession;
   final SiteGateCache cache;
+  bool checkingSession = false;
+  int _generation = 0;
+
+  void showLogin() {
+    _generation++;
+    profileId = null;
+    checkingSession = false;
+    needsLogin = true;
+    notifyListeners();
+  }
 
   /// 原站开屏兜底 2.5 秒；测试可注入更短/更长。
   final Duration fallbackDelay;
@@ -63,7 +77,6 @@ class SiteGateController extends ChangeNotifier {
   }
 
   Future<void> _start() async {
-    profileId = (await _store.read())?.profileId;
     final cached = await cache.readPasswordSet();
     final cachedNoPw = cached == false;
     if (cachedNoPw) _pass();
@@ -91,12 +104,14 @@ class SiteGateController extends ChangeNotifier {
   /// need_site_password 时弹回访问密码门（原站 onLock）。
   void lock() {
     if (phase == SiteGatePhase.open) return;
+    _generation++;
     phase = SiteGatePhase.open;
     notifyListeners();
   }
 
   void _pass() {
     final wasPass = phase == SiteGatePhase.pass;
+    if (!wasPass) checkingSession = true;
     phase = SiteGatePhase.pass;
     notifyListeners();
     if (!wasPass) unawaited(_bootstrap());
@@ -129,45 +144,50 @@ class SiteGateController extends ChangeNotifier {
 
   Future<void> _bootstrapOnce() async {
     if (phase != SiteGatePhase.pass) return;
+    final generation = _generation;
+    try {
+      if (validateAccount != null && !await validateAccount!()) {
+        if (generation == _generation) showLogin();
+        return;
+      }
+    } catch (_) {
+      if (generation == _generation) showLogin();
+      return;
+    }
     final session = await _store.read();
+    if (generation != _generation) return;
     if (session == null) {
-      profileId = null;
-      needsLogin = true;
-      notifyListeners();
+      showLogin();
       return;
     }
     try {
       final profiles = await repository.listProfilesForGate();
+      if (generation != _generation) return;
       if (!profiles.any((p) => p.username == session.profileId)) {
-        await _store.clear();
-        profileId = null;
-        needsLogin = true;
-        notifyListeners();
+        await (onInvalidSession?.call() ?? _store.clear());
+        if (generation == _generation) showLogin();
         return;
       }
-      profileId = session.profileId;
-      needsLogin = false;
-      notifyListeners();
     } on GateFailure catch (error) {
+      if (generation != _generation) return;
       if (error.needSitePassword) {
         lock();
         return;
       }
       if (error.statusCode == 401 || error.code == 'need_profile_auth') {
-        await _store.clear();
-        profileId = null;
-        needsLogin = true;
-        notifyListeners();
+        await (onInvalidSession?.call() ?? _store.clear());
+        if (generation == _generation) showLogin();
         return;
       }
-      profileId = session.profileId;
-      needsLogin = false;
-      notifyListeners();
+      if (validateAccount != null) return showLogin();
     } catch (_) {
-      profileId = session.profileId;
-      needsLogin = false;
-      notifyListeners();
+      if (generation != _generation) return;
+      if (validateAccount != null) return showLogin();
     }
+    checkingSession = false;
+    profileId = session.profileId;
+    needsLogin = false;
+    notifyListeners();
   }
 
   @override

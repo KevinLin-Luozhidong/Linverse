@@ -18,6 +18,7 @@ enum _Step { credentials, verify, profile, done }
 class _RegisterState extends AuthState<RegisterPage> {
   _Step step = _Step.credentials;
   String? verification;
+  String pendingPassword = '';
   bool requiresLogin = true;
   static const purpose = CodePurpose.registration;
 
@@ -32,11 +33,13 @@ class _RegisterState extends AuthState<RegisterPage> {
       return;
     }
     final starting = step == _Step.credentials;
+    final submitted = starting ? newPassword : pendingPassword;
     run(
       () => starting
-          ? repo.startRegistration((email: email, password: newPassword))
+          ? repo.startRegistration((email: email, password: submitted))
           : repo.resendRegistrationCode(email),
       (_) {
+        pendingPassword = submitted;
         resetVerification();
         sent(purpose);
       },
@@ -49,7 +52,7 @@ class _RegisterState extends AuthState<RegisterPage> {
       transition(() => step = _Step.profile);
       return;
     }
-    run(() => repo.verifyRegistration((email: email, code: code)), (ticket) {
+    run(() => repo.verifyRegistration((email: email, code: code, password: pendingPassword)), (ticket) {
       verification = ticket;
       clearSecrets();
       step = _Step.profile;
@@ -66,6 +69,7 @@ class _RegisterState extends AuthState<RegisterPage> {
       )),
       (result) {
         verification = null;
+        pendingPassword = '';
         requiresLogin = result.requiresLogin;
         notice = result.message;
         step = _Step.done;
@@ -83,6 +87,7 @@ class _RegisterState extends AuthState<RegisterPage> {
       step = _Step.verify;
     } else {
       verification = null;
+      pendingPassword = '';
       input('code').clear();
       step = _Step.credentials;
     }

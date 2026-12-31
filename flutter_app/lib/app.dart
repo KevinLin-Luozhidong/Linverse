@@ -37,8 +37,7 @@ import 'tools/repository.dart';
 /// 独立流式传输但共享同一会话快照。
 /// - 正常账号系统走邮箱账号仓储（登录/注册/邮箱找回密码），
 ///   会话独立键名；登录成功后由 [ProvisioningAuthRepository]
-///   为数据 API 开通/保留数据会话（过渡残留：数据接口暂时
-///   只认 x-profile-id/x-profile-token，不认邮箱会话 token）。
+///   按邮箱用户 ID 绑定数据会话。
 /// - 站点门只管访问密码；过门后没有可用数据会话就显示正常
 ///   登录页，不再有账号 ID 恢复/认领入口。
 /// - client 的 headersProvider 每次请求从 store 现读数据会话头，
@@ -101,15 +100,21 @@ ProductionWiring createProductionWiring({
   // 站点门控制器要等 authRepository 建好，传输层先拿回调占位：
   // 任一共用 client 请求回 need_site_password 就弹回访问密码门。
   SiteGateController? siteGate;
+  final local = sessionStore == null ? createLocalStorage() : InMemoryLocalStorage();
+  late final EmailAuthRepository email;
+  Future<void> expire(String? token) async {
+    if (token != null && token == store.session?.token) await email.endSession();
+  }
   final client = HttpApiClient(
     config: config,
     transport: _SiteLockTransport(
       transport ?? http_platform.createTransport(),
       () => siteGate?.lock(),
+      expire,
     ),
     headersProvider: () async {
       final headers = await profileAuthHeaders(store);
-      final ownerToken = SettingsLocal(createLocalStorage()).ownerToken;
+      final ownerToken = SettingsLocal(local).ownerToken;
       return {
         ...headers,
         if (ownerToken.isNotEmpty) 'x-owner-token': ownerToken,
@@ -117,18 +122,35 @@ ProductionWiring createProductionWiring({
     },
   );
   final gateRepository = HttpAuthRepository(client, sessionStore: store);
-  siteGate = SiteGateController(gateRepository);
-  final authRepository = ProvisioningAuthRepository(
-    EmailAuthRepository(
-      client,
-      sessionStore: accountSessionStore ?? createAccountSessionStore(),
-    ),
-    ensureDataProfile: (name) async {
-      if (await store.read() != null) return;
-      await gateRepository.provisionDataProfile(name);
+  email = EmailAuthRepository(
+    client,
+    sessionStore: accountSessionStore ?? createAccountSessionStore(),
+    migrationStorage: local,
+    onSessionEnded: () async {
+      await store.clear();
+      SettingsLocal(local).setOwnerToken('');
+      siteGate?.showLogin();
     },
-    clearDataProfile: store.clear,
   );
+  siteGate = SiteGateController(
+    gateRepository,
+    onInvalidSession: email.endSession,
+    validateAccount: () async {
+      await email.stageLegacyProfile(store);
+      final data = await store.read();
+      final account = await email.sessionStore.read();
+      if (account == null) {
+        if (data != null && data.token.startsWith('email:')) await store.clear();
+        return false;
+      }
+      if (await email.currentAccount() == null) return false;
+      if (data == null || data.token != 'email:${account.token}') {
+        await email.bindDataProfile(store);
+      }
+      return await email.sessionStore.read() == account;
+    },
+  );
+  final authRepository = ProvisioningAuthRepository(email, dataStore: store);
   // 助手仓储自己拼 `$baseUrl/api/ask`，base 不许带尾斜杠或 /api 后缀
   // （HttpApiClient 两种都容忍，这里归一到站点根）。
   final assistantBase = config.baseUrl
@@ -139,7 +161,7 @@ ProductionWiring createProductionWiring({
     client: client,
     authRepository: authRepository,
     siteGate: siteGate,
-    profileRepository: HttpProfileRepository(client, sessionStore: store),
+    profileRepository: HttpProfileRepository(client, sessionStore: store, onClearSession: email.endSession),
     diagnosisRepository: HttpDiagnosisRepository(transport: client.request),
     assistantRepository: HttpAssistantRepository(
       transport: assistantTransport ?? createAssistantHttpTransport(),
@@ -154,6 +176,7 @@ ProductionWiring createProductionWiring({
       searchKey: () =>
           SettingsLocal(createLocalStorage()).aiKey('custom', store.profileId),
       onSiteLocked: () => siteGate?.lock(),
+      onSessionExpired: expire,
       // 会话/模型/存错题走同一 JSON 客户端与会话 store；
       // 收藏走本地存储（Web 与原站共用 localStorage 键）。
       client: client,
@@ -170,10 +193,11 @@ ProductionWiring createProductionWiring({
 /// 统一派 linverse:site-locked 事件弹门；Flutter 共用 client 的
 /// 请求都在这一层过，响应照原样返回，调用方仍拿到原错误。
 class _SiteLockTransport implements HttpTransport {
-  _SiteLockTransport(this.inner, this.onSiteLocked);
+  _SiteLockTransport(this.inner, this.onSiteLocked, this.onSessionExpired);
 
   final HttpTransport inner;
   final VoidCallback onSiteLocked;
+  final Future<void> Function(String?) onSessionExpired;
 
   @override
   Future<HttpTransportResponse> send({
@@ -195,6 +219,8 @@ class _SiteLockTransport implements HttpTransport {
         final data = jsonDecode(response.body);
         if (data is Map && data['error'] == 'need_site_password') {
           onSiteLocked();
+        } else if (data is Map && data['error'] == 'need_profile_auth') {
+          await onSessionExpired(headers['x-profile-token']);
         }
       } on FormatException {
         // 非 JSON 响应不弹门，交给调用方按原错误处理。
@@ -318,6 +344,7 @@ class _LinverseAppState extends State<LinverseApp> {
     return switch (gate.phase) {
       SiteGatePhase.loading => const GateLoadingScreen(),
       SiteGatePhase.open => SiteGateScreen(controller: gate),
+      SiteGatePhase.pass when gate.checkingSession => const GateLoadingScreen(),
       SiteGatePhase.pass when gate.needsLogin => Navigator(
         key: _gateNavKey,
         initialRoute: '/login',
@@ -369,7 +396,7 @@ class _LinverseAppState extends State<LinverseApp> {
               : Overlay(
                   // Overlay 只认首次 initialEntries，门状态变了靠
                   // key 重挂载换屏；同一屏内状态保留。
-                  key: ValueKey('gate-${gate!.phase}-${gate.needsLogin}'),
+                  key: ValueKey('gate-${gate!.phase}-${gate.needsLogin}-${gate.checkingSession}'),
                   initialEntries: [
                     OverlayEntry(builder: (context) => gateScreen),
                   ],

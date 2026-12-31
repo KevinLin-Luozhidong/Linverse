@@ -26,13 +26,13 @@ class CodeService{
   }
   async verify(email,purpose,code){
     const c=await this.store.getChallenge(email,purpose);
-    const fail=async()=>{ if(c){c.attempts=(c.attempts||0)+1; if(c.attempts>=MAX_ATTEMPTS)c.consumedAt=this.now(); await this.store.putChallenge(c);} throw new CodeError('code'); };
     if(!c||c.consumedAt) throw new CodeError('code');
     if(this.now()>c.expiresAt) throw new CodeError('expired');
     const given=Buffer.from(this.hmac(email,purpose,String(code||'')));
     const stored=Buffer.from(c.hmac||'');
-    if(given.length!==stored.length||!crypto.timingSafeEqual(given,stored)) await fail();
-    c.consumedAt=this.now(); await this.store.putChallenge(c); // 核销一次性
+    const valid=given.length===stored.length&&crypto.timingSafeEqual(given,stored);
+    const recorded=await this.store.recordAttempt(c,valid,MAX_ATTEMPTS,this.now());
+    if(!recorded||!valid) throw new CodeError('code');
     return true;
   }
 }

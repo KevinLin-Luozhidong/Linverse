@@ -30,7 +30,6 @@ const CACHED_CONFIG_KEYS = new Set([
   'owner_session_expires',
 ]);
 const configCache = new Map(); // key -> { value, at }
-const profileAuthCache = new Map(); // String(profileId) -> { value, at }
 
 function cacheGet(map, key) {
   const hit = map.get(key);
@@ -66,9 +65,40 @@ function today() {
 // 清空所有用户数据并重置 ID 自增：TRUNCATE 全部业务表。
 // site_config 不动（访问密码保留）；RESTART IDENTITY 让 id 从 1 重新开始
 async function resetAll() {
-  await query(`TRUNCATE TABLE profiles, conversations, messages, mistakes, notes,
-    vocabulary, word_history, checkins, settings RESTART IDENTITY`);
-  profileAuthCache.clear(); // 账号全没了，鉴权缓存一起清掉
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const emailTables = ['user_profiles', 'usernames', 'username_history', 'auth_challenges',
+      'auth_send_log', 'auth_rate_limits', 'app_sessions', 'security_events', 'welcome_email_outbox'];
+    const { rows } = await client.query('SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename=ANY($1::text[])', [emailTables]);
+    const installed = emailTables.filter(name => rows.some(row => row.tablename === name));
+    const tables = ['profiles', 'conversations', 'messages', 'mistakes', 'notes',
+      'vocabulary', 'word_history', 'checkins', 'settings', ...installed];
+    let userIds = [];
+    if (installed.includes('user_profiles')) {
+      await client.query('LOCK TABLE user_profiles IN EXCLUSIVE MODE');
+      const users = await client.query('SELECT auth_user_id FROM user_profiles');
+      userIds = users.rows.map(user => user.auth_user_id);
+    }
+    await client.query(`TRUNCATE TABLE ${tables.join(', ')} RESTART IDENTITY`);
+    if (userIds.length) {
+      const { loadConfig } = require('../email-auth/config');
+      const { SupabaseAuth } = require('../email-auth/supabaseAuth');
+      const cfg = loadConfig();
+      if (!cfg.supabaseUrl || !cfg.supabaseServiceKey) throw new Error('账号服务尚未接入。');
+      const auth = new SupabaseAuth({ url: cfg.supabaseUrl, serviceKey: cfg.supabaseServiceKey });
+      for (const userId of userIds) {
+        try { await auth.deleteUser(userId); }
+        catch (error) { if (error.status !== 404) throw error; }
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
   settingsCache.clear(); // 设置缓存一起清掉
 }
 
@@ -123,12 +153,16 @@ async function getProfile(id) {
 }
 
 async function getProfileAuthHash(id) {
-  const hit = cacheGet(profileAuthCache, String(id));
-  if (hit.found) return hit.value;
   const r = await query('SELECT auth_token_hash FROM profiles WHERE id = $1', [id]);
-  const value = r.rows[0] ? r.rows[0].auth_token_hash : null;
-  cacheSet(profileAuthCache, String(id), value);
-  return value;
+  return r.rows[0]?.auth_token_hash || null;
+}
+
+async function authenticateEmailProfile(id, hash) {
+  const result = await query(`UPDATE app_sessions AS session SET last_seen_at=now()
+    FROM profiles AS profile WHERE profile.id=$1 AND profile.email_user_id=session.auth_user_id
+    AND session.token_hash=$2 AND session.expires_at>now()
+    AND session.last_seen_at>now()-interval '7 days' RETURNING profile.id`, [id, hash]);
+  return result.rows.length === 1;
 }
 
 async function createProfile(name, tokenHash) {
@@ -136,7 +170,6 @@ async function createProfile(name, tokenHash) {
     'INSERT INTO profiles (name, auth_token_hash) VALUES ($1, $2) RETURNING id, name, avatar_url',
     [name, tokenHash]
   );
-  if (r.rows[0]) cacheSet(profileAuthCache, String(r.rows[0].id), tokenHash);
   return r.rows[0];
 }
 
@@ -146,7 +179,6 @@ async function claimProfile(id, tokenHash) {
     'UPDATE profiles SET auth_token_hash = $1 WHERE id = $2 AND auth_token_hash IS NULL RETURNING id, name, avatar_url',
     [tokenHash, id]
   );
-  if (r.rows[0]) cacheSet(profileAuthCache, String(id), tokenHash);
   return r.rows[0] || null;
 }
 
@@ -154,10 +186,9 @@ async function claimProfile(id, tokenHash) {
 // 只改凭证哈希，不动账号其他数据；缓存同步刷新，否则 30 秒内旧凭证仍能通过。
 async function rotateProfileToken(id, tokenHash) {
   const r = await query(
-    'UPDATE profiles SET auth_token_hash = $1 WHERE id = $2 RETURNING id, name, avatar_url',
+    'UPDATE profiles SET auth_token_hash = $1 WHERE id = $2 AND email_user_id IS NULL RETURNING id, name, avatar_url',
     [tokenHash, id]
   );
-  if (r.rows[0]) cacheSet(profileAuthCache, String(id), tokenHash);
   return r.rows[0] || null;
 }
 
@@ -892,7 +923,7 @@ async function getShantouBoardByDate(date) {
 
 module.exports = {
   today,
-  listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, consumeGptQuota, consumePdfDownloadQuota, updateProfile, setAvatar,
+  authenticateEmailProfile, listProfiles, getProfile, getProfileAuthHash, createProfile, claimProfile, rotateProfileToken, getProfilePassword, setProfilePasswordHash, consumeSearchQuota, consumeGptQuota, consumePdfDownloadQuota, updateProfile, setAvatar,
   listConversations, getConversation, createConversation, addMessage, deleteConversation,
   setConversationFavorite, deleteConversations, updateConversationTitle,
   listMistakes, createMistake, updateMistake, deleteMistake, countMistakes, countMasteredMistakes,

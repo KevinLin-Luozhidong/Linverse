@@ -38,6 +38,9 @@ class SettingsLocal {
   void clearProfileAuth() {
     for (final key in storage.keys) {
       if (key == 'linverse.profileToken' ||
+          key == 'linverse.accountId' ||
+          key == 'linverse.pendingProfileMigration' ||
+          key.startsWith('linverse.accountToken.') ||
           key.startsWith('linverse.profileToken.') ||
           key == 'linverse.profileIndex') {
         storage.remove(key);

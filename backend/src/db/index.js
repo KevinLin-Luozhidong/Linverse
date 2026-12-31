@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS profiles (
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 -- v0.2.0：每个账号独立的随机认证凭证（只存 SHA-256，不存明文）
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS auth_token_hash TEXT;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email_user_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS profiles_email_owner ON profiles(email_user_id);
 -- 账号密码：换设备时用账号 ID + 密码登录（只存 scrypt 哈希，不存明文）
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
 

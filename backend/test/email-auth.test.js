@@ -34,7 +34,7 @@ function setup(){
 const codeOf=(mailer,i=-1)=>mailer.sent.at(i).text.match(/\d{6}/)[0];
 async function registered(s,email='a@example.com',username='Alice_1'){
   await s.svc.startRegistration({email,password:'correct horse 9',ip:'1.1.1.1'});
-  const {verification}=await s.svc.verifyRegistration({email,code:codeOf(s.mailer)});
+  const {verification}=await s.svc.verifyRegistration({email,code:codeOf(s.mailer),password:'correct horse 9'});
   return s.svc.finishRegistration({verification,username,nickname:'小明'});
 }
 
@@ -128,13 +128,72 @@ test('防枚举：已注册/未注册发码与登录失败文案一致',async()=
   await assert.rejects(s.svc.loginWithPassword({identifier:'a@example.com',password:'wrong pass',ip:'2.2.2.2'}),
     e=>e.code==='credentials'&&e.message==='账号或密码错误。');
 });
+test('注册关闭统一拒绝，验邮只启用本次提交的密码',async()=>{
+  const s=setup(),email='owner@example.com',password='new password 99';
+  await s.svc.startRegistration({email,password:'old password 88'});
+  s.store.allowSignup=false;
+  for(const address of [email,'new@example.com']){
+    await assert.rejects(s.svc.startRegistration({email:address,password}),{code:'signup_closed',message:'站长暂未开放新账号注册'});
+  }
+  assert.equal(s.mailer.sent.length,1);
+  s.store.allowSignup=true;
+  s.advance(61000);
+  await s.svc.startRegistration({email,password});
+  const {verification}=await s.svc.verifyRegistration({email,code:codeOf(s.mailer),password});
+  await s.svc.finishRegistration({verification,username:'Owner_1'});
+  await assert.rejects(s.svc.loginWithPassword({identifier:email,password:'old password 88'}),{code:'credentials'});
+  assert.ok((await s.svc.loginWithPassword({identifier:email,password})).sessionToken);
+});
+test('同一验邮凭证并发提交只完成一次，不能重复改名或发会话',async()=>{
+  const s=setup(),email='a@example.com',password='correct horse 9';
+  await s.svc.startRegistration({email,password});
+  const verify=()=>s.svc.verifyRegistration({email,code:codeOf(s.mailer),password});
+  const attempts=await Promise.allSettled([verify(),verify()]);
+  assert.equal(attempts.filter(result=>result.status==='fulfilled').length,1);
+  const {verification}=attempts.find(result=>result.status==='fulfilled').value;
+  const results=await Promise.allSettled(['First1','Other2'].map(username=>s.svc.finishRegistration({verification,username})));
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+  await assert.rejects(s.svc.finishRegistration({verification,username:'Third3'}),{code:'expired'});
+  assert.equal(s.store.sessions.size,1);
+  assert.equal(s.mailer.sent.filter(mail=>mail.kind==='welcome').length,1);
+});
 test('用户名冲突/大小写唯一',async()=>{
   const s=setup();await registered(s);s.advance(61*1000);
   await s.svc.startRegistration({email:'b@example.com',password:'correct horse 9',ip:'1.1.1.1'});
-  const {verification}=await s.svc.verifyRegistration({email:'b@example.com',code:codeOf(s.mailer)});
+  const {verification}=await s.svc.verifyRegistration({email:'b@example.com',code:codeOf(s.mailer),password:'correct horse 9'});
   await assert.rejects(s.svc.finishRegistration({verification,username:'ALICE_1'}),e=>e.code==='username_taken');
   const ok=await s.svc.finishRegistration({verification,username:'Bob_2'}); // 冲突只重选名，不重收码
   assert.equal(ok.account.username,'Bob_2');
+});
+test('旧数据凭证仅迁移一次，换账号隔离，重新登录仍取回原数据',async()=>{
+  const s=setup();
+  const first=await registered(s);
+  const second=await registered(s,'b@example.com','Bob_2');
+  const hash=require('node:crypto').createHash('sha256').update('original').digest('hex');
+  s.store.dataProfiles.set(7,{id:7,hash});
+  const migrated=await s.svc.dataProfile(first.sessionToken,'7','original');
+  assert.deepEqual(migrated,{id:7,userId:first.account.userId});
+  assert.notEqual((await s.svc.dataProfile(second.sessionToken,'7','original')).id,7);
+  await s.svc.logout(first.sessionToken);
+  await assert.rejects(s.svc.dataProfile(first.sessionToken),{code:'expired'});
+  const again=await s.svc.loginWithPassword({identifier:'Alice_1',password:'correct horse 9'});
+  assert.deepEqual(await s.svc.dataProfile(again.sessionToken),migrated);
+  await s.svc.changePassword(again.sessionToken,{password:'correct horse 9',newPassword:'another pass 9'});
+  await assert.rejects(s.svc.dataProfile(again.sessionToken),{code:'expired'});
+});
+test('并发改名只允许一人成功，冲突者旧名不丢，成功者受 30 天限制',async()=>{
+  const s=setup(),password='correct horse 9';
+  await registered(s);
+  await registered(s,'b@example.com','Bob_2');
+  s.advance(31*86400000);
+  const accounts=await Promise.all(['Alice_1','Bob_2'].map(identifier=>s.svc.loginWithPassword({identifier,password})));
+  const results=await Promise.allSettled(accounts.map(({sessionToken})=>s.svc.changeUsername(sessionToken,{username:'New_Name',password})));
+  const winner=results.findIndex(result=>result.status==='fulfilled');
+  assert.notEqual(winner,-1);
+  assert.equal(results[1-winner].reason.code,'username_taken');
+  assert.equal((await s.store.getUsername('new_name')).userId,accounts[winner].account.userId);
+  assert.equal((await s.svc.currentAccount(accounts[1-winner].sessionToken)).username,accounts[1-winner].account.username);
+  await assert.rejects(s.svc.changeUsername(accounts[winner].sessionToken,{username:'Next_Name',password}),{code:'restricted'});
 });
 test('找回重置后无会话、全端退出',async()=>{
   const s=setup();const r=await registered(s);s.advance(61*1000);

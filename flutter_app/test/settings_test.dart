@@ -514,6 +514,22 @@ void main() {
     expect(find.text('清空所有数据'), findsNothing);
   });
 
+  testWidgets('删除当前自定义预设不回写已删除项，保留其他项', (tester) async {
+    final storage = seededStorage();
+    final local = SettingsLocal(storage);
+    local.saveCustomPresets('1', const [
+      CustomPreset(id: 'one', name: '第一项'),
+      CustomPreset(id: 'two', name: '第二项'),
+    ], 'one');
+    await tester.openSettings(FakeSettingsRepository(), storage);
+    await tester.tapText('AI 接口');
+    await tester.tapText('删除当前');
+    expect(local.activeCustomPresetId('1'), isEmpty);
+    expect(local.customPresets('1').map((item) => item.id), ['two']);
+    expect(find.text('删除当前'), findsNothing);
+    expect(find.text('第二项'), findsOneWidget);
+  });
+
   testWidgets('AI 接口供应商/Key/模型列表/custom 推断/旧 Key 采用/深度提示', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage({
@@ -692,7 +708,10 @@ void main() {
 
   testWidgets('管理员先验证才显示菜单：锁定/改所有者密码/注册开关/危险清空，无访问密码设置', (tester) async {
     final repo = FakeSettingsRepository();
-    final storage = seededStorage();
+    final storage = seededStorage({
+      'linverse.accountId': 'Alice_1',
+      'linverse.accountToken.Alice_1': 'account-token',
+    });
     await tester.openSettings(repo, storage);
     await tester.tapText('管理员');
     // 单独入口点进来未验证只有验证入口
@@ -751,6 +770,8 @@ void main() {
     await tester.settle();
     expect(find.text('个人中心'), findsWidgets);
     expect(storage.read('linverse.profileId'), isNull);
+    expect(storage.read('linverse.accountId'), isNull);
+    expect(storage.read('linverse.accountToken.Alice_1'), isNull);
     expect(storage.read('linverse.profileIndex'), isNull);
   });
 

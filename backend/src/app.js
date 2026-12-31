@@ -75,9 +75,12 @@ app.use('/api', async (req, res, next) => {
     return res.status(401).json({ error: 'need_profile_auth', message: '请先验证账号' });
   }
   try {
-    const storedHash = await dao.getProfileAuthHash(profileId);
-    const suppliedHash = require('crypto').createHash('sha256').update(token).digest('hex');
-    if (!storedHash || !safeEqual(storedHash, suppliedHash)) {
+    const emailSession = token.startsWith('email:');
+    const suppliedHash = require('crypto').createHash('sha256').update(emailSession ? token.slice(6) : token).digest('hex');
+    const valid = emailSession
+      ? await dao.authenticateEmailProfile(profileId, suppliedHash)
+      : safeEqual(await dao.getProfileAuthHash(profileId) || '', suppliedHash);
+    if (!valid) {
       return res.status(401).json({ error: 'need_profile_auth', message: '账号凭证无效，请重新验证账号' });
     }
     // 所有数据接口的 profileId 必须与凭证所属账号一致，禁止只改请求参数访问别人的数据。

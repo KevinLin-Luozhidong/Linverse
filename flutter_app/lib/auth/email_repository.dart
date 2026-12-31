@@ -1,5 +1,6 @@
 import '../api/api_client.dart';
 import '../api/http_api_client.dart';
+import '../platform/local_storage.dart';
 import 'repository.dart';
 
 /// 正常邮箱账号仓储：邮箱/用户名+密码、邮箱验证码登录、验邮注册、
@@ -9,11 +10,31 @@ import 'repository.dart';
 /// 用户名、token 存后端会话 token（请求头 x-session-token），
 /// 不与数据 API 会话互相覆盖。
 class EmailAuthRepository implements AuthRepository {
-  EmailAuthRepository(this.client, {ProfileSessionStore? sessionStore})
-    : sessionStore = sessionStore ?? createAccountSessionStore();
+  EmailAuthRepository(
+    this.client, {
+    ProfileSessionStore? sessionStore,
+    LocalStorage? migrationStorage,
+    this.onSessionEnded,
+  }) : sessionStore = sessionStore ?? createAccountSessionStore(),
+       migrationStorage = migrationStorage ?? InMemoryLocalStorage();
 
   final HttpApiClient client;
   final ProfileSessionStore sessionStore;
+  final LocalStorage migrationStorage;
+  static const migrationKey = 'linverse.pendingProfileMigration';
+  final Future<void> Function()? onSessionEnded;
+
+  Future<void> endSession() async {
+    await sessionStore.clear();
+    await onSessionEnded?.call();
+  }
+
+  Future<void> stageLegacyProfile(ProfileSessionStore store) async {
+    final data = await store.read();
+    if (data == null || data.token.startsWith('email:')) return;
+    migrationStorage.write(migrationKey, '${data.profileId}:${data.token}');
+    await store.clear();
+  }
 
   Future<Map<String, String>> _headers() async {
     final session = await sessionStore.read();
@@ -26,14 +47,33 @@ class EmailAuthRepository implements AuthRepository {
     bool authed = false,
     String method = 'POST',
   }) async {
+    final headers = <String, String>{if (authed) ...await _headers()};
+    if (path == '/email-auth/data-profile') {
+      final pending = migrationStorage.read(migrationKey) ?? '';
+      final separator = pending.indexOf(':');
+      if (separator > 0) {
+        headers['x-profile-id'] = pending.substring(0, separator);
+        headers['x-profile-token'] = pending.substring(separator + 1);
+      }
+    }
     try {
-      return await client.request(
+      final data = await client.request(
         path,
         method: method,
         body: body,
-        headers: authed ? await _headers() : const {},
+        headers: headers,
       );
+      if (authed && data is Map && data['requiresLogin'] == true &&
+          path != '/email-auth/logout' &&
+          (await sessionStore.read())?.token == headers['x-session-token']) {
+        await endSession();
+      }
+      return data;
     } on HttpApiError catch (error) {
+      if (authed && error.code == 'expired' && path != '/email-auth/logout' &&
+          (await sessionStore.read())?.token == headers['x-session-token']) {
+        await endSession();
+      }
       throw AuthFailure(switch (error.code) {
         'unavailable' => AuthError.unavailable,
         'credentials' => AuthError.credentials,
@@ -42,6 +82,7 @@ class EmailAuthRepository implements AuthRepository {
         'throttled' => AuthError.throttled,
         'expired' => AuthError.expired,
         'restricted' => AuthError.restricted,
+        'signup_closed' => AuthError.signupClosed,
         _ => AuthError.unknown,
       });
     } on ApiError {
@@ -69,6 +110,7 @@ class EmailAuthRepository implements AuthRepository {
   Future<void> _signedIn(Object? data) async {
     final account = _account(data);
     if (data case {'sessionToken': final String token} when token.isNotEmpty) {
+      await sessionStore.clear();
       await sessionStore.write(account.username, token);
       return;
     }
@@ -94,7 +136,6 @@ class EmailAuthRepository implements AuthRepository {
       );
     } on AuthFailure catch (error) {
       if (error.code == AuthError.expired) {
-        await sessionStore.clear();
         return null;
       }
       rethrow;
@@ -147,7 +188,7 @@ class EmailAuthRepository implements AuthRepository {
   Future<String> verifyRegistration(EmailCode request) async {
     final data = await _call(
       '/email-auth/register/verify',
-      body: {'email': request.email.trim(), 'code': request.code},
+      body: {'email': request.email.trim(), 'code': request.code, 'password': request.password},
     );
     if (data case {'verification': final String v} when v.isNotEmpty) return v;
     throw const AuthFailure(AuthError.unknown);
@@ -247,39 +288,43 @@ class EmailAuthRepository implements AuthRepository {
         ),
       );
     } finally {
-      await sessionStore.clear();
+      await endSession();
     }
+  }
+
+  Future<void> bindDataProfile(ProfileSessionStore dataStore) async {
+    await stageLegacyProfile(dataStore);
+    final session = await sessionStore.read();
+    if (session == null) throw const AuthFailure(AuthError.expired);
+    final data = await _call('/email-auth/data-profile', authed: true);
+    if (data case {'id': final int id, 'userId': final String owner} when owner.isNotEmpty && id > 0) {
+      if (await sessionStore.read() != session) throw const AuthFailure(AuthError.expired);
+      await dataStore.clear();
+      await dataStore.write('$id', 'email:${session.token}');
+      migrationStorage.remove(migrationKey);
+      return;
+    }
+    throw const AuthFailure(AuthError.unknown);
   }
 }
 
 /// 正常账号登录/注册成功后，为数据 API 开通数据会话的过渡包装。
-/// 数据接口暂时还不认邮箱会话 token（只认 x-profile-id/
-/// x-profile-token），所以登录成功后若本机还没有数据会话，
-/// 就开通一份；已有数据会话则保留，本机学习数据不断档。
-/// 退出登录时两份会话一起清。等数据接口改认邮箱会话后，
-/// 本包装与数据会话一并删除。
+/// 服务端按邮箱用户 ID 取回学习账号，首次登录可迁移原数据会话。
 class ProvisioningAuthRepository implements AuthRepository {
   ProvisioningAuthRepository(
     this.inner, {
-    required this.ensureDataProfile,
-    required this.clearDataProfile,
+    required this.dataStore,
   });
 
-  final AuthRepository inner;
-  final Future<void> Function(String name) ensureDataProfile;
-  final Future<void> Function() clearDataProfile;
+  final EmailAuthRepository inner;
+  final ProfileSessionStore dataStore;
 
   Future<void> _provision() async {
-    final account = await inner.currentAccount();
-    final name = account?.nickname?.trim();
     try {
-      await ensureDataProfile(
-        name != null && name.isNotEmpty ? name : (account?.username ?? '我'),
-      );
-    } on GateFailure catch (error) {
-      throw AuthFailure(
-        error.signupClosed ? AuthError.restricted : AuthError.unknown,
-      );
+      await inner.bindDataProfile(dataStore);
+    } catch (_) {
+      await inner.endSession();
+      rethrow;
     }
   }
 
@@ -348,11 +393,5 @@ class ProvisioningAuthRepository implements AuthRepository {
       inner.changeEmail(request);
 
   @override
-  Future<AuthResult> logout({required bool allDevices}) async {
-    try {
-      return await inner.logout(allDevices: allDevices);
-    } finally {
-      await clearDataProfile();
-    }
-  }
+  Future<AuthResult> logout({required bool allDevices}) => inner.logout(allDevices: allDevices);
 }

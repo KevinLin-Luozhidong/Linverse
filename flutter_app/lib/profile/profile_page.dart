@@ -947,6 +947,10 @@ class _ProfilePageState extends State<ProfilePage>
 
   void _newPreset() {
     _persistPreset();
+    _clearPresetFields();
+  }
+
+  void _clearPresetFields() {
     setState(() {
       _activePresetId = '';
       _customName.clear();
@@ -964,7 +968,7 @@ class _ProfilePageState extends State<ProfilePage>
         .where((e) => e.id != _activePresetId)
         .toList();
     _local.saveCustomPresets(_profileId, list, '');
-    _newPreset();
+    _clearPresetFields();
   }
 
   void _switchProvider(String next) {

@@ -31,11 +31,11 @@ class EmailAuthService{
     if(this.now()>p.exp||p.purpose!=='registration_verified') throw new AuthError('expired','验证已过期，请重新验证。');
     return p;
   }
-  async issueSession(userId,remember){
+  async issueSession(userId,remember,store=this.store){
     const token=crypto.randomBytes(32).toString('hex');
     const hash=crypto.createHash('sha256').update(token).digest('hex');
     const now=this.now();
-    await this.store.putSession(hash,{userId,remember:!!remember,createdAt:now,lastSeenAt:now,
+    await store.putSession(hash,{userId,remember:!!remember,createdAt:now,lastSeenAt:now,
       expiresAt:now+(remember?30*DAY:DAY)}); // 不记住=1 天上限；闲置 7 天在 currentAccount 判
     return token;
   }
@@ -45,15 +45,19 @@ class EmailAuthService{
     return {userId,username:u?u.display:'',email:p.email,nickname:p.nickname||null};
   }
   // ---- 注册 ----
+  async requireSignup(){
+    if(!await this.store.signupAllowed()) throw new AuthError('signup_closed','站长暂未开放新账号注册');
+  }
   async startRegistration({email,password,ip}){
+    await this.requireSignup();
     email=normalizeEmail(email);
     if(!validEmail(email)) throw new AuthError('invalid_email','请输入正确的邮箱地址。');
     const pe=passwordError(password); if(pe) throw new AuthError(pe,'密码不符合要求（至少 8 位、不能太常见）。');
     const existing=await this.store.getProfileByEmail(email);
-    if(existing&&existing.confirmed) return GENERIC_SENT; // 防枚举：已注册不发码、文案一致
+    if(existing?.confirmed&&await this.store.getUsernameByUser(existing.userId)) return GENERIC_SENT;
     let userId=existing?.userId;
     if(!userId){
-      try{ userId=(await this.auth.createUser(email,password)).id; }
+      try{ userId=(await this.auth.createUser(email,crypto.randomBytes(32).toString('hex'))).id; }
       catch(e){ if(e.status===422) return GENERIC_SENT; throw e; } // Supabase 已有该邮箱同样防枚举
       await this.store.putProfile({userId,email,nickname:null,confirmed:false});
     }
@@ -61,32 +65,41 @@ class EmailAuthService{
     return GENERIC_SENT;
   }
   async resendRegistrationCode({email,ip}){
+    await this.requireSignup();
     email=normalizeEmail(email);
     const p=validEmail(email)?await this.store.getProfileByEmail(email):null;
-    if(p&&!p.confirmed) await this.sendCodeMail(email,'registration',ip);
+    if(p&&(!p.confirmed||!await this.store.getUsernameByUser(p.userId))) await this.sendCodeMail(email,'registration',ip);
     return GENERIC_SENT;
   }
-  async verifyRegistration({email,code}){
+  async verifyRegistration({email,code,password}){
+    await this.requireSignup();
     email=normalizeEmail(email);
+    const pe=passwordError(password); if(pe) throw new AuthError(pe,'密码不符合要求（至少 8 位、不能太常见）。');
     await this.codes.verify(email,'registration',code);
     const p=await this.store.getProfileByEmail(email);
     if(!p) throw new AuthError('code','验证码错误或已过期，请重新输入。');
-    await this.auth.confirmUser(p.userId);
-    await this.store.putProfile({...p,confirmed:true});
+    await this.store.withProfile(p.userId,async(store,current)=>{
+      if(!current||current.email!==email||await store.getUsernameByUser(p.userId)) throw new AuthError('code','验证码错误或已过期，请重新输入。');
+      await this.auth.updatePassword(p.userId,String(password));
+      await this.auth.confirmUser(p.userId);
+      await store.deleteSessionsForUser(p.userId);
+    });
     return {verification:this.signVerification({purpose:'registration_verified',email,userId:p.userId})};
   }
   async finishRegistration({verification,username,nickname,meta}){
+    await this.requireSignup();
     const v=this.readVerification(verification);
     const ue=usernameError(username);
     if(ue) throw new AuthError(ue,ue==='reserved_username'?'这是保留名称，请换一个。':'请输入 4–20 位用户名，以字母开头，只用英文字母、数字或下划线。');
     const lower=String(username).toLowerCase();
-    const taken=await this.store.getUsername(lower);
-    if(taken&&taken.userId!==v.userId) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
-    if(!taken&&(await this.store.protectedName(lower,this.now()))) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
-    await this.store.putUsername({lower,display:String(username),userId:v.userId,changedAt:this.now()});
-    const p=await this.store.getProfile(v.userId);
-    await this.store.putProfile({...p,nickname:nickname?String(nickname).slice(0,40):null});
-    const sessionToken=await this.issueSession(v.userId,true);
+    const sessionToken=await this.store.withProfile(v.userId,async(store,profile)=>{
+      if(!profile||profile.email!==v.email||this.now()>=v.exp||await store.getUsernameByUser(v.userId))
+        throw new AuthError('expired','验证已过期，请重新验证。');
+      if(await store.protectedName(lower,this.now())||!await store.putUsername({lower,display:String(username),userId:v.userId,changedAt:this.now()}))
+        throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
+      await store.putProfile({...profile,confirmed:true,nickname:nickname?String(nickname).slice(0,40):null});
+      return this.issueSession(v.userId,true,store);
+    });
     // 欢迎信：失败不使账号失效，进 outbox 受控重试+去重
     try{ await this.mailer.send({to:v.email,kind:'welcome',...templates.welcome({username:String(username),email:v.email,registeredAt:this.now(),meta:meta||{}})}); }
     catch{ await this.store.addOutbox({dedupeKey:`welcome:${v.userId}`,userId:v.userId,email:v.email,username:String(username)}); }
@@ -96,7 +109,7 @@ class EmailAuthService{
   async loginWithPassword({identifier,password,remember,ip}){
     const id=String(identifier||'').trim();
     let email=null,userId=null;
-    if(id.includes('@')){ email=normalizeEmail(id); const p=await this.store.getProfileByEmail(email); userId=p?.userId; }
+    if(id.includes('@')){ email=normalizeEmail(id); const p=await this.store.getProfileByEmail(email); if(p?.confirmed) userId=p.userId; }
     else{ const u=await this.store.getUsername(id.toLowerCase()); if(u){userId=u.userId;email=(await this.store.getProfile(userId))?.email;} }
     const accountKey=`login:${userId||id.toLowerCase()}:${ip||''}`;
     if(await this.store.loginFailsSince(accountKey,this.now()-15*60*1000)>=5)
@@ -152,10 +165,22 @@ class EmailAuthService{
     const hash=crypto.createHash('sha256').update(String(token||'')).digest('hex');
     const s=await this.store.getSession(hash);
     if(!s||this.now()>s.expiresAt||this.now()-s.lastSeenAt>7*DAY) throw new AuthError('expired','验证已过期，请重新验证。');
-    s.lastSeenAt=this.now(); await this.store.putSession(hash,s);
+    if(!await this.store.touchSession(hash,this.now())) throw new AuthError('expired','验证已过期，请重新验证。');
     return {hash,...s};
   }
   async currentAccount(token){ const s=await this.requireSession(token); return this.accountOf(s.userId); }
+  async dataProfile(token,legacyId,legacyToken){
+    const session=await this.requireSession(token);
+    return this.store.withProfile(session.userId,async(store,profile)=>{
+      if(!profile?.confirmed||!await store.getSession(session.hash)) throw new AuthError('expired','验证已过期，请重新验证。');
+      const username=await store.getUsernameByUser(session.userId);
+      if(!username) throw new AuthError('expired','验证已过期，请重新验证。');
+      const legacyHash=legacyToken&&!legacyToken.startsWith('email:')&&/^\d+$/.test(legacyId)
+        ?crypto.createHash('sha256').update(legacyToken).digest('hex'):null;
+      const data=await store.bindDataProfile(session.userId,profile.nickname||username.display,legacyId,legacyHash);
+      return {id:data.id,userId:session.userId};
+    });
+  }
   async logout(token,{allDevices}={}){
     const s=await this.requireSession(token);
     if(allDevices) await this.store.deleteSessionsForUser(s.userId); else await this.store.deleteSession(s.hash);
@@ -179,17 +204,18 @@ class EmailAuthService{
   async changeUsername(token,{password,username,ip}){
     const s=await this.requireSession(token);
     const ue=usernameError(username); if(ue) throw new AuthError(ue,'用户名不符合要求。');
-    const cur=await this.store.getUsernameByUser(s.userId);
-    if(cur&&this.now()-cur.changedAt<30*DAY) throw new AuthError('restricted','用户名 30 天内只能修改一次。');
     await this.reauth(s.userId,password,ip);
     const lower=String(username).toLowerCase();
-    const taken=await this.store.getUsername(lower);
-    if(taken&&taken.userId!==s.userId) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
-    if(cur&&cur.lower!==lower){
-      await this.store.addHistory({lower:cur.lower,userId:s.userId,protectedUntil:this.now()+90*DAY});
-      await this.store.deleteUsername(cur.lower);
-    }
-    await this.store.putUsername({lower,display:String(username),userId:s.userId,changedAt:this.now()});
+    await this.store.withProfile(s.userId,async(store,profile)=>{
+      const cur=await store.getUsernameByUser(s.userId);
+      if(!profile||!cur||this.now()-cur.changedAt<30*DAY) throw new AuthError('restricted','用户名 30 天内只能修改一次。');
+      if(cur.lower!==lower){
+        if(await store.getUsername(lower)||await store.protectedName(lower,this.now())) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
+        await store.addHistory({lower:cur.lower,userId:s.userId,protectedUntil:this.now()+90*DAY});
+      }
+      await store.deleteUsername(cur.lower);
+      if(!await store.putUsername({lower,display:String(username),userId:s.userId,changedAt:this.now()})) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
+    });
     return {message:'用户名已修改',requiresLogin:false,account:await this.accountOf(s.userId)};
   }
   async sendOldEmailCode(token,{password,ip}){

@@ -32,10 +32,11 @@
 - `../routes/email-auth.js` REST 路由，错误码对齐 Flutter AuthError
 
 ## 设计取舍
-- 注册密码不暂存：startRegistration 直接用 Supabase admin 建未确认用户，
-  密码只进 Supabase（bcrypt），业务库不存第二份；验码后确认邮箱，
-  发 10 分钟 HMAC verification 凭证，finishRegistration 设用户名。
-  用户名冲突只重选名，不重收码。前端接口无需改。
+- 注册开始只用随机占位密码建未确认用户。`register/verify` 必须提交 email、code、password，
+  验码通过才更新 Supabase 密码、确认邮箱并发 10 分钟 verification。业务库不保存密码。
+  `finishRegistration` 在用户行锁内原子写入唯一用户名、完成状态和会话；用户名存在即已核销，冲突可重选。
+- `POST data-profile` 用邮箱会话取得唯一数据账号（迁移 018）。只凭有效旧数据凭证迁移未绑定账号。
+  绑定后 `x-profile-token` 为 `email:` 加会话 token；服务端逐次校验归属、有效期与撤销状态。
 - 防枚举：发码类接口恒返回「如符合条件，验证码已发送。」（不存在/已注册不真发）；
   登录失败恒「账号或密码错误。」；限流返回 429（限流本身不泄露邮箱存在性，
   前端需要 throttled 提示，故不并入防枚举文案）。
@@ -52,6 +53,6 @@ GET me。会话 token 走请求头 `x-session-token`。
 
 ## 未通项
 - 未连真实 Supabase/Brevo 实测（Brevo key 未创建）；PgStore 未连库实测。预览 /api 目前转发正式后端，启用前须隔离预览后端或用户拍板在正式后端开（正式站不动令下不能直接开）。
-- 欢迎信 outbox 重试执行器、旧 profile 数据与新 UUID 业务数据衔接、附件私有化未做。
+- 欢迎信 outbox 重试执行器、附件私有化未做。
 - 人机验证+四位图形验证码按计划账号做好后再加（4.9）。
 - Flutter `EmailAuthRepository` 已接线但默认不启用（dart-define 开关）。
