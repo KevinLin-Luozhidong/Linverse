@@ -117,6 +117,13 @@ class FakeAuth extends UnavailableAuthRepository {
 }
 
 extension on WidgetTester {
+  Future<void> keyboardInset(double height) async {
+    view.devicePixelRatio = 1;
+    view.viewInsets = FakeViewPadding(bottom: height);
+    await settle();
+    await settle();
+  }
+
   // 个人中心未登录骨架屏 shimmer 无限动画，pumpAndSettle 会卡住
   Future<void> settle() async {
     await pump();
@@ -193,8 +200,8 @@ void main() {
       buttonBottom: 540,
     );
     expect(delta(0), 0);
-    expect(delta(336), 104);
-    expect(540 - delta(336), lessThanOrEqualTo(844 - 336 - 56));
+    expect(delta(336), 120);
+    expect(540 - delta(336), lessThanOrEqualTo(844 - 336 - 56 - 32));
   });
 
   testWidgets('390×844 邮箱聚焦后键盘迟到，关键行和登录按钮均露出', (tester) async {
@@ -215,6 +222,7 @@ void main() {
     expect(tester.getBottomLeft(login).dy, greaterThan(452));
     tester.view.viewInsets = const FakeViewPadding(bottom: 336);
     await tester.settle();
+    await tester.settle();
     final media = MediaQuery.of(tester.element(email));
     expect(media.size, const Size(390, 844));
     expect(media.viewInsets.bottom, 336);
@@ -231,8 +239,22 @@ void main() {
       find.text('忘记密码？'),
       login,
     ]) {
-      expect(tester.getBottomLeft(target).dy, lessThanOrEqualTo(452));
+      expect(tester.getBottomLeft(target).dy, lessThanOrEqualTo(420));
     }
+    tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+    await tester.pump(const Duration(milliseconds: 30));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pump(const Duration(milliseconds: 30));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.settle();
+    await tester.settle();
+    expect(tester.getBottomLeft(login).dy, lessThanOrEqualTo(420));
+    expect(
+      tester.getTopLeft(email).dy,
+      greaterThanOrEqualTo(
+        tester.getTopLeft(find.byType(SingleChildScrollView).last).dy + 12,
+      ),
+    );
   });
 
   testWidgets('桌面空框首次和再次点击均不读剪贴板', (tester) async {
@@ -247,6 +269,9 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await tester.open('/login', FakeAuth());
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.keyboardInset(336);
     final field = find.byType(TextFormField).first;
     await tester.tap(field);
     await tester.settle();
@@ -274,16 +299,24 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       await tester.open('/login', FakeAuth());
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final field = find.byType(TextFormField).first;
       await tester.tap(field);
       await tester.settle();
       expect(find.text('Paste'), findsNothing);
       expect(reads, 0);
       expect(
-        tester.widget<EditableText>(find.byType(EditableText).first)
-            .focusNode.hasFocus,
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .focusNode
+            .hasFocus,
         isTrue,
       );
+      await tester.tap(field);
+      await tester.settle();
+      expect(reads, 0);
+      await tester.keyboardInset(336);
       await tester.tap(field);
       await tester.settle();
       expect(reads, 1);
@@ -318,6 +351,8 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       await tester.open('/login', FakeAuth());
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final editable = tester.state<EditableTextState>(
         find.byType(EditableText).first,
       );
@@ -325,7 +360,7 @@ void main() {
       controller.text = 'ab cd';
       await tester.settle();
       final render = editable.renderEditable;
-      final caret = render.localToGlobal(
+      var caret = render.localToGlobal(
         render.getLocalRectForCaret(const TextPosition(offset: 2)).center,
       );
       expect(editable.widget.focusNode.hasFocus, isFalse);
@@ -334,6 +369,10 @@ void main() {
       expect(editable.widget.focusNode.hasFocus, isTrue);
       expect(reads, 0);
       expect(controller.selection, const TextSelection.collapsed(offset: 2));
+      await tester.keyboardInset(336);
+      caret = render.localToGlobal(
+        render.getLocalRectForCaret(const TextPosition(offset: 2)).center,
+      );
       await tester.tapAt(caret);
       await tester.settle();
       expect(reads, 1);
@@ -373,6 +412,9 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       await tester.open('/login', FakeAuth());
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.keyboardInset(336);
       await tester.tapLabel('验证码登录');
       await tester.showKeyboard(find.byType(TextFormField).first);
       await tester.settle();
@@ -398,6 +440,68 @@ void main() {
     }),
   );
 
+  for (final codeLogin in [false, true]) {
+    testWidgets(
+      '${codeLogin ? '验证码' : '邮箱'}保留焦点收键盘后不读，键盘稳定后再点才读',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var reads = 0;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.hasStrings') return {'value': false};
+          if (call.method != 'Clipboard.getData') return null;
+          reads++;
+          return {'text': codeLogin ? '01 2-3a4567' : address};
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        addTearDown(tester.view.resetViewInsets);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.open('/login', FakeAuth());
+        if (codeLogin) await tester.tapLabel('验证码登录');
+        final field = find.byType(TextFormField).at(codeLogin ? 1 : 0);
+        await tester.showKeyboard(field);
+        await tester.keyboardInset(336);
+        final editable = tester.widget<EditableText>(
+          find.byType(EditableText).at(codeLogin ? 1 : 0),
+        );
+        await tester.keyboardInset(0);
+        expect(editable.focusNode.hasFocus, isTrue);
+        await tester.tap(field);
+        await tester.settle();
+        expect(reads, 0);
+        await tester.keyboardInset(80);
+        await tester.tap(field);
+        await tester.settle();
+        expect(reads, 0);
+        await tester.keyboardInset(336);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+        await tester.pump();
+        final down = await tester.startGesture(tester.getCenter(field));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+        await tester.settle();
+        await down.up();
+        await tester.settle();
+        expect(reads, 0);
+        final cancelled = await tester.startGesture(tester.getCenter(field));
+        await cancelled.cancel();
+        await tester.settle();
+        expect(reads, 0);
+        await tester.tap(field);
+        await tester.settle();
+        expect(reads, 1);
+        expect(editable.controller.text, codeLogin ? '012345' : address);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   testWidgets('密码粘贴被拒后可重试，验证码粘贴仍过滤并限长', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     String? clipboard;
@@ -411,6 +515,9 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await tester.open('/login', FakeAuth());
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.keyboardInset(336);
     final field = find.byType(TextFormField).at(1);
     Future<void> paste() async {
       await tester.tap(field);

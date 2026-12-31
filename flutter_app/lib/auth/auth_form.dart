@@ -173,6 +173,9 @@ abstract class AuthPage extends StatefulWidget {
 }
 
 const _accessoryHeight = 56.0;
+const _keyboardThreshold = 160.0;
+const _keyboardSafety = 32.0;
+const _keyboardSettle = Duration(milliseconds: 180);
 
 double authRevealDelta({
   required double screenHeight,
@@ -182,13 +185,14 @@ double authRevealDelta({
   required double buttonBottom,
 }) {
   if (keyboard <= 0) return 0;
-  final bottom = screenHeight - keyboard - _accessoryHeight - 16;
-  final available = field.top - viewportTop;
+  final bottom = screenHeight - keyboard - _accessoryHeight - _keyboardSafety;
+  final available = math.max(0.0, field.top - viewportTop - 12);
   final needed = math.max(field.bottom, buttonBottom) - bottom;
   return math.min(available, math.max(0.0, needed));
 }
 
-abstract class AuthState<Page extends AuthPage> extends State<Page> {
+abstract class AuthState<Page extends AuthPage> extends State<Page>
+    with WidgetsBindingObserver {
   // 入场动画 tween 固定同一对象：每帧 new Tween 会让
   // TweenAnimationBuilder 每次重建（倒计时每秒 setState）都重启动画判定。
   static final _entrance = Tween<double>(begin: 0, end: 1);
@@ -199,6 +203,9 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   bool _readingClipboard = false;
   ({FocusNode node, TextEditingValue value})? _focusedAtDown;
   double _keyboard = 0;
+  bool _keyboardReady = false;
+  Timer? _keyboardTimer;
+  int _clipboardEpoch = 0;
   final _visible = <String>{};
   final _remaining = <CodePurpose, int>{};
   Timer? _timer;
@@ -212,6 +219,32 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   String get password => input('password').text;
   String get newPassword => input('newPassword').text;
   String get code => input('code').text;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _clearPasteGesture() {
+    _focusedAtDown = null;
+    _clipboardEpoch++;
+  }
+
+  @override
+  void didChangeMetrics() {
+    _keyboardReady = false;
+    _keyboardTimer?.cancel();
+    _clearPasteGesture();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _clearPasteGesture();
+    _keyboardReady = false;
+    _keyboardTimer?.cancel();
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
+  }
 
   void clearSecrets() {
     for (final key in [
@@ -228,6 +261,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _keyboardTimer?.cancel();
     _timer?.cancel();
     for (final controller in _inputs.values) {
       controller.dispose();
@@ -241,7 +276,11 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   FocusNode _node(String key) => _nodes.putIfAbsent(key, () {
     final node = FocusNode();
     node.addListener(() {
-      if (node.hasFocus) _reveal(node);
+      if (node.hasFocus) {
+        _reveal(node);
+      } else {
+        _clearPasteGesture();
+      }
     });
     return node;
   });
@@ -281,6 +320,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   }
 
   void transition(VoidCallback change) {
+    _clearPasteGesture();
     FocusScope.of(context).unfocus();
     setState(() {
       error = notice = null;
@@ -401,13 +441,21 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     final node = _node(key);
     return Listener(
       onPointerDown: (_) {
-        // 按落指时该框是否聚焦判断：自动聚焦后光标已可见，第一次点也算再点；
-        // 从别的框切过来则只聚焦新框，不能在这次点击读取剪贴板。
-        _focusedAtDown = node.hasFocus && !busy
+        _focusedAtDown =
+            node.hasFocus &&
+                !busy &&
+                _keyboardReady &&
+                MediaQuery.viewInsetsOf(context).bottom >= _keyboardThreshold
             ? (node: node, value: input(key).value)
             : null;
       },
-      onPointerCancel: (_) => _focusedAtDown = null,
+      onPointerUp: (_) {
+        final down = _focusedAtDown;
+        scheduleMicrotask(() {
+          if (identical(_focusedAtDown, down)) _focusedAtDown = null;
+        });
+      },
+      onPointerCancel: (_) => _clearPasteGesture(),
       child: GlassInput(
         key: GlobalObjectKey(node),
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
@@ -425,7 +473,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     }
     final node = _node(key);
     final value = input(key).value;
-    if (busy) return;
+    if (busy || !node.hasFocus || !_keyboardReady) return;
     if (down?.node != node || down?.value.text != value.text) {
       return;
     }
@@ -442,6 +490,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
         : value.selection;
     if (!selection.isValid) return;
     _readingClipboard = true;
+    final epoch = _clipboardEpoch;
     String? text;
     try {
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
@@ -454,6 +503,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     }
     // 系统粘贴确认可能延迟返回；tap 后文本已变化时丢弃过期读取，避免覆盖新输入。
     if (!mounted ||
+        epoch != _clipboardEpoch ||
         !editable.mounted ||
         busy ||
         !editable.widget.focusNode.hasFocus ||
@@ -962,12 +1012,27 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
       ),
     );
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    if (keyboard > _keyboard) {
+    if (keyboard != _keyboard) {
+      _keyboardReady = false;
+      _keyboardTimer?.cancel();
+      _clearPasteGesture();
       for (final node in _nodes.values) {
         if (node.hasFocus) _reveal(node);
       }
     }
     _keyboard = keyboard;
+    if (keyboard >= _keyboardThreshold &&
+        !_keyboardReady &&
+        _keyboardTimer?.isActive != true) {
+      _keyboardTimer = Timer(_keyboardSettle, () {
+        if (!mounted) return;
+        _keyboardReady = true;
+        for (final node in _nodes.values) {
+          if (node.hasFocus) _reveal(node);
+        }
+        WidgetsBinding.instance.scheduleFrame();
+      });
+    }
     return Scaffold(
       backgroundColor: colors.bg,
       // 键盘不缩放整页：默认 resize 会让 Scaffold/背景光晕/玻璃卡
@@ -1047,7 +1112,11 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
                         16,
                         16,
                         16,
-                        32 + keyboard + (keyboard > 0 ? _accessoryHeight : 0),
+                        32 +
+                            keyboard +
+                            (keyboard > 0
+                                ? _accessoryHeight + _keyboardSafety
+                                : 0),
                       ),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
