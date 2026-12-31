@@ -108,7 +108,11 @@ class ToolsUnavailable implements Exception {
 
 abstract interface class ToolsRepository {
   Future<List<Mistake>> mistakes();
-  Future<List<Note>> notes();
+  Future<List<Note>> notes({
+    String q = '',
+    String tag = '',
+    bool archived = false,
+  });
   Future<void> save(Entry entry);
   Future<void> delete(Book book, String id);
 }
@@ -140,7 +144,11 @@ class UnavailableToolsRepository implements ToolsRepository {
   @override
   Future<List<Mistake>> mistakes() async => throw const ToolsUnavailable();
   @override
-  Future<List<Note>> notes() async => throw const ToolsUnavailable();
+  Future<List<Note>> notes({
+    String q = '',
+    String tag = '',
+    bool archived = false,
+  }) async => throw const ToolsUnavailable();
   @override
   Future<void> save(Entry entry) async => throw const ToolsUnavailable();
   @override
@@ -222,11 +230,16 @@ class HttpToolsRepository implements ToolsRepository, ToolsImageService {
   }
 
   @override
-  Future<List<Note>> notes() async {
+  Future<List<Note>> notes({
+    String q = '',
+    String tag = '',
+    bool archived = false,
+  }) async {
     final id = Uri.encodeQueryComponent(await _id());
-    // 原站 listNotes 默认 q/tag/archived 全空（archived='' 后端回全部，
-    // 页面本地筛归档），照抄不自创筛选。
-    final data = await client.get('/notes?profileId=$id&q=&tag=&archived=');
+    final data = await client.get(
+      '/notes?profileId=$id&q=${Uri.encodeQueryComponent(q)}'
+      '&tag=${Uri.encodeQueryComponent(tag)}&archived=${archived ? '1' : ''}',
+    );
     if (data is! List) throw const ToolsUnavailable();
     return [
       for (final n in data)

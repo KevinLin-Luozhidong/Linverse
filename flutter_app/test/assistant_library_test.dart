@@ -137,10 +137,35 @@ void main() {
 
     final favs = await repo.favorites();
     expect(favs.single.title, '集合的定义是什么');
+    expect(favs.single.conversationId, '3');
     expect(favs.single.message.answer, contains('元素'));
 
     await repo.deleteFavorites({favs.single.id});
     expect(await repo.favorites(), isEmpty);
+    await repo.favorite('3', favs.single.message.id);
+    expect((await repo.favorites()).single.conversationId, '3');
+    fake.reply({'id': 19});
+    await repo.saveMistake('3', favs.single.message.id, subject: '数学');
+    expect(
+      jsonDecode(fake.calls.last.body!)['answerText'],
+      favs.single.message.answer,
+    );
+  });
+
+  test('旧收藏无会话也能取消后再收藏和存错题，不请求空会话', () async {
+    await local.write(
+      'linverse.favs.12',
+      jsonEncode([
+        {'id': 'old', 'q': '题', 'a': '答'},
+      ]),
+    );
+    final fav = (await repo.favorites()).single;
+    await repo.deleteFavorites({fav.id});
+    await repo.favorite(fav.conversationId, fav.message.id);
+    expect((await repo.favorites()).single.message.answer, '答');
+    fake.reply({'id': 20});
+    await repo.saveMistake(fav.conversationId, fav.message.id, subject: '数学');
+    expect(jsonDecode(fake.calls.single.body!)['questionText'], '题');
   });
 
   test('存错题按引用书名推科目，推不出如实失败', () async {

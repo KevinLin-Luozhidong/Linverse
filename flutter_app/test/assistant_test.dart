@@ -89,7 +89,7 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, isEmpty);
     expect(field.maxLines, greaterThan(1));
-    expect(find.text('demand 的音标是什么'), findsOneWidget);
+    expect(find.text('demand 的音标是什么'), findsNothing);
     expect(find.text(AssistantFailure.unavailable.message), findsOneWidget);
     expect(find.text('重试'), findsNothing);
     expect(find.text('收藏'), findsNothing);
@@ -104,10 +104,8 @@ void main() {
     );
     expect(find.text('我的收藏'), findsOneWidget);
     await tester.inPane('＋ 新会话');
-    expect(find.byType(LibraryPane), findsOneWidget);
-    await tester.tapAt(const Offset(380, 400));
-    await tester.pumpAndSettle();
-    expect(find.text('demand 的音标是什么'), findsOneWidget);
+    expect(find.byType(LibraryPane), findsNothing);
+    expect(find.text('demand 的音标是什么'), findsNothing);
   });
 
   testWidgets('暗色模型菜单内置在前，切换模型和功能后按选择发送', (tester) async {
@@ -156,10 +154,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getBottomRight(find.byTooltip('发送')).dy, lessThan(390));
     await tester.icon('发送');
-    expect(fake.requests.single.question, question);
+    expect(fake.requests.single.question, question.trim());
     tester.view.resetViewInsets();
     final answer = '一段连续的长回答' * 80;
     fake.streams.single.add(AssistantToken(answer));
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.pumpAndSettle();
     expect(find.text(answer), findsOneWidget);
     tester.view.physicalSize = const Size(1440, 900);
@@ -172,23 +171,79 @@ void main() {
     expect(find.byTooltip('发送'), findsOneWidget);
   });
 
+  testWidgets('配置错误常驻并回填，不覆盖新输入；普通失败撤回并提示原文', (tester) async {
+    await tester.start(repository: fake);
+    await tester.ask('原问题');
+    fake.streams.last.add(
+      const AssistantError(AssistantFailure.failed, message: '未配置自定义接口'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('自定义接口地址没填对：去设置 → AI 接口，把接口地址填好再提问'), findsOneWidget);
+    String input() =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(input(), '原问题');
+    await tester.ask('新问题');
+    tester.widget<TextField>(find.byType(TextField)).controller!.text = '草稿';
+    fake.streams.last.add(
+      const AssistantError(AssistantFailure.failed, message: '还没填 AI Key'),
+    );
+    await tester.pumpAndSettle();
+    expect(input(), '草稿');
+    expect(find.text('还没填 AI Key'), findsOneWidget);
+    await tester.ask('撤回');
+    fake.streams.last.add(
+      const AssistantError(AssistantFailure.failed, message: '请求失败原文'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('撤回'), findsNothing);
+    expect(find.text('请求失败原文'), findsOneWidget);
+  });
+
+  testWidgets('流式刷新不重建历史正文，done 立即收尾并显示 notice', (tester) async {
+    await tester.start(repository: fake);
+    await tester.ask('第一题');
+    fake.streams.last.add(
+      const AssistantDone(conversationId: 'one', messageId: '1', text: '历史正文'),
+    );
+    await tester.pumpAndSettle();
+    await tester.ask('第二题');
+    final previous = tester.widget(find.text('历史正文'));
+    for (var index = 0; index < 50; index++) {
+      fake.streams.last.add(const AssistantToken('词'));
+    }
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.widget(find.text('历史正文')), same(previous));
+    expect(find.text('词' * 50), findsOneWidget);
+    fake.streams.last.add(const AssistantToken('末尾'));
+    fake.streams.last.add(
+      const AssistantDone(
+        conversationId: 'one',
+        messageId: '2',
+        notice: 'GPT 暂时用不了，这题用智谱回答',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('${'词' * 50}末尾'), findsOneWidget);
+    expect(find.text('GPT 暂时用不了，这题用智谱回答'), findsOneWidget);
+  });
+
   testWidgets('流式增量、直接回答跳过、失败无重试与最终回答', (tester) async {
     await tester.start(repository: fake);
     await tester.ask('原问题');
     // 流式状态行照原站 streamStatus，发送即「正在思考…」。
     expect(find.text('正在思考…'), findsOneWidget);
     fake.streams.single.add(const AssistantToken('甲'));
-    await tester.pump();
-    expect(find.text('甲'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 119));
+    expect(find.text('甲'), findsNothing);
     fake.streams.single.add(const AssistantToken('乙'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
     expect(find.text('甲乙'), findsOneWidget);
     // 原站流式中没有直接回答；它只在整段回落打字机中出现。
     expect(find.text('直接回答'), findsNothing);
     fake.streams.single.add(const AssistantError(AssistantFailure.interrupted));
     await tester.pumpAndSettle();
     expect(find.text('原问题'), findsOneWidget);
-    expect(find.text('回答中断了，请重试。'), findsOneWidget);
+    expect(find.text('回答中断了，只收到一部分，再问一次试试'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
     expect(find.text('存入错题本'), findsNothing);
     await tester.ask('原问题');

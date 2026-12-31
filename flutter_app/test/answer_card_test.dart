@@ -408,9 +408,11 @@ void main() {
     await pumpCard(tester);
     chat.send('原题');
     await tester.pump();
-    repo.streams.last.add(const AssistantError(AssistantFailure.interrupted));
+    repo.streams.last.add(
+      const AssistantError(AssistantFailure.failed, message: '本次回答生成异常，请重试'),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('回答中断了，请重试。'), findsOneWidget);
+    expect(find.text('本次回答生成异常，请重试'), findsOneWidget);
     expect(find.text('重试'), findsNothing);
     expect(find.text('复制'), findsNothing);
   });

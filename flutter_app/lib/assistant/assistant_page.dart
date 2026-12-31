@@ -152,10 +152,7 @@ class _AssistantPageState extends State<AssistantPage> {
         return;
       }
       final image = ImageAttachment.fromFile(file);
-      final result = await Navigator.push<ImageAttachment>(
-        context,
-        MaterialPageRoute(builder: (_) => ImageCropPage(image: image)),
-      );
+      final result = await cropAttachment(context, image);
       if (mounted && current == draftId && result != null) {
         attachment = result;
       }
@@ -203,7 +200,18 @@ class _AssistantPageState extends State<AssistantPage> {
     chat = AssistantController(
       widget.repository,
       selection: widget.model ?? localModel,
+      onToast: toast,
+      onRestore: (question, image) {
+        if (question != null && input.text.isEmpty) {
+          input.value = TextEditingValue(
+            text: question,
+            selection: TextSelection.collapsed(offset: question.length),
+          );
+        }
+        attachment ??= image;
+      },
     )..addListener(changed);
+    chat.streamRevision.addListener(followStream);
     personal = Future.sync(widget.repository.myModels);
     availability = null;
     availabilityLoaded = false;
@@ -268,6 +276,13 @@ class _AssistantPageState extends State<AssistantPage> {
 
   void changed() {
     final next = chat.turns.lastOrNull;
+    followStream();
+    setState(() => lastTurn = next);
+    if (chat.turns.isEmpty) refreshUnmastered();
+  }
+
+  void followStream() {
+    final next = chat.turns.lastOrNull;
     final following = scroll.hasClients && scroll.position.extentAfter < 64;
     if (!scrollScheduled && (lastTurn != next || following)) {
       scrollScheduled = true;
@@ -278,8 +293,6 @@ class _AssistantPageState extends State<AssistantPage> {
         }
       });
     }
-    setState(() => lastTurn = next);
-    if (chat.turns.isEmpty) refreshUnmastered();
   }
 
   void refreshUnmastered() {
@@ -304,9 +317,9 @@ class _AssistantPageState extends State<AssistantPage> {
         toast('没有未掌握的错题了');
         return;
       }
-      chat.send(question);
       setState(() => symbols = false);
       clearDraft();
+      chat.send(question);
     } catch (_) {
       toast('取错题失败');
     } finally {
@@ -321,12 +334,13 @@ class _AssistantPageState extends State<AssistantPage> {
         chat.streaming) {
       return;
     }
-    chat.send(
-      input.text.trim().isEmpty ? '请讲讲这张图里的题目' : input.text,
-      attachment: attachment,
-    );
+    final question = input.text.trim().isEmpty
+        ? '请讲讲这张图里的题目'
+        : input.text.trim();
+    final image = attachment;
     setState(() => symbols = false);
     clearDraft();
+    chat.send(question, attachment: image);
     FocusScope.of(context).unfocus();
   }
 

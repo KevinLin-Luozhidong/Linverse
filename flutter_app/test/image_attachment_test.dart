@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/assistant/controller.dart';
 import 'package:linverse_app/assistant/image_crop.dart';
@@ -18,7 +19,19 @@ final png = base64Decode(
 
 class PhotoPicker extends FakePlatform {
   @override
-  Future<PickedFile?> pickFile() async => (name: '题目.png', bytes: png);
+  Future<PickedFile?> pickFile() async {
+    final image = img.Image(width: 600, height: 400);
+    img.fill(image, color: img.ColorRgb8(0, 0, 255));
+    img.fillRect(
+      image,
+      x1: 0,
+      y1: 0,
+      x2: 299,
+      y2: 399,
+      color: img.ColorRgb8(255, 0, 0),
+    );
+    return (name: '题目.png', bytes: img.encodePng(image));
+  }
 }
 
 class SilentPicker extends FakePlatform {
@@ -150,72 +163,6 @@ void main() {
     expect(await silent.result, isNull);
   });
 
-  test('横图竖图按各自宽高归一化，移动到边缘仍保持原图选区比例', () {
-    for (final size in const [Size(3200, 1200), Size(1200, 3200)]) {
-      for (final ratio in [null, 1.0, 4 / 3]) {
-        final rect = initialCrop(size, ratio);
-        final moved = dragCrop(
-          size,
-          rect,
-          const Offset(5000, -5000),
-          Alignment.center,
-          ratio,
-        );
-        final region = normalizedCrop(size, moved);
-        expect(region.right, closeTo(1, 1e-9));
-        expect(region.top, closeTo(0, 1e-9));
-        expect(region.width * size.width, closeTo(rect.width, 1e-8));
-        expect(region.height * size.height, closeTo(rect.height, 1e-8));
-        expect(
-          region.size.aspectRatio * size.aspectRatio,
-          closeTo(ratio ?? size.aspectRatio, 1e-9),
-        );
-      }
-    }
-  });
-
-  test('四角拖动固定对角、等比不越界，移动保持尺寸', () {
-    const size = Size(640, 480);
-    for (final ratio in [null, 1.0, 4 / 3]) {
-      final rect = initialCrop(size, ratio);
-      for (final corner in [
-        Alignment.topLeft,
-        Alignment.topRight,
-        Alignment.bottomLeft,
-        Alignment.bottomRight,
-      ]) {
-        for (final distance in [900.0, -900.0]) {
-          final changed = dragCrop(
-            size,
-            rect,
-            Offset(corner.x * distance, corner.y * distance),
-            corner,
-            ratio,
-          );
-          final fixed = -corner;
-          expect(
-            (fixed.withinRect(changed) - fixed.withinRect(rect)).distance,
-            lessThan(1e-8),
-          );
-          expect(changed.isEmpty, isFalse);
-          expect(changed.intersect(Offset.zero & size), changed);
-          if (ratio != null) {
-            expect(changed.width / changed.height, closeTo(ratio, .00001));
-          }
-        }
-      }
-      final moved = dragCrop(
-        size,
-        rect,
-        const Offset(-900, 900),
-        Alignment.center,
-        ratio,
-      );
-      expect(moved.size, rect.size);
-      expect(moved.bottomLeft, const Offset(0, 480));
-    }
-  });
-
   late FakeAssistant repository;
   setUp(() {
     repository = FakeAssistant();
@@ -228,7 +175,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     for (
       var attempt = 0;
-      attempt < 50 && find.text('确认选区').evaluate().isEmpty;
+      attempt < 100 && find.byType(RawImage).evaluate().isEmpty;
       attempt++
     ) {
       await tester.runAsync(
@@ -236,11 +183,31 @@ void main() {
       );
       await tester.pump();
     }
-    expect(find.text('确认选区'), findsOneWidget);
+    expect(find.text('确认裁剪'), findsOneWidget);
   }
 
-  test('停止和失败保留原件重试，成功只保留独立预览', () {
-    final chat = AssistantController(repository);
+  Future<void> confirm(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    for (
+      var attempt = 0;
+      attempt < 200 && find.byType(ImageThumbnail).evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(ImageThumbnail), findsOneWidget);
+    await tester.pumpAndSettle();
+  }
+
+  test('停止保留重试，失败恢复附件，成功只保留独立预览', () {
+    ImageAttachment? restored;
+    final chat = AssistantController(
+      repository,
+      onRestore: (_, image) => restored = image,
+    );
     addTearDown(chat.dispose);
     final image = parse(png).withPreview(Uint8List.fromList(png));
     chat.send('问题', attachment: image);
@@ -250,8 +217,9 @@ void main() {
     repository.streams.last.add(
       const AssistantError(AssistantFailure.unavailable),
     );
-    expect(chat.turns.single.request!.attachment, same(image));
-    chat.retry(chat.turns.single);
+    expect(chat.turns, isEmpty);
+    expect(restored, same(image));
+    chat.send('问题', attachment: restored);
     repository.streams.last.add(
       const AssistantDone(
         conversationId: 'one',
@@ -288,8 +256,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await pick(tester);
-    await tester.tap(find.text('用原图'));
-    await tester.pumpAndSettle();
+    await confirm(tester, '直接使用原图');
     expect(find.byType(ImageThumbnail), findsOneWidget);
     await pick(tester);
     await tester.tap(find.text('取消'));
@@ -306,24 +273,30 @@ void main() {
     expect(repository.requests.single.attachment, isNull);
   });
 
-  testWidgets('选区与原图随问题发送，上传防重，失败保留无重试按钮', (tester) async {
+  testWidgets('只发裁剪 JPEG，上传防重，失败恢复图片可重新发送', (tester) async {
     await tester.pumpWidget(
       LinverseApp(assistantRepository: repository, platform: PhotoPicker()),
     );
     await tester.pumpAndSettle();
     await pick(tester);
-    await tester.tap(find.text('4:3'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认选区'));
-    await tester.pumpAndSettle();
+    final box = tester.getRect(find.byType(RawImage));
+    await tester.dragFrom(
+      box.topLeft + const Offset(1, 1),
+      Offset(box.width / 2 - 1, box.height - 1),
+    );
+    await tester.pump();
+    await confirm(tester, '确认裁剪');
     await tester.enterText(find.byType(TextField), '图中是什么？');
     await tester.pump();
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();
     final request = repository.requests.single;
     expect(request.question, '图中是什么？');
-    expect(request.attachment!.bytes, png);
-    expect(request.attachment!.crop!.size.aspectRatio, closeTo(4 / 3, .001));
+    expect(request.attachment!.mimeType, 'image/jpeg');
+    final cropped = img.decodeJpg(request.attachment!.bytes)!;
+    expect(cropped.width, closeTo(300, 2));
+    expect(cropped.height, closeTo(400, 2));
+    expect(cropped.getPixel(280, 100).r, greaterThan(240));
     expect(find.text('图片上传中…'), findsOneWidget);
     // 原站流式中发送键常驻禁用（无停止键）。
     expect(find.byTooltip('发送'), findsOneWidget);
@@ -331,10 +304,13 @@ void main() {
       const AssistantError(AssistantFailure.unavailable),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('图片发送失败'), findsOneWidget);
+    expect(find.textContaining('图片发送失败'), findsNothing);
+    expect(find.text('图中是什么？'), findsNothing);
     expect(find.byType(ImageThumbnail), findsOneWidget);
     // 原站失败无重试按钮（文案说点重试但没按钮，照抄不自创）。
     expect(find.text('重试'), findsNothing);
     expect(repository.requests, [request]);
+    await tester.tap(find.byTooltip('发送'));
+    expect(repository.requests.last.attachment, same(request.attachment));
   });
 }

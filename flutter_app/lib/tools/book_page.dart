@@ -71,10 +71,10 @@ class _BookPageState extends State<BookPage> {
 
   // 笔记本状态
   final search = TextEditingController();
-  String q = '';
   Timer? searchTimer;
   String tag = '';
   bool showArchived = false;
+  int _loadRevision = 0;
   bool grid = true;
 
   // 批量选择（两本共用一套状态字段，行为按各自原站代码）
@@ -101,6 +101,8 @@ class _BookPageState extends State<BookPage> {
       delId = '';
       sortOpen = false;
       tag = '';
+      searchTimer?.cancel();
+      search.clear();
       showArchived = false;
       reload(initial: true);
     }
@@ -123,18 +125,23 @@ class _BookPageState extends State<BookPage> {
   }
 
   Future<void> reload({bool initial = false}) async {
+    final revision = ++_loadRevision;
     // 原站：错题 reload 每次 setLoading(true)；笔记只有首次 loading
     if (isMistakes || initial) setState(() => loading = true);
     try {
       final data = isMistakes
           ? await widget.repository.mistakes()
-          : await widget.repository.notes();
-      if (mounted) setState(() => entries = data);
+          : await widget.repository.notes(
+              q: search.text,
+              tag: tag,
+              archived: showArchived,
+            );
+      if (mounted && revision == _loadRevision) setState(() => entries = data);
     } catch (e) {
       // 原站失败：Toast 后端 message（无则「加载失败」），列表保持原样
-      if (mounted) showToast(_errText(e, '加载失败'));
+      if (mounted && revision == _loadRevision) showToast(_errText(e, '加载失败'));
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && revision == _loadRevision) setState(() => loading = false);
     }
   }
 
@@ -302,16 +309,14 @@ class _BookPageState extends State<BookPage> {
     );
   }
 
-  List<Note> get filteredNotes {
-    final query = q.trim().toLowerCase();
-    return entries.whereType<Note>().where((n) {
-      if (n.archived != showArchived) return false;
-      if (tag.isNotEmpty && !n.tags.contains(tag)) return false;
-      if (query.isEmpty) return true;
-      return n.title.toLowerCase().contains(query) ||
-          n.body.toLowerCase().contains(query) ||
-          n.tags.any((t) => t.toLowerCase().contains(query));
-    }).toList();
+  List<Note> get filteredNotes => entries
+      .whereType<Note>()
+      .where((note) => note.archived == showArchived)
+      .toList();
+
+  void selectTag(String value) {
+    setState(() => tag = tag == value ? '' : value);
+    reload();
   }
 
   // ---- 小部件 ----
@@ -884,12 +889,12 @@ class _BookPageState extends State<BookPage> {
                           enabledBorder: border(Colors.transparent),
                           focusedBorder: border(Colors.transparent),
                         ),
-                        onChanged: (v) {
+                        onChanged: (_) {
                           searchTimer?.cancel();
                           searchTimer = Timer(
                             const Duration(milliseconds: 400),
                             () {
-                              if (mounted) setState(() => q = v);
+                              if (mounted) reload();
                             },
                           );
                         },
@@ -918,7 +923,10 @@ class _BookPageState extends State<BookPage> {
                 icon: LineIconName.archive,
                 iconSize: 15,
                 active: showArchived,
-                onTap: () => setState(() => showArchived = !showArchived),
+                onTap: () {
+                  setState(() => showArchived = !showArchived);
+                  reload();
+                },
               ),
               const SizedBox(width: 8),
               MiniChip(
@@ -943,13 +951,13 @@ class _BookPageState extends State<BookPage> {
                 MiniChip(
                   label: '全部',
                   active: tag.isEmpty,
-                  onTap: () => setState(() => tag = ''),
+                  onTap: () => selectTag(''),
                 ),
                 for (final t in allTags)
                   MiniChip(
                     label: t,
                     active: tag == t,
-                    onTap: () => setState(() => tag = tag == t ? '' : t),
+                    onTap: () => selectTag(t),
                   ),
               ],
             ),

@@ -290,12 +290,12 @@ void main() {
     addTearDown(stream.close);
     stream.add(const AssistantToken('说明\n```physics-diagram\n$diagrams'));
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
     expect(find.byType(PhysicsDiagram), findsNothing);
     expect(find.textContaining('wavelength'), findsNothing);
     stream.add(const AssistantToken('\n```\n公式：\$x\$'));
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
     expect(find.byType(PhysicsDiagram), findsNWidgets(4));
     stream.add(const AssistantDone(conversationId: 'one', messageId: 'answer'));
     await tester.settle();

@@ -174,6 +174,7 @@ void main() {
       'https://example.com/b',
     ]);
     expect(repo.lastNotice, 'GPT 暂时用不了，这题用智谱回答');
+    expect(result.toastFor(true), repo.lastNotice);
 
     final sent = transport.jsonBody(0);
     expect(
@@ -263,6 +264,10 @@ void main() {
     final events = await repo.ask(_request()).toList();
     expect(events.single, isA<AssistantError>());
     expect((events.single as AssistantError).failure, AssistantFailure.failed);
+    expect(
+      (events.single as AssistantError).message,
+      '内置额度已用完，在设置里填自己的 Key 就可以继续提问',
+    );
     expect(repo.lastErrorMessage, '内置额度已用完，在设置里填自己的 Key 就可以继续提问');
     expect(transport.requests, hasLength(1));
   });
@@ -270,10 +275,30 @@ void main() {
   test('未收词流式失败回落整段 ask 一次', () async {
     final transport = _FakeTransport([
       (_) => _sse(_event('error', {'message': '流式回答失败'})),
-      (_) => _json(200, {'answer': '整段回答。', 'conversationId': 'c3'}),
+      (_) => _json(200, {
+        'answer': '整段回答。',
+        'conversationId': 'c3',
+        'searchError': 'quota',
+      }),
     ]);
-    final events = await _repo(transport).ask(_request()).toList();
+    const history = [
+      {'role': 'user', 'content': '上个问题'},
+    ];
+    final events = await _repo(transport)
+        .ask(
+          AssistantRequest(
+            question: '追问',
+            model: builtInModels.options.first,
+            historyMsgs: history,
+            webSearch: true,
+          ),
+        )
+        .toList();
     final done = events.whereType<AssistantDone>().single;
+    expect(transport.jsonBody(0)['historyMsgs'], history);
+    expect(transport.jsonBody(1)['historyMsgs'], history);
+    expect(done.toastFor(true), '今日内置搜索次数已用完（每账号每天 20 次），这次按普通问答回的');
+    expect(done.toastFor(false), isNull);
     expect(done.text, '整段回答。');
     expect(done.typewriter, isTrue);
     expect(transport.requests, hasLength(2));

@@ -61,7 +61,7 @@ void main() {
     expect((event as AssistantError).failure, AssistantFailure.unavailable);
   });
 
-  test('拒绝空问题、并发发送；无 done 断流、流异常、同步异常均可重试', () async {
+  test('拒绝空问题、并发发送；断流保留部分，普通异常撤回问题', () async {
     chat.send(' \n');
     expect(fake.requests, isEmpty);
     chat.send('问题');
@@ -75,17 +75,50 @@ void main() {
     chat.retry(chat.turns.single);
     fake.streams.last.addError(StateError('private'));
     expect(chat.streaming, isFalse);
-    expect(chat.turns.single.error, AssistantFailure.failed.message);
+    expect(chat.turns, isEmpty);
     fake.reject = true;
-    chat.retry(chat.turns.single);
-    expect(chat.turns.single.state, ReplyState.failed);
-    expect(chat.turns.single.question, '问题');
+    chat.send('问题');
+    expect(chat.turns, isEmpty);
     fake.reject = false;
-    chat.retry(chat.turns.single);
+    chat.send('问题');
     fake.streams.last.add(
       const AssistantDone(conversationId: 'one', messageId: 'answer'),
     );
-    expect(chat.turns.single.state, ReplyState.failed);
+    expect(chat.turns, isEmpty);
+  });
+
+  test('历史先去常驻提示再取最近八条，不含本轮', () {
+    for (var index = 1; index <= 5; index++) {
+      chat.send('问$index');
+      fake.streams.last.add(
+        AssistantDone(
+          conversationId: 'one',
+          messageId: '$index',
+          text: '答$index',
+        ),
+      );
+    }
+    chat.send('问6');
+    fake.streams.last.add(const AssistantToken('作废'));
+    fake.streams.last.add(
+      const AssistantError(AssistantFailure.failed, message: '本次回答生成异常，请重试'),
+    );
+    expect(chat.turns.last.answer, isEmpty);
+    expect(chat.turns.last.error, '本次回答生成异常，请重试');
+    chat.send('问7');
+    final history = fake.requests.last.historyMsgs;
+    expect(history.map((row) => row['content']), [
+      '答2',
+      '问3',
+      '答3',
+      '问4',
+      '答4',
+      '问5',
+      '答5',
+      '问6',
+    ]);
+    expect(history.first['role'], 'assistant');
+    expect(history.last['role'], 'user');
   });
 
   test('reset 清掉旧半截，新词续上', () {
@@ -120,7 +153,7 @@ void main() {
         text: '不属于当前会话',
       ),
     );
-    expect(chat.turns.last.state, ReplyState.failed);
+    expect(chat.turns.single.answer, '最终正文');
     expect(chat.conversationId, 'one');
   });
 

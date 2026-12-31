@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'dart:ui';
 
 typedef PickedFile = ({String name, Uint8List bytes});
 
@@ -9,18 +8,11 @@ class ImageProblem implements Exception {
 }
 
 class ImageAttachment {
-  const ImageAttachment._(
-    this.name,
-    this.bytes,
-    this.mimeType,
-    this.crop,
-    this.preview,
-  );
+  const ImageAttachment._(this.name, this.bytes, this.mimeType, this.preview);
 
   final String name;
   final Uint8List bytes;
   final String mimeType;
-  final Rect? crop;
   final Uint8List? preview;
 
   static const maxBytes = 5 * 1024 * 1024;
@@ -135,23 +127,14 @@ class ImageAttachment {
           bytes.asUnmodifiableView(),
           entry.key,
           null,
-          null,
         );
       }
     }
     throw const ImageProblem('请选择 JPEG、PNG、GIF 或 WebP 图片。');
   }
 
-  ImageAttachment withCrop(Rect region) =>
-      ImageAttachment._(name, bytes, mimeType, region, preview);
-
-  ImageAttachment withPreview(Uint8List thumbnail) => ImageAttachment._(
-    name,
-    bytes,
-    mimeType,
-    crop,
-    thumbnail.asUnmodifiableView(),
-  );
+  ImageAttachment withPreview(Uint8List thumbnail) =>
+      ImageAttachment._(name, bytes, mimeType, thumbnail.asUnmodifiableView());
 }
 
 abstract interface class ImageProcessor {

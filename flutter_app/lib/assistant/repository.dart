@@ -125,7 +125,7 @@ typedef AssistantHttpTransport = AssistantHttpCall Function(
 
 /// 原站 `frontend/src/api.ts` 的常驻提示：生成异常与额度用完。
 /// 收到后不回落整段 ask、不重问、不当正常回答存档。
-const _persistentMessages = {
+const persistentAssistantErrors = {
   '本次回答生成异常，请重试',
   '内置额度已用完，在设置里填自己的 Key 就可以继续提问',
   '你的 Key 额度已用完，请检查 Key 的余额或换一个 Key',
@@ -139,8 +139,6 @@ class _AskFailure implements Exception {
     this.interrupted = false,
   });
 
-  /// 原站文案（诊断用）。UI 只能显示 [AssistantFailure] 枚举句，
-  /// 逐字透传需 models/controller 线给 AssistantError 加 message 字段。
   final String message;
   final bool persistent;
   final bool auth;
@@ -176,11 +174,6 @@ class _AskFailure implements Exception {
 ///   /api/kb/pdf?book=，Range 查阅）+偏移+lastBookPage，表外
 ///   才暂无 PDF；信息来源按原站 splitWebSources 从正文末尾拆。
 ///
-/// 未接能力（请求模型无对应字段，不静默冒充）：
-/// - historyMsgs 多轮历史、directAnswerTo 语义、searchError
-///   无 UI 通道，notice 只保留在 [lastNotice] 供集成线取用；
-///   status 状态文案与 done 的 thinkSeconds/webSearched/kbUsed/
-///   fallback 已贯通到回答卡 .ans-think 行；
 /// - 自填 Key/模型名由生产装配从 SettingsLocal 注入。
 class HttpAssistantRepository extends UnavailableAssistantRepository {
   HttpAssistantRepository({
@@ -425,30 +418,35 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   @override
   Future<List<AssistantFavorite>> favorites() async {
     final pid = await _pid();
-    return [
-      for (final fav in await _readFavs(pid))
-        AssistantFavorite(
-          '${fav['id']}',
-          (fav['q'] as String?)?.trim().isNotEmpty == true
-              ? fav['q'] as String
-              : '收藏的回答',
-          // 原站收藏不记会话，点开就地展开；Flutter 打开收藏继续
-          // 提问会新建会话（登记 P1，不冒充原会话）。
-          conversationId: '',
-          message: AssistantMessage(
-            id: '${fav['id']}',
-            question: fav['q'] as String? ?? '',
-            answer: fav['a'] as String? ?? '',
-            modelName: '',
-          ),
-        ),
-    ];
+    final list = await _readFavs(pid);
+    return list.map((fav) {
+      final message = AssistantMessage(
+        id: 'fav:$pid:${fav['id']}',
+        question: fav['q'] as String? ?? '',
+        answer: fav['a'] as String? ?? '',
+        modelName: '',
+      );
+      _seen[message.id] = message;
+      return AssistantFavorite(
+        '${fav['id']}',
+        (fav['q'] as String?)?.trim().isNotEmpty == true
+            ? fav['q'] as String
+            : '收藏的回答',
+        conversationId: fav['conversationId']?.toString() ?? '',
+        message: message,
+      );
+    }).toList();
   }
 
   Future<AssistantMessage> _lookup(
     String conversationId,
     String messageId,
   ) async {
+    if (messageId.startsWith('fav:')) {
+      final pid = await _pid();
+      if (!messageId.startsWith('fav:$pid:')) throw AssistantFailure.failed;
+      return _seen[messageId] ?? (throw AssistantFailure.failed);
+    }
     final cached = _seen['$conversationId/$messageId'];
     if (cached != null) return cached;
     await messages(conversationId);
@@ -474,6 +472,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
           '${DateTime.now().millisecondsSinceEpoch}-'
           '${math.Random().nextInt(0x7fffffff).toRadixString(36)}',
       'q': message.question,
+      if (conversationId.isNotEmpty) 'conversationId': conversationId,
       'a': message.answer,
       'at': DateTime.now().toUtc().toIso8601String(),
     });
@@ -722,6 +721,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
           failure.interrupted
               ? AssistantFailure.interrupted
               : AssistantFailure.failed,
+          message: failure.message,
         ),
       );
     }
@@ -853,7 +853,9 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       if (status == 401) {
         final code = json?['error'];
         if (code == 'need_site_password') onSiteLocked?.call();
-        if (code == 'need_profile_auth') await onSessionExpired?.call(sessionToken);
+        if (code == 'need_profile_auth') {
+          await onSessionExpired?.call(sessionToken);
+        }
         throw _AskFailure(
           code == 'need_site_password'
               ? '请输入访问密码'
@@ -863,7 +865,10 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       }
       final url = json?['url'];
       if (status < 200 || status >= 300 || url is! String || url.isEmpty) {
-        throw const _AskFailure('图片上传失败');
+        final message = json?['message'];
+        throw _AskFailure(
+          message is String && message.isNotEmpty ? message : '图片上传失败',
+        );
       }
       return url;
     }
@@ -886,6 +891,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
             request.conversationId!.isNotEmpty)
           'conversationId': request.conversationId,
         'question': question,
+        'historyMsgs': request.historyMsgs,
         if (imageUrl != null) 'imageUrl': imageUrl,
         'model': model,
         'deepThink': request.deepThinking,
@@ -951,6 +957,10 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
         fallback: fallback,
       );
       return AssistantDone(
+        notice: lastNotice,
+        searchError: json['searchError'] is String
+            ? json['searchError'] as String
+            : null,
         conversationId: conversationId,
         messageId: messageId,
         text: answer,
@@ -984,7 +994,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
           : '请求失败';
       return _AskFailure(
         text,
-        persistent: _persistentMessages.contains(text),
+        persistent: persistentAssistantErrors.contains(text),
         auth: status == 401,
       );
     }
@@ -1077,7 +1087,7 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
                 : '流式回答失败';
             throw _AskFailure(
               text,
-              persistent: _persistentMessages.contains(text),
+              persistent: persistentAssistantErrors.contains(text),
             );
           case 'status':
             // 原站 onStatus（api.ts askStream）：状态文案原样上抛，

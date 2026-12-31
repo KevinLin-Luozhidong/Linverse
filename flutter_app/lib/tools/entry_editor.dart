@@ -145,10 +145,7 @@ class _EntryEditorState extends State<EntryEditor> {
       if (!mounted || file == null) return;
       final original = ImageAttachment.fromFile(file);
       // 原站选图后先裁剪再上传
-      final cropped = await Navigator.push<ImageAttachment>(
-        context,
-        MaterialPageRoute(builder: (_) => ImageCropPage(image: original)),
-      );
+      final cropped = await cropAttachment(context, original);
       if (!mounted || cropped == null) return;
       final service = _imageService;
       if (service == null) {

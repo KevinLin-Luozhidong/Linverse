@@ -53,6 +53,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
   Size? _natural;
   Rect? _sel;
   bool _ready = false;
+  bool _exporting = false;
 
   // 拖动状态：draw 画新框 / move 拖动已有框（原站 drag ref）
   String? _mode;
@@ -146,7 +147,8 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
   /// （原站 canvas drawImage + toBlob('image/jpeg', 0.92)）。
   Future<void> _exportJpeg(Rect src, int width, int height) async {
     final image = _decoded;
-    if (image == null) return;
+    if (image == null || _exporting) return;
+    _exporting = true;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     // 透明像素垫黑，与浏览器 canvas 转 JPEG 一致
@@ -173,13 +175,14 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
           height,
           Uint8List.sublistView(data),
         ));
-        if (!mounted) return;
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
         Navigator.pop(context, AvatarCropResult(jpeg, 'image/jpeg'));
       } finally {
         rendered.dispose();
       }
     } finally {
       picture.dispose();
+      _exporting = false;
     }
   }
 
@@ -317,21 +320,25 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
                                     border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
+                                      color: const Color.fromRGBO(
+                                        59,
+                                        130,
+                                        246,
+                                        0.8,
+                                      ),
+                                      strokeAlign:
+                                          BorderSide.strokeAlignOutside,
                                     ),
                                     borderRadius: BorderRadius.circular(4),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color.fromRGBO(
-                                          59,
-                                          130,
-                                          246,
-                                          0.8,
-                                        ),
-                                        spreadRadius: 1,
+                                  ),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 2,
                                       ),
-                                    ],
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -391,7 +398,11 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
       side: const BorderSide(color: Color.fromRGBO(255, 255, 255, 0.25)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      textStyle: const TextStyle(
+        fontFamily: 'NotoSansSC',
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     child: Text(label),
   );
@@ -402,7 +413,11 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
     style: FilledButton.styleFrom(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      textStyle: const TextStyle(
+        fontFamily: 'NotoSansSC',
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     child: Text(label),
   );

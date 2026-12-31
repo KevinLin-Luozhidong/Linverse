@@ -92,6 +92,23 @@ void main() {
       },
     ]);
     final notes = await repo.notes();
+    expect(fake.calls.last.uri, endsWith('&archived='));
+    fake.reply([
+      {'id': 9, 'archived': true},
+    ]);
+    expect(
+      (await repo.notes(q: 'a&b', tag: '物理', archived: true)).single.archived,
+      isTrue,
+    );
+    expect(
+      Uri.parse(fake.calls.last.uri).queryParameters,
+      containsPair('q', 'a&b'),
+    );
+    expect(
+      Uri.parse(fake.calls.last.uri).queryParameters,
+      containsPair('tag', '物理'),
+    );
+    expect(fake.calls.last.uri, endsWith('&archived=1'));
     expect(notes.single.tags, ['物理']);
     expect(notes.single.imageUrls, ['https://img/n.jpg']);
 

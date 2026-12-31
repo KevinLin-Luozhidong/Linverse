@@ -36,9 +36,18 @@ class FakeTools implements ToolsRepository {
   }
 
   @override
-  Future<List<Note>> notes() async {
+  Future<List<Note>> notes({
+    String q = '',
+    String tag = '',
+    bool archived = false,
+  }) async {
     check();
-    return data.values.whereType<Note>().toList();
+    return data.values
+        .whereType<Note>()
+        .where((note) => note.archived == archived)
+        .where((note) => tag.isEmpty || note.tags.contains(tag))
+        .where((note) => note.title.contains(q) || note.body.contains(q))
+        .toList();
   }
 
   @override

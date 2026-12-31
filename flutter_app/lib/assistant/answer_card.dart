@@ -183,6 +183,14 @@ class _AnswerCardState extends State<AnswerCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.turn.state != ReplyState.streaming) return _buildCard(context);
+    return ListenableBuilder(
+      listenable: widget.chat.streamRevision,
+      builder: (context, child) => _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final palette = Tokens.palette(context);
@@ -357,14 +365,13 @@ class _AnswerCardState extends State<AnswerCard> {
                   // 流式中原站 showSkip=false，无直接回答按钮。
                   if (turn.awaitingImage)
                     Text('图片上传中…', style: TextStyle(color: palette.ink3)),
-                ] else
+                ] else if (turn.error != null ||
+                    turn.state == ReplyState.stopped)
                   // 错误态按原站：报错作为回答正文常驻显示，无重试行。
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      turn.awaitingImage && turn.error != null
-                          ? '图片发送失败，已保留。${turn.error}'
-                          : turn.error ?? '已停止接收回答。',
+                      turn.error ?? '已停止接收回答。',
                       style: TextStyle(color: palette.ink, height: 1.6),
                     ),
                   ),

@@ -48,8 +48,13 @@ class AssistantTurn {
 }
 
 class AssistantController extends ChangeNotifier {
-  AssistantController(this.repository, {this.selection, LocalStorage? storage})
-    : _storage = storage ?? createLocalStorage() {
+  AssistantController(
+    this.repository, {
+    this.selection,
+    LocalStorage? storage,
+    this.onToast,
+    this.onRestore,
+  }) : _storage = storage ?? createLocalStorage() {
     // 原站 Assistant.tsx:558/561/617 挂载现读三开关。
     _deepThinking = _storage.read('linverse.deepThink') == '1';
     _webSearch = _storage.read('linverse.webSearch') == '1';
@@ -57,6 +62,10 @@ class AssistantController extends ChangeNotifier {
   }
 
   final AssistantRepository repository;
+  final ValueChanged<String>? onToast;
+  final void Function(String? question, ImageAttachment? attachment)? onRestore;
+  final streamRevision = ValueNotifier(0);
+  Timer? _flushTimer;
   final LocalStorage _storage;
   final turns = <AssistantTurn>[];
   final ValueNotifier<ModelOption>? selection;
@@ -105,6 +114,24 @@ class AssistantController extends ChangeNotifier {
   bool get streaming => _active != null;
   bool get switching => _switching;
 
+  List<Map<String, String>> _history() {
+    final recent = <Map<String, String>>[];
+    for (final turn in turns.reversed) {
+      final answer = turn.message?.answer ?? turn.error ?? turn.answer;
+      for (final (role, content) in [
+        ('assistant', answer),
+        ('user', turn.question),
+      ]) {
+        if (content.isEmpty || persistentAssistantErrors.contains(content)) {
+          continue;
+        }
+        recent.add({'role': role, 'content': content});
+        if (recent.length == 8) return recent.reversed.toList();
+      }
+    }
+    return recent.reversed.toList();
+  }
+
   void send(
     String question, {
     String? directAnswerTo,
@@ -116,7 +143,8 @@ class AssistantController extends ChangeNotifier {
     _start(
       AssistantRequest(
         question: question,
-        conversationId: conversationId,
+        conversationId: conversationId == '' ? null : conversationId,
+        historyMsgs: _history(),
         model: model,
         deepThinking: deepThinking,
         webSearch: webSearch && webSearchAvailable,
@@ -147,7 +175,28 @@ class AssistantController extends ChangeNotifier {
       if (_active != turn) {
         return;
       }
-      turn.error = AssistantFailure.describe(error);
+      final text = error is AssistantError
+          ? error.message ?? error.failure.message
+          : error is AssistantFailure
+          ? error.message
+          : '发送失败';
+      if (persistentAssistantErrors.contains(text)) {
+        turn._partial.clear();
+        turn.error = text;
+      } else if (turn._partial.isNotEmpty) {
+        onToast?.call('回答中断了，只收到一部分，再问一次试试');
+      } else {
+        final missingKey = text.contains('还没填 AI Key');
+        final config =
+            missingKey || text.contains('自定义接口地址') || text.contains('未配置自定义');
+        if (config) {
+          turn.error = missingKey ? text : '自定义接口地址没填对：去设置 → AI 接口，把接口地址填好再提问';
+        } else {
+          turns.removeLast();
+          onToast?.call(text);
+        }
+        onRestore?.call(config ? request.question : null, request.attachment);
+      }
       _finish(ReplyState.failed);
     }
 
@@ -158,15 +207,18 @@ class AssistantController extends ChangeNotifier {
       switch (event) {
         case AssistantToken():
           turn._partial.write(event.text);
-          notifyListeners();
+          _flushTimer ??= Timer(const Duration(milliseconds: 120), () {
+            _flushTimer = null;
+            if (_active == turn) streamRevision.value++;
+          });
         case AssistantReset():
           turn._partial.clear();
-          notifyListeners();
+          streamRevision.value++;
         case AssistantStatus():
           turn.streamStatus = event.text;
-          notifyListeners();
+          streamRevision.value++;
         case AssistantError():
-          fail(event.failure);
+          fail(event);
         case AssistantDone():
           final answer = event.text ?? turn.answer;
           if (answer.trim().isEmpty ||
@@ -197,6 +249,8 @@ class AssistantController extends ChangeNotifier {
           );
           turn._partial.clear();
           turn._request = null;
+          final toast = event.toastFor(request.webSearch);
+          if (toast != null) onToast?.call(toast);
           libraryRevision++;
           if (event.typewriter) {
             // 整段回落回答走打字机（原站 TypeMsg 6 字/28ms）；
@@ -224,6 +278,8 @@ class AssistantController extends ChangeNotifier {
   }
 
   void _cancel() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
     _active = null;
     _subscription?.cancel().ignore();
     _subscription = null;
@@ -352,6 +408,7 @@ class AssistantController extends ChangeNotifier {
     _disposed = true;
     _cancel();
     _cancelTyping();
+    streamRevision.dispose();
     super.dispose();
   }
 }

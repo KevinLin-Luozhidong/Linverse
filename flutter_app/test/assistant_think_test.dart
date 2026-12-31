@@ -116,7 +116,7 @@ void main() {
     expect(find.text('正在思考…'), findsNothing);
 
     fake.streams.last.add(const AssistantToken('集合是一些对象的全体。\n相关知识点：集合、子集'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
     // 知识点拆出正文单独成行，正文不再含该行。
     expect(find.text('相关知识点：'), findsOneWidget);
     expect(find.text('集合、'), findsOneWidget);

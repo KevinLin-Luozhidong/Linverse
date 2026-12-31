@@ -256,6 +256,7 @@ class AssistantRequest {
     this.webSearch = false,
     this.useKb = true,
     this.directAnswerTo,
+    this.historyMsgs = const [],
     this.attachment,
   });
 
@@ -266,6 +267,7 @@ class AssistantRequest {
   final bool webSearch;
   final bool useKb;
   final String? directAnswerTo;
+  final List<Map<String, String>> historyMsgs;
   final ImageAttachment? attachment;
 }
 
@@ -305,6 +307,8 @@ class AssistantStatus extends AssistantEvent {
 
 class AssistantDone extends AssistantEvent {
   const AssistantDone({
+    this.notice,
+    this.searchError,
     required this.conversationId,
     required this.messageId,
     this.text,
@@ -321,6 +325,22 @@ class AssistantDone extends AssistantEvent {
 
   final String conversationId;
   final String messageId;
+  final String? notice;
+  final String? searchError;
+
+  String? toastFor(bool webSearch) {
+    if (notice?.isNotEmpty == true) return notice;
+    if (!webSearch || webSearched) return null;
+    return switch (searchError) {
+      'quota' => '今日内置搜索次数已用完（每账号每天 20 次），这次按普通问答回的',
+      'invalid_key' => '你填的智谱 Key 无效，联网搜索没用上',
+      'no_key' => '没配智谱 Key，联网搜索用不了',
+      'rate_limited' => '搜得太快了，稍等一下再试',
+      'busy' => '搜索正忙，稍后再试',
+      _ => '联网搜索没搜到，这次按普通问答回的',
+    };
+  }
+
   final String? text;
   final List<VerifiedCitation> citations;
   final List<UnverifiedCandidate> candidates;
@@ -340,6 +360,7 @@ class AssistantDone extends AssistantEvent {
 }
 
 class AssistantError extends AssistantEvent {
-  const AssistantError(this.failure);
+  const AssistantError(this.failure, {this.message});
   final AssistantFailure failure;
+  final String? message;
 }
