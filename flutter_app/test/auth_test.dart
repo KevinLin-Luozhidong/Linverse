@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
+import 'package:linverse_app/auth/auth_form.dart';
 import 'package:linverse_app/auth/repository.dart';
 import 'package:linverse_app/routing/app_router.dart';
 import 'package:linverse_app/theme/app_theme.dart';
@@ -183,16 +184,88 @@ extension on WidgetTester {
 }
 
 void main() {
+  test('无键盘不滚动，键盘弹出后按按钮实际底边滚动', () {
+    double delta(double keyboard) => authRevealDelta(
+      screenHeight: 844,
+      keyboard: keyboard,
+      viewportTop: 64,
+      field: const Rect.fromLTWH(36, 240, 318, 48),
+      buttonBottom: 540,
+    );
+    expect(delta(0), 0);
+    expect(delta(336), 104);
+    expect(540 - delta(336), lessThanOrEqualTo(844 - 336 - 56));
+  });
+
+  testWidgets('390×844 邮箱聚焦后键盘迟到，关键行和登录按钮均露出', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.open('/login', FakeAuth());
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.settle();
+    final email = find.byType(TextFormField).first;
+    final login = find.widgetWithText(FilledButton, '登录');
+    final before = tester.getTopLeft(email).dy;
+    await tester.showKeyboard(email);
+    await tester.settle();
+    expect(tester.getTopLeft(email).dy, before);
+    expect(tester.getBottomLeft(login).dy, greaterThan(452));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.settle();
+    final media = MediaQuery.of(tester.element(email));
+    expect(media.size, const Size(390, 844));
+    expect(media.viewInsets.bottom, 336);
+    expect(tester.getTopLeft(email).dy, lessThan(before));
+    expect(
+      tester.getTopLeft(email).dy,
+      greaterThanOrEqualTo(
+        tester.getTopLeft(find.byType(SingleChildScrollView).last).dy,
+      ),
+    );
+    for (final target in [
+      email,
+      find.text('记住登录'),
+      find.text('忘记密码？'),
+      login,
+    ]) {
+      expect(tester.getBottomLeft(target).dy, lessThanOrEqualTo(452));
+    }
+  });
+
+  testWidgets('桌面空框首次和再次点击均不读剪贴板', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') reads++;
+      if (call.method == 'Clipboard.hasStrings') return {'value': false};
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.open('/login', FakeAuth());
+    final field = find.byType(TextFormField).first;
+    await tester.tap(field);
+    await tester.settle();
+    await tester.tap(field);
+    await tester.settle();
+    expect(reads, 0);
+  }, variant: TargetPlatformVariant.desktop());
+
   testWidgets(
-    '聚焦空框单点粘贴，已有文字单点只定位',
+    '移动端首次点空框直接读，等待时不重入，已有文字单点只定位',
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
+      final pending = Completer<String>();
       var reads = 0;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
         if (call.method != 'Clipboard.getData') return null;
         reads++;
-        return {'text': address};
+        return {'text': await pending.future};
       });
       addTearDown(
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
@@ -202,14 +275,17 @@ void main() {
       await tester.tap(field);
       await tester.settle();
       expect(find.text('Paste'), findsNothing);
+      expect(reads, 1);
       await tester.tap(field);
       await tester.settle();
-      expect(reads, 0);
-      await tester.tapLabel('Paste');
       expect(reads, 1);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      pending.complete(address);
+      await tester.settle();
       expect(find.text(address), findsOneWidget);
       await tester.tapAt(tester.getTopLeft(field) + const Offset(20, 22));
       await tester.settle();
+      expect(reads, 1);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
       expect(
         tester
@@ -243,7 +319,7 @@ void main() {
     Future<void> paste() async {
       await tester.tap(field);
       await tester.settle();
-      await tester.tapLabel('Paste');
+      expect(find.text('Paste'), findsNothing);
     }
 
     await tester.showKeyboard(field);
@@ -251,7 +327,13 @@ void main() {
     await paste();
     expect(
       find.text(const AuthFailure(AuthError.unknown).message),
-      findsOneWidget,
+      findsNothing,
+    );
+    clipboard = '';
+    await paste();
+    expect(
+      find.text(const AuthFailure(AuthError.unknown).message),
+      findsNothing,
     );
     clipboard = secret;
     await paste();

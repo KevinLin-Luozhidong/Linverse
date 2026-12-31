@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -171,6 +172,22 @@ abstract class AuthPage extends StatefulWidget {
   final AuthRepository repository;
 }
 
+const _accessoryHeight = 56.0;
+
+double authRevealDelta({
+  required double screenHeight,
+  required double keyboard,
+  required double viewportTop,
+  required Rect field,
+  required double buttonBottom,
+}) {
+  if (keyboard <= 0) return 0;
+  final bottom = screenHeight - keyboard - _accessoryHeight - 16;
+  final available = field.top - viewportTop;
+  final needed = math.max(field.bottom, buttonBottom) - bottom;
+  return math.min(available, math.max(0.0, needed));
+}
+
 abstract class AuthState<Page extends AuthPage> extends State<Page> {
   // 入场动画 tween 固定同一对象：每帧 new Tween 会让
   // TweenAnimationBuilder 每次重建（倒计时每秒 setState）都重启动画判定。
@@ -178,7 +195,9 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   final form = GlobalKey<FormState>();
   final _inputs = <String, TextEditingController>{};
   final _nodes = <String, FocusNode>{};
-  ContextMenuController? _pasteMenu;
+  final _primaryKey = GlobalKey();
+  bool _readingClipboard = false;
+  double _keyboard = 0;
   final _visible = <String>{};
   final _remaining = <CodePurpose, int>{};
   Timer? _timer;
@@ -209,7 +228,6 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   @override
   void dispose() {
     _timer?.cancel();
-    _pasteMenu?.remove();
     for (final controller in _inputs.values) {
       controller.dispose();
     }
@@ -219,41 +237,42 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     super.dispose();
   }
 
-  /// 输入框拿到焦点（点按/键盘「下一项」/自动填充）后，等键盘动画
-  /// 走完再把框滚到键盘上方；已完整可见就不动，桌面点击不跳页。
   FocusNode _node(String key) => _nodes.putIfAbsent(key, () {
     final node = FocusNode();
     node.addListener(() {
-      final fieldContext = node.context;
-      if (node.hasFocus && fieldContext != null) {
-        _reveal(fieldContext);
-      }
+      if (node.hasFocus) _reveal(node);
     });
     return node;
   });
 
-  void _reveal(BuildContext fieldContext) {
-    Future.delayed(const Duration(milliseconds: 280), () {
-      if (!mounted || !fieldContext.mounted) {
-        return;
-      }
+  void _reveal(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !node.hasFocus) return;
+      final fieldContext = GlobalObjectKey(node).currentContext;
+      if (fieldContext == null) return;
       final keyboard = MediaQuery.viewInsetsOf(fieldContext).bottom;
-      if (keyboard <= 0) {
-        return;
-      }
-      final box = fieldContext.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize) {
-        final top = box.localToGlobal(Offset.zero).dy;
-        final visibleBottom = MediaQuery.sizeOf(fieldContext).height - keyboard;
-        // 框下方还要露出主按钮（间距 16 + 按钮约 46），不然填完
-        // 确认密码/验证码，按钮正好被键盘盖住一半。
-        if (top >= 64 && top + box.size.height + 76 <= visibleBottom - 16) {
-          return;
-        }
-      }
-      Scrollable.ensureVisible(
-        fieldContext,
-        alignment: .08,
+      if (keyboard <= 0) return;
+      final scroll = Scrollable.maybeOf(fieldContext, axis: Axis.vertical);
+      if (scroll == null) return;
+      final viewport = scroll.context.findRenderObject() as RenderBox;
+      final field = fieldContext.findRenderObject() as RenderBox;
+      final button =
+          _primaryKey.currentContext?.findRenderObject() as RenderBox?;
+      final delta = authRevealDelta(
+        screenHeight: MediaQuery.sizeOf(fieldContext).height,
+        keyboard: keyboard,
+        viewportTop: viewport.localToGlobal(Offset.zero).dy,
+        field: field.localToGlobal(Offset.zero) & field.size,
+        buttonBottom:
+            button?.localToGlobal(button.size.bottomLeft(Offset.zero)).dy ?? 0,
+      );
+      if (delta == 0) return;
+      final position = scroll.position;
+      position.animateTo(
+        (position.pixels + delta).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
         duration: const Duration(milliseconds: 250),
         curve: authEase,
       );
@@ -377,58 +396,28 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     );
   }
 
-  void _showPaste(String key) {
+  Future<void> _pasteEmpty(String key) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     final node = _node(key);
-    final controller = input(key);
-    if (busy || !node.hasFocus || controller.text.isNotEmpty) return;
+    if (busy || input(key).text.isNotEmpty) return;
     final editable = node.context?.findAncestorStateOfType<EditableTextState>();
     if (editable == null) return;
 
     editable.hideToolbar();
-    _pasteMenu?.remove();
-    final scroll = Scrollable.maybeOf(editable.context)?.position;
-    late final ContextMenuController menu;
-    menu = ContextMenuController(
-      onRemove: () {
-        node.removeListener(menu.remove);
-        controller.removeListener(menu.remove);
-        scroll?.removeListener(menu.remove);
-        _pasteMenu = null;
-      },
-    );
-    _pasteMenu = menu;
-    node.addListener(menu.remove);
-    controller.addListener(menu.remove);
-    scroll?.addListener(menu.remove);
-    final anchors = editable.contextMenuAnchors;
-    menu.show(
-      context: editable.context,
-      contextMenuBuilder: (_) => TextFieldTapRegion(
-        onTapOutside: (_) => menu.remove(),
-        child: AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: anchors,
-          buttonItems: [
-            ContextMenuButtonItem(
-              type: ContextMenuButtonType.paste,
-              onPressed: () {
-                menu.remove();
-                _pasteEmpty(editable);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _pasteEmpty(EditableTextState editable) async {
+    if (_readingClipboard) return;
+    _readingClipboard = true;
     String? text;
     try {
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     } on PlatformException {
-      text = null;
+      return;
     } on MissingPluginException {
-      text = null;
+      return;
+    } finally {
+      _readingClipboard = false;
     }
     if (!mounted ||
         !editable.mounted ||
@@ -445,12 +434,6 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
         ),
         SelectionChangedCause.toolbar,
       );
-    }
-    final message = const AuthFailure(AuthError.unknown).message;
-    if (editable.textEditingValue.text.isEmpty) {
-      setState(() => error = message);
-    } else if (error == message) {
-      setState(() => error = null);
     }
   }
 
@@ -489,12 +472,14 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
           ),
         ),
         GlassInput(
+          key: GlobalObjectKey(_node(key)),
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
           child: TextFormField(
             key: fieldKey ?? ValueKey(key),
             controller: input(key),
             focusNode: _node(key),
-            onTap: () => _showPaste(key),
+            onTap: () => _pasteEmpty(key),
+            onTapAlwaysCalled: true,
             inputFormatters: formatters,
             enabled: !busy,
             autofillHints: [hint],
@@ -650,6 +635,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     return PressScale(
       scale: .96,
       child: FilledButton(
+        key: _primaryKey,
         style: FilledButton.styleFrom(
           backgroundColor: colors.blue,
           foregroundColor: Colors.white,
@@ -941,6 +927,12 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
       ),
     );
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboard > _keyboard) {
+      for (final node in _nodes.values) {
+        if (node.hasFocus) _reveal(node);
+      }
+    }
+    _keyboard = keyboard;
     return Scaffold(
       backgroundColor: colors.bg,
       // 键盘不缩放整页：默认 resize 会让 Scaffold/背景光晕/玻璃卡
@@ -1016,9 +1008,12 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) => SingleChildScrollView(
-                      // 底部留白 = 键盘高：最后一项（按钮）也能滚出键盘上方；
-                      // 拖动收键盘、钳制滚动防 iOS 回弹撕裂。
-                      padding: EdgeInsets.fromLTRB(16, 16, 16, 32 + keyboard),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        16,
+                        16,
+                        32 + keyboard + (keyboard > 0 ? _accessoryHeight : 0),
+                      ),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const ClampingScrollPhysics(),
