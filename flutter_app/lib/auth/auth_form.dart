@@ -197,6 +197,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
   final _nodes = <String, FocusNode>{};
   final _primaryKey = GlobalKey();
   bool _readingClipboard = false;
+  ({FocusNode node, TextEditingValue value})? _focusedAtDown;
   double _keyboard = 0;
   final _visible = <String>{};
   final _remaining = <CodePurpose, int>{};
@@ -396,18 +397,49 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
     );
   }
 
-  Future<void> _pasteEmpty(String key) async {
+  Widget _inputSurface(String key, {required Widget child}) {
+    final node = _node(key);
+    return Listener(
+      onPointerDown: (_) {
+        _focusedAtDown = node.hasFocus && !busy
+            ? (node: node, value: input(key).value)
+            : null;
+      },
+      onPointerCancel: (_) => _focusedAtDown = null,
+      child: GlassInput(
+        key: GlobalObjectKey(node),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        child: child,
+      ),
+    );
+  }
+
+  Future<void> _pasteOnTap(String key) async {
+    final down = _focusedAtDown;
+    _focusedAtDown = null;
     if (defaultTargetPlatform != TargetPlatform.iOS &&
         defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
     final node = _node(key);
-    if (busy || input(key).text.isNotEmpty) return;
+    final value = input(key).value;
+    if (busy) return;
+    if (value.text.isNotEmpty &&
+        (down?.node != node || down?.value.text != value.text)) {
+      return;
+    }
     final editable = node.context?.findAncestorStateOfType<EditableTextState>();
     if (editable == null) return;
 
     editable.hideToolbar();
     if (_readingClipboard) return;
+    final previous = down?.value.selection;
+    final selection = value.text.isEmpty
+        ? const TextSelection.collapsed(offset: 0)
+        : previous != null && previous.isValid && !previous.isCollapsed
+        ? previous
+        : value.selection;
+    if (!selection.isValid) return;
     _readingClipboard = true;
     String? text;
     try {
@@ -423,14 +455,16 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
         !editable.mounted ||
         busy ||
         !editable.widget.focusNode.hasFocus ||
-        editable.textEditingValue.text.isNotEmpty) {
+        editable.textEditingValue.text != value.text) {
       return;
     }
     if (text != null && text.isNotEmpty) {
       editable.userUpdateTextEditingValue(
         TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
+          text: value.text.replaceRange(selection.start, selection.end, text),
+          selection: TextSelection.collapsed(
+            offset: selection.start + text.length,
+          ),
         ),
         SelectionChangedCause.toolbar,
       );
@@ -471,14 +505,13 @@ abstract class AuthState<Page extends AuthPage> extends State<Page> {
             ),
           ),
         ),
-        GlassInput(
-          key: GlobalObjectKey(_node(key)),
-          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+        _inputSurface(
+          key,
           child: TextFormField(
             key: fieldKey ?? ValueKey(key),
             controller: input(key),
             focusNode: _node(key),
-            onTap: () => _pasteEmpty(key),
+            onTap: () => _pasteOnTap(key),
             onTapAlwaysCalled: true,
             inputFormatters: formatters,
             enabled: !busy,

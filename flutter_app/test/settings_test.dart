@@ -575,6 +575,29 @@ void main() {
     expect(keyField.controller!.text, 'sk-custom');
   });
 
+  testWidgets('设置子页保留滑动，160ms 内进入、140ms 内退出', (tester) async {
+    await tester.openSettings(FakeSettingsRepository(), seededStorage());
+    await tester.tap(find.text('外观'));
+    await tester.pump();
+    final option = find.text('浅色');
+    final start = tester.getTopLeft(option).dx;
+    await tester.pump(const Duration(milliseconds: 60));
+    final entering = tester.getTopLeft(option).dx;
+    await tester.pump(const Duration(milliseconds: 100));
+    final settled = tester.getTopLeft(option).dx;
+    expect(entering, inExclusiveRange(settled, start));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(option).dx, settled);
+
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.getTopLeft(option).dx, inExclusiveRange(settled, start));
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.pump();
+    expect(option, findsNothing);
+  });
+
   testWidgets('外观跟随系统真生效 + 字体小档 + 保存持久化', (tester) async {
     final repo = FakeSettingsRepository();
     final storage = seededStorage();

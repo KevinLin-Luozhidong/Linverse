@@ -382,7 +382,8 @@ class _ProfilePageState extends State<ProfilePage>
     };
     _subAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 120),
+      reverseDuration: const Duration(milliseconds: 100),
     );
     final prefs = widget.preferences;
     if (prefs != null) {
@@ -1370,7 +1371,7 @@ class _ProfilePageState extends State<ProfilePage>
       _lockAdmin();
       _refreshAdminStatus();
     }
-    _subAnim.forward(from: 0); // pushIn 0.32s var(--ease)
+    _subAnim.forward(from: 0); // pushIn 0.12s var(--ease)
   }
 
   void _goBackSub() {
@@ -1387,10 +1388,8 @@ class _ProfilePageState extends State<ProfilePage>
         _lockAdmin();
       }
     });
-    // popOutFrom 0.35s：从当前位置向右滑出，露出底下菜单
-    _subAnim.duration = const Duration(milliseconds: 350);
+    // popOutFrom 0.10s：从当前位置向右滑出，露出底下菜单
     _subAnim.reverse().whenComplete(() {
-      _subAnim.duration = const Duration(milliseconds: 320);
       if (mounted) setState(() => _leaving = null);
     });
   }

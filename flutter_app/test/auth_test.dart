@@ -252,11 +252,14 @@ void main() {
     await tester.settle();
     await tester.tap(field);
     await tester.settle();
+    await tester.enterText(field, address);
+    await tester.tap(field);
+    await tester.settle();
     expect(reads, 0);
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
-    '移动端首次点空框直接读，等待时不重入，已有文字单点只定位',
+    '移动端首次点空框直接读，等待时不重入',
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       final pending = Completer<String>();
@@ -283,18 +286,61 @@ void main() {
       pending.complete(address);
       await tester.settle();
       expect(find.text(address), findsOneWidget);
-      await tester.tapAt(tester.getTopLeft(field) + const Offset(20, 22));
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    '移动端非空框首次点击只定位，再点光标插入，有选区则替换',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
+        if (call.method != 'Clipboard.getData') return null;
+        reads++;
+        return {'text': 'XY'};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.open('/login', FakeAuth());
+      final editable = tester.state<EditableTextState>(
+        find.byType(EditableText).first,
+      );
+      final controller = editable.widget.controller;
+      controller.text = 'ab cd';
+      await tester.settle();
+      final render = editable.renderEditable;
+      final caret = render.localToGlobal(
+        render.getLocalRectForCaret(const TextPosition(offset: 2)).center,
+      );
+      expect(editable.widget.focusNode.hasFocus, isFalse);
+      await tester.tapAt(caret);
+      await tester.settle();
+      expect(editable.widget.focusNode.hasFocus, isTrue);
+      expect(reads, 0);
+      expect(controller.selection, const TextSelection.collapsed(offset: 2));
+      await tester.tapAt(caret);
       await tester.settle();
       expect(reads, 1);
+      expect(controller.text, 'abXY cd');
+      expect(controller.selection, const TextSelection.collapsed(offset: 4));
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-      expect(
-        tester
-            .widget<EditableText>(find.byType(EditableText).first)
-            .controller
-            .selection
-            .baseOffset,
-        lessThan(address.length),
+      controller.selection = const TextSelection(
+        baseOffset: 4,
+        extentOffset: 1,
       );
+      await tester.settle();
+      await tester.tapAt(caret);
+      await tester.settle();
+      expect(reads, 2);
+      expect(controller.text, 'aXY cd');
+      expect(controller.selection, const TextSelection.collapsed(offset: 3));
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
@@ -346,6 +392,11 @@ void main() {
     await tester.showKeyboard(field);
     await tester.settle();
     clipboard = '01-23a4567';
+    await paste();
+    expect(find.text('012345'), findsOneWidget);
+    await tester.enterText(field, '01');
+    await tester.settle();
+    clipboard = '2-3a4567';
     await paste();
     expect(find.text('012345'), findsOneWidget);
   });
