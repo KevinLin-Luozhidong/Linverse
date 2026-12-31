@@ -192,7 +192,7 @@ ProductionWiring createProductionWiring({
 /// 401 need_site_password 拦截：原站 api.ts 在 req/upload/ask 三处
 /// 统一派 linverse:site-locked 事件弹门；Flutter 共用 client 的
 /// 请求都在这一层过，响应照原样返回，调用方仍拿到原错误。
-class _SiteLockTransport implements HttpTransport {
+class _SiteLockTransport implements DownloadTransport {
   _SiteLockTransport(this.inner, this.onSiteLocked, this.onSessionExpired);
 
   final HttpTransport inner;
@@ -206,14 +206,25 @@ class _SiteLockTransport implements HttpTransport {
     Map<String, String> headers = const {},
     String? body,
     List<int>? bodyBytes,
+    DownloadProgress? onProgress,
   }) async {
-    final response = await inner.send(
-      method: method,
-      uri: uri,
-      headers: headers,
-      body: body,
-      bodyBytes: bodyBytes,
-    );
+    final transport = inner;
+    final response = onProgress != null && transport is DownloadTransport
+        ? await transport.send(
+            method: method,
+            uri: uri,
+            headers: headers,
+            body: body,
+            bodyBytes: bodyBytes,
+            onProgress: onProgress,
+          )
+        : await inner.send(
+            method: method,
+            uri: uri,
+            headers: headers,
+            body: body,
+            bodyBytes: bodyBytes,
+          );
     if (response.statusCode == 401) {
       try {
         final data = jsonDecode(response.body);
@@ -307,7 +318,8 @@ class _LinverseAppState extends State<LinverseApp> {
   final preferences = ProfilePreferences();
   final routeTracker = _RouteTracker();
   final _gateNavKey = GlobalKey<NavigatorState>();
-  late final String initialRoute;
+  late String initialRoute;
+  bool _recoverAtGate = false;
 
   @override
   void initState() {
@@ -340,6 +352,13 @@ class _LinverseAppState extends State<LinverseApp> {
 
   void _onSiteGateChanged() {
     if (!mounted) return;
+    final gate = widget.siteGate!;
+    if (gate.needsLogin && AppRouter.isRecovery(initialRoute)) {
+      _recoverAtGate = true;
+      initialRoute = '/';
+    } else if (!gate.needsLogin && !gate.checkingSession) {
+      _recoverAtGate = false;
+    }
     _loadAccount();
     setState(() {});
   }
@@ -413,7 +432,7 @@ class _LinverseAppState extends State<LinverseApp> {
       SiteGatePhase.pass when gate.checkingSession => const GateLoadingScreen(),
       SiteGatePhase.pass when gate.needsLogin => Navigator(
         key: _gateNavKey,
-        initialRoute: '/login',
+        initialRoute: _recoverAtGate ? '/recover' : '/login',
         onGenerateRoute: (settings) => FadeThroughPageRoute(
           settings: settings,
           builder: (context) => switch (settings.name) {

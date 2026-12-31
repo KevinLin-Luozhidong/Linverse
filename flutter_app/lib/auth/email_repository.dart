@@ -74,7 +74,13 @@ class EmailAuthRepository implements AuthRepository {
           (await sessionStore.read())?.token == headers['x-session-token']) {
         await endSession();
       }
-      throw AuthFailure(switch (error.code) {
+      final code = switch (error.code) {
+        'invalid_email' => AuthError.invalidEmail,
+        'invalid_username' => AuthError.invalidUsername,
+        'reserved_username' => AuthError.reservedUsername,
+        'password_too_short' => AuthError.passwordTooShort,
+        'password_too_long' => AuthError.passwordTooLong,
+        'password_too_weak' => AuthError.passwordTooWeak,
         'unavailable' => AuthError.unavailable,
         'credentials' => AuthError.credentials,
         'code' => AuthError.code,
@@ -84,7 +90,8 @@ class EmailAuthRepository implements AuthRepository {
         'restricted' => AuthError.restricted,
         'signup_closed' => AuthError.signupClosed,
         _ => AuthError.unknown,
-      });
+      };
+      throw AuthFailure(code, reason: error.message?.trim());
     } on ApiError {
       throw const AuthFailure(AuthError.unknown);
     }

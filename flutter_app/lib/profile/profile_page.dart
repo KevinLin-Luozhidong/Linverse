@@ -791,10 +791,12 @@ class _ProfilePageState extends State<ProfilePage>
       _local.cacheAppearance(pid, _fontSize, _theme);
       _applyAppearance(_fontSize, _theme);
     } catch (_) {
-      if (!stale()) setState(() {
-        if (_provider == 'custom') _restorePreset();
-        _providerLoaded = true;
-      });
+      if (!stale()) {
+        setState(() {
+          if (_provider == 'custom') _restorePreset();
+          _providerLoaded = true;
+        });
+      }
     }
   }
 

@@ -52,6 +52,13 @@ String? validateUsername(String value) {
     'system',
     'help',
     'security',
+    'api',
+    'www',
+    'mail',
+    'owner',
+    'moderator',
+    'null',
+    'undefined',
   }.contains(value.toLowerCase())) {
     return '这是保留名称，请换一个。';
   }

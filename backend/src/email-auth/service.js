@@ -187,9 +187,16 @@ class EmailAuthService{
     return {message:'已退出登录',requiresLogin:true};
   }
   async reauth(userId,password,ip){
+    const key=`reauth:${userId}:${ip||''}`;
+    if(await this.store.loginFailsSince(key,this.now()-15*60*1000)>=5)
+      throw new AuthError('throttled','操作太频繁，请稍后再试。');
     const p=await this.store.getProfile(userId);
     try{ await this.auth.signIn(p.email,String(password||''),ip); }
-    catch{ throw new AuthError('credentials','账号或密码错误。'); }
+    catch{
+      await this.store.recordLoginFail(key,this.now());
+      throw new AuthError('credentials','账号或密码错误。');
+    }
+    await this.store.clearLoginFails(key);
     return p;
   }
   async changePassword(token,{password,newPassword,ip}){
@@ -208,11 +215,10 @@ class EmailAuthService{
     const lower=String(username).toLowerCase();
     await this.store.withProfile(s.userId,async(store,profile)=>{
       const cur=await store.getUsernameByUser(s.userId);
+      if(profile&&cur?.lower===lower) return;
       if(!profile||!cur||this.now()-cur.changedAt<30*DAY) throw new AuthError('restricted','用户名 30 天内只能修改一次。');
-      if(cur.lower!==lower){
-        if(await store.getUsername(lower)||await store.protectedName(lower,this.now())) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
-        await store.addHistory({lower:cur.lower,userId:s.userId,protectedUntil:this.now()+90*DAY});
-      }
+      if(await store.getUsername(lower)||await store.protectedName(lower,this.now())) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
+      await store.addHistory({lower:cur.lower,userId:s.userId,protectedUntil:this.now()+90*DAY});
       await store.deleteUsername(cur.lower);
       if(!await store.putUsername({lower,display:String(username),userId:s.userId,changedAt:this.now()})) throw new AuthError('username_taken','这个用户名已被使用，请换一个。');
     });

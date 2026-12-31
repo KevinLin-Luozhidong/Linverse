@@ -12,7 +12,7 @@ extension on web.Headers {
   external void forEach(JSFunction callback);
 }
 
-class _FetchTransport implements HttpTransport {
+class _FetchTransport implements DownloadTransport {
   @override
   Future<HttpTransportResponse> send({
     required String method,
@@ -20,6 +20,7 @@ class _FetchTransport implements HttpTransport {
     Map<String, String> headers = const {},
     String? body,
     List<int>? bodyBytes,
+    DownloadProgress? onProgress,
   }) async {
     final requestHeaders = web.Headers();
     headers.forEach((name, value) => requestHeaders.set(name, value));
@@ -39,8 +40,28 @@ class _FetchTransport implements HttpTransport {
         result[name] = value;
       }).toJS,
     );
-    final buffer = await response.arrayBuffer().toDart;
-    final bytes = buffer.toDart.asUint8List();
+    final Uint8List bytes;
+    final stream = response.body;
+    if (onProgress != null && stream != null) {
+      final total = result.containsKey('content-encoding')
+          ? null
+          : int.tryParse(result['content-length'] ?? '');
+      final reader = web.ReadableStreamDefaultReader(stream);
+      final builder = BytesBuilder(copy: false);
+      try {
+        while (true) {
+          final chunk = await reader.read().toDart;
+          if (chunk.done) break;
+          builder.add((chunk.value as JSUint8Array).toDart);
+          onProgress(builder.length, total);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      bytes = builder.takeBytes();
+    } else {
+      bytes = (await response.arrayBuffer().toDart).toDart.asUint8List();
+    }
     return (
       statusCode: response.status,
       body: utf8.decode(bytes, allowMalformed: true),

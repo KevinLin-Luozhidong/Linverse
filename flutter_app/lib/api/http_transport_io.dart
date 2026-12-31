@@ -6,7 +6,7 @@ import 'http_api_client.dart';
 
 HttpTransport createTransport() => _IoTransport();
 
-class _IoTransport implements HttpTransport {
+class _IoTransport implements DownloadTransport {
   final _client = HttpClient();
   final _jar = <({String origin, String path, String name}), Cookie>{};
 
@@ -17,6 +17,7 @@ class _IoTransport implements HttpTransport {
     Map<String, String> headers = const {},
     String? body,
     List<int>? bodyBytes,
+    DownloadProgress? onProgress,
   }) async {
     final request = await _client.openUrl(method, uri);
     request.followRedirects = false;
@@ -52,10 +53,17 @@ class _IoTransport implements HttpTransport {
     response.headers.forEach(
       (name, values) => result[name] = values.join(', '),
     );
-    final bytes = await response.fold<BytesBuilder>(
-      BytesBuilder(copy: false),
-      (builder, chunk) => builder..add(chunk),
-    );
+    final bytes = BytesBuilder(copy: false);
+    final total =
+        response.contentLength > 0 &&
+            response.compressionState !=
+                HttpClientResponseCompressionState.decompressed
+        ? response.contentLength
+        : null;
+    await for (final chunk in response) {
+      bytes.add(chunk);
+      onProgress?.call(bytes.length, total);
+    }
     final data = bytes.takeBytes();
     return (
       statusCode: response.statusCode,

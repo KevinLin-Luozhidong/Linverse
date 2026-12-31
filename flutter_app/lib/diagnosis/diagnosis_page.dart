@@ -189,6 +189,21 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     return null;
   }
 
+  int get _targetCount {
+    final subject = cur;
+    if (subject == null) return DiagnosisPaper.targetCount;
+    final book = subject.books
+        .where((item) => item.book == selBook)
+        .firstOrNull;
+    return math.min(
+      DiagnosisPaper.targetCount,
+      math.min(
+        book?.points ?? subject.totalPoints,
+        book?.questions ?? subject.totalQuestions,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -598,7 +613,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                    '12 道题摸清薄弱点，错题直接指回教材哪一页',
+                    '${paper?.questions.length ?? _targetCount} 道题摸清薄弱点，错题直接指回教材哪一页',
                     style: TextStyle(fontSize: 13, color: colors.ink2),
                   ),
                 ),
@@ -615,7 +630,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
     final last = history.firstOrNull;
     if (last == null) return null;
     final weak = last.weakPointNames;
-    final t = last.createdAt;
+    final t = last.createdAt.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     final text =
         '上次查漏补缺：${last.subject}${last.book != null ? ' · ${last.book}' : ''}，'
@@ -733,7 +748,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
         child: _Btn(
           label: busy
               ? '抽题中…'
-              : '开始查漏补缺（$selSubject${selBook != null ? ' · 按书' : ' · 全科'}，12 题）',
+              : '开始查漏补缺（$selSubject${selBook != null ? ' · 按书' : ' · 全科'}，$_targetCount 题）',
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           onTap: busy || selSubject.isEmpty ? null : _start,
         ),

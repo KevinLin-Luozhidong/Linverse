@@ -554,7 +554,7 @@ class _PackRowState extends State<PackRow> {
         final status = switch (pack) {
           Installed(:final version) =>
             version.isEmpty ? '已下载' : '已下载（$version）',
-          Downloading(:final progress) => '下载中… ${(progress * 100).round()}%',
+          Downloading(:final status) => status,
           _ => '词库待接入',
         };
         return GlassSurface(

@@ -15,8 +15,16 @@ class BriefingRequests {
   BriefingRequests(this._repository);
 
   final BriefingRepository _repository;
-  late final news = Future.sync(_repository.latestBriefing);
-  late final board = Future.sync(_repository.latestShantouBoard);
+  late final news = _load(_repository.latestBriefing);
+  late final board = _load(_repository.latestShantouBoard);
+
+  Future<T> _load<T>(Future<T> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (_) {
+      return fetch();
+    }
+  }
 
   // 原站覆盖层关掉不卸载（briefVisited），板块筛选保留；展开状态不保留。
   // 横幅入口复用同一 requests，筛选记在这里即可跨开合保留。
@@ -48,8 +56,9 @@ class BriefingPage extends StatefulWidget {
 }
 
 class _BriefingPageState extends State<BriefingPage> {
-  late BriefingRequests requests =
-      widget.initial?.requests ?? BriefingRequests(widget.repository);
+  BriefingRequests _fresh() => BriefingRequests(widget.repository)
+    ..sec = widget.initial?.requests.sec ?? 'all';
+  late BriefingRequests requests = _fresh();
   late bool? showBoard = widget.initial?.boardFirst;
   String? toastMsg;
   int toastKey = 0;
@@ -65,8 +74,7 @@ class _BriefingPageState extends State<BriefingPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.repository != oldWidget.repository ||
         widget.initial != oldWidget.initial) {
-      requests =
-          widget.initial?.requests ?? BriefingRequests(widget.repository);
+      requests = _fresh();
       showBoard = widget.initial?.boardFirst;
       _watchErrors();
     }
@@ -150,7 +158,10 @@ class _BriefingPageState extends State<BriefingPage> {
                               platform: widget.platform,
                               onToast: _toast,
                               sec: requests.sec,
-                              onSecChanged: (value) => requests.sec = value,
+                              onSecChanged: (value) {
+                                requests.sec = value;
+                                widget.initial?.requests.sec = value;
+                              },
                             ),
                             ShantouView(
                               city,

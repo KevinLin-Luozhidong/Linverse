@@ -56,3 +56,5 @@ GET me。会话 token 走请求头 `x-session-token`。
 - 欢迎信 outbox 重试执行器、附件私有化未做。
 - 人机验证+四位图形验证码按计划账号做好后再加（4.9）。
 - Flutter `EmailAuthRepository` 已接线但默认不启用（dart-define 开关）。
+
+邮件链接默认指向 `https://linverse.us.ci/`。预览环境可设置 `EMAIL_AUTH_SITE_URL` 为预览站点的 HTTP(S) 源地址（含协议和可选端口）。

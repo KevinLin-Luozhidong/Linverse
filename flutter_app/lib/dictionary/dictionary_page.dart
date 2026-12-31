@@ -6,14 +6,14 @@ import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../api/api_client.dart' show ApiError;
+import '../platform/local_storage.dart';
 import 'pack_row.dart';
 import 'pronunciation.dart';
 import 'repository.dart';
 
 // 原站对照：frontend/src/pages/Dictionary.tsx（查词/生词本两子板块）
 // + styles.css .dict-sec/.work-head/.toolbar-row/.search-box/.dict-card/
-// .hist-item/.review-card/.sec-title，桌面 ≥1024 两栏 7fr/5fr 且两个
-// .seg 都隐藏（styles.css .dict-sec .seg{display:none}，P-24 桌面图证实）。
+// .hist-item/.review-card/.sec-title，桌面 ≥1024 两栏 7fr/5fr。
 // 结果卡全字段（义项/词形/同反义词/搭配/顶层例句/发音）、查词历史
 // （错误+重试/清除调后端）、每日打卡（真接口+已打卡禁用）已接真实仓储；
 // 后端当前不下发 antonyms/phrases、audioUrl 恒空、synonyms 恒空，
@@ -36,7 +36,12 @@ class _DictionaryPageState extends State<DictionaryPage> {
   bool _queryFocused = false;
 
   int _sub = 0; // 0 查词 / 1 生词本
-  DictionarySource _source = DictionarySource.online;
+  final _storage = createLocalStorage();
+  static const _sourceKey = 'linverse.dictSource';
+  late DictionarySource _source = _storage.read(_sourceKey) == 'offline'
+      ? DictionarySource.offline
+      : DictionarySource.online;
+  bool _awaitingInstall = false;
   DictionaryEntry? _result;
   bool _searching = false;
   String _dictError = '';
@@ -101,7 +106,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
     return [
       for (final word in _words)
         if (!word.mastered && !word.due.isAfter(now)) word,
-    ];
+    ]..sort((left, right) => left.due.compareTo(right.due));
   }
 
   @override
@@ -288,6 +293,10 @@ class _DictionaryPageState extends State<DictionaryPage> {
 
   void _pickSource(DictionarySource source) {
     _searchTimer?.cancel();
+    _storage.write(
+      _sourceKey,
+      source == DictionarySource.offline ? 'offline' : 'dict',
+    );
     setState(() => _source = source);
     if (source == DictionarySource.offline && !_packInstalled) {
       _showToast('请先下载离线词典包');
@@ -300,6 +309,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
 
   Future<void> _downloadPack() async {
     if (_downloading) return;
+    _awaitingInstall = true;
     setState(() {
       _downloading = true;
       _dlError = '';
@@ -310,20 +320,8 @@ class _DictionaryPageState extends State<DictionaryPage> {
       } else {
         await widget.repository.downloadPack();
       }
-      if (!mounted) return;
-      // 包状态以 watchPack 事件为准；事件已到 Installed 才报完成
-      if (_packInstalled) {
-        final pack = _pack;
-        _showToast(
-          pack is Installed && pack.count != null
-              ? '离线词典下载完成，共 ${pack.count} 词'
-              : '离线词典下载完成',
-        );
-        if (_query.text.trim().isNotEmpty) {
-          _search(_query.text.trim(), DictionarySource.offline);
-        }
-      }
     } catch (_) {
+      _awaitingInstall = false;
       if (mounted) {
         setState(() => _dlError = '下载失败');
         _showToast('下载失败');
@@ -522,7 +520,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
   }
 
   // ---------- 查词栏 ----------
-  Widget _mainColumn(bool desktop) {
+  Widget _mainColumn() {
     final colors = Tokens.palette(context);
     final result = _result;
     return Column(
@@ -547,17 +545,15 @@ class _DictionaryPageState extends State<DictionaryPage> {
             ],
           ),
         ),
-        if (!desktop) ...[
-          const SizedBox(height: 10),
-          DictSeg(
-            labels: const ['在线词典', '离线词典'],
-            selected: _source == DictionarySource.online ? 0 : 1,
-            onChanged: (index) => _pickSource(
-              index == 0 ? DictionarySource.online : DictionarySource.offline,
-            ),
+        const SizedBox(height: 10),
+        DictSeg(
+          labels: const ['在线词典', '离线词典'],
+          selected: _source == DictionarySource.online ? 0 : 1,
+          onChanged: (index) => _pickSource(
+            index == 0 ? DictionarySource.online : DictionarySource.offline,
           ),
-          if (_source == DictionarySource.offline) _offlineArea(colors),
-        ],
+        ),
+        if (_source == DictionarySource.offline) _offlineArea(colors),
         if (_searching) const DictSpin(),
         if (!_searching && _dictError.isNotEmpty)
           DictSafeNote(
@@ -633,6 +629,18 @@ class _DictionaryPageState extends State<DictionaryPage> {
           onPackChanged: (pack) {
             if (mounted && !identical(_pack, pack)) {
               setState(() => _pack = pack);
+              if (_awaitingInstall && pack is Installed) {
+                _awaitingInstall = false;
+                _showToast(
+                  pack.count == null
+                      ? '离线词典下载完成'
+                      : '离线词典下载完成，共 ${pack.count} 词',
+                );
+                if (_source == DictionarySource.offline &&
+                    _query.text.trim().isNotEmpty) {
+                  _search(_query.text.trim(), DictionarySource.offline);
+                }
+              }
             }
           },
         ),
@@ -720,8 +728,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
           ] else
             DictBtn(
               label: switch (pack) {
-                Downloading(:final progress) =>
-                  '下载中… ${(progress * 100).round()}%',
+                Downloading(:final status) => status,
                 _ when _downloading => '下载中…',
                 _ => '下载离线词典包（约 10.6MB，一次下载断网可用）',
               },
@@ -1385,7 +1392,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(flex: 7, child: _mainColumn(true)),
+                                Expanded(flex: 7, child: _mainColumn()),
                                 const SizedBox(width: 28),
                                 Expanded(flex: 5, child: _vocabColumn()),
                               ],
@@ -1417,7 +1424,7 @@ class _DictionaryPageState extends State<DictionaryPage> {
                             Visibility(
                               visible: _sub == 0,
                               maintainState: true,
-                              child: _mainColumn(false),
+                              child: _mainColumn(),
                             ),
                             Visibility(
                               visible: _sub == 1,

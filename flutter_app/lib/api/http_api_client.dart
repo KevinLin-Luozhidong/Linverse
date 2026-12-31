@@ -24,6 +24,20 @@ abstract interface class HttpTransport {
   });
 }
 
+typedef DownloadProgress = void Function(int received, int? total);
+
+abstract interface class DownloadTransport implements HttpTransport {
+  @override
+  Future<HttpTransportResponse> send({
+    required String method,
+    required Uri uri,
+    Map<String, String> headers = const {},
+    String? body,
+    List<int>? bodyBytes,
+    DownloadProgress? onProgress,
+  });
+}
+
 class HttpApiError extends ApiError {
   const HttpApiError(super.code, {super.message, required this.statusCode});
   final int statusCode;
@@ -84,16 +98,29 @@ class HttpApiClient implements ApiClient {
   }
 
   /// 站点根静态文件（离线词典包 ecdict.v2.json 在站点根，不在 /api 下）。
-  Future<Uint8List> getSiteBytes(String path, {Duration? timeout}) async {
+  Future<Uint8List> getSiteBytes(
+    String path, {
+    Duration? timeout,
+    DownloadProgress? onProgress,
+  }) async {
     final base = config.baseUrl
         .replaceFirst(RegExp(r'/+$'), '')
         .replaceFirst(RegExp(r'/api$'), '');
     final uri = Uri.parse('$base/${path.replaceFirst(RegExp(r'^/+'), '')}');
     try {
       final headers = {...?await headersProvider?.call()};
-      final response = await _transport
-          .send(method: 'GET', uri: uri, headers: headers)
-          .timeout(timeout ?? const Duration(seconds: 120));
+      final transport = _transport;
+      final request = transport is DownloadTransport
+          ? transport.send(
+              method: 'GET',
+              uri: uri,
+              headers: headers,
+              onProgress: onProgress,
+            )
+          : transport.send(method: 'GET', uri: uri, headers: headers);
+      final response = await request.timeout(
+        timeout ?? const Duration(seconds: 120),
+      );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return response.bytes;
       }

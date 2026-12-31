@@ -71,6 +71,14 @@ class _AssistantPageState extends State<AssistantPage> {
   final scroll = ScrollController(keepScrollOffset: false);
   late AssistantController chat;
   late Future<List<ModelOption>> personal;
+
+  Future<List<ModelOption>> _loadPersonal() async {
+    try {
+      return await widget.repository.myModels();
+    } catch (_) {
+      return const <ModelOption>[];
+    }
+  }
   bool sidebar = true;
   bool symbols = false;
   bool scrollScheduled = false;
@@ -215,7 +223,7 @@ class _AssistantPageState extends State<AssistantPage> {
       },
     )..addListener(changed);
     chat.streamRevision.addListener(followStream);
-    personal = Future.sync(widget.repository.myModels);
+    personal = _loadPersonal();
     availability = null;
     availabilityLoaded = false;
     loadAvailability(0);
@@ -263,7 +271,7 @@ class _AssistantPageState extends State<AssistantPage> {
       clearDraft();
       connect();
     } else if (widget.active && !oldWidget.active) {
-      personal = Future.sync(widget.repository.myModels);
+      personal = _loadPersonal();
       loadAvailability(0);
     }
   }
@@ -384,7 +392,10 @@ class _AssistantPageState extends State<AssistantPage> {
                     builder: (context, model, child) => ModelMenu(
                       active: widget.active,
                       onOpen: () {
-                        setState(() => personal = Future.sync(widget.repository.myModels));
+                        final refreshed = _loadPersonal();
+                        setState(() {
+                          personal = refreshed;
+                        });
                         if (!(availability?.builtinAvailable ?? false) ||
                             availability!.builtinLabel.isEmpty) {
                           loadAvailability(0);

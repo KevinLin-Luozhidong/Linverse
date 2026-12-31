@@ -156,10 +156,10 @@ extension on WidgetTester {
   }
 
   /// 原站整卷同页：逐题点选项（可改选），最后提交判分。
-  Future<void> completePaper({int wrong = 0}) async {
-    expect(find.text('已答 0/12'), findsOneWidget);
-    expect(find.text('提交（还有 12 题没答）'), findsOneWidget);
-    for (var i = 0; i < 12; i++) {
+  Future<void> completePaper({int wrong = 0, int count = 12}) async {
+    expect(find.text('已答 0/$count'), findsOneWidget);
+    expect(find.text('提交（还有 $count 题没答）'), findsOneWidget);
+    for (var i = 0; i < count; i++) {
       final option = find.text(i < wrong ? '错误选项' : r'$4$').at(i);
       await ensureVisible(option);
       await settle();
@@ -178,7 +178,7 @@ extension on WidgetTester {
         await settle();
       }
     }
-    expect(find.text('已答 12/12'), findsOneWidget);
+    expect(find.text('已答 $count/$count'), findsOneWidget);
     await choose('提交判分');
   }
 }
@@ -301,7 +301,7 @@ void main() {
     expect(find.text('左右滑动选一个工具，点开直接进'), findsWidgets);
   });
 
-  testWidgets('桌面限宽：选科失败和题量不符均可重试，全对不编造薄弱点', (tester) async {
+  testWidgets('桌面限宽：选科失败和空卷可重试，短卷全对不编造薄弱点', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1920, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     // 工具桌面卡固定高 240，测试字体下描述溢出（lib 待修，见报告）
@@ -309,7 +309,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final fake = FakeDiagnosis()
       ..offline = true
-      ..count = 11;
+      ..count = 0;
     await tester.pumpWidget(LinverseApp(diagnosisRepository: fake));
     await tester.settle();
     await tester.choose('学习工具');
@@ -318,17 +318,16 @@ void main() {
     fake.offline = false;
     await tester.choose('重试');
     await tester.choose('开始查漏补缺（数学 · 全科，12 题）');
-    // 题量不符走原站抽题失败 toast，留在选科页
     expect(find.text('抽题失败，请重试'), findsOneWidget);
-    fake.count = 12;
+    fake.count = 11;
     await tester.choose('开始查漏补缺（数学 · 全科，12 题）');
     expect(fake.requests, ['数学|', '数学|']);
     expect(
       tester.getSize(find.textContaining('知识点与题目来源')).width,
       lessThanOrEqualTo(760),
     );
-    await tester.completePaper();
-    expect(find.textContaining('12/12'), findsOneWidget);
+    await tester.completePaper(count: 11);
+    expect(find.textContaining('11/11'), findsOneWidget);
     expect(find.text('数学 · 全科查漏补缺完成，全对，这一块很扎实'), findsOneWidget);
     expect(find.text('薄弱知识点（先补这些）'), findsNothing);
     await tester.choose('换个学科');

@@ -102,14 +102,16 @@ class DiagnosisPaper {
     required this.questions,
   });
 
-  static const count = 12;
+  static const targetCount = 12;
   final String subject;
   final String? book;
   final List<DiagnosisQuestion> questions;
 
   bool get valid =>
       subject.trim().isNotEmpty &&
-      questions.length == count &&
+      questions.isNotEmpty &&
+      questions.map((item) => item.questionId).toSet().length ==
+          questions.length &&
       questions.every((question) => question.valid);
 }
 

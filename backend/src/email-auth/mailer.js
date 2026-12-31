@@ -84,7 +84,9 @@ ${rows.map(([k,v,bold],i)=>`<tr><td style="padding:12px 20px;${i?'border-top:1px
 <tr><td style="padding:10px 20px 18px;font-size:12px;line-height:1.7;color:${FAINT}">这封信留着，以后忘了用户名可以回来查。${meta.location?'位置根据 IP 估算，可能不准确。':''}</td></tr>
 </table>`;
 }
-const SITE='https://next.linverse.us.ci/';
+const siteUrl=new URL(process.env.EMAIL_AUTH_SITE_URL || 'https://linverse.us.ci/');
+if(!['http:','https:'].includes(siteUrl.protocol)) throw new Error('Invalid EMAIL_AUTH_SITE_URL');
+const SITE=siteUrl.origin+'/';
 function securityBlock({warnText}){
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff7e8" style="margin-top:24px;background-color:#fff7e8;background-image:linear-gradient(120deg,rgba(251,191,36,.14),rgba(249,115,22,.06));border:1px solid rgba(217,119,6,.35);border-left:5px solid #f59e0b;border-radius:16px">
 <tr><td style="padding:18px 20px">
@@ -97,7 +99,7 @@ function securityBlock({warnText}){
 }
 function richFooter({email,why}){
   return `<span style="font-size:14px;font-weight:800;color:${INK}">Linverse</span><br>`
-    +`<a href="${SITE}" style="color:${BLUE};text-decoration:none">next.linverse.us.ci</a>${email?` · 绑定邮箱 ${escEmail(email)}`:''}<br>`
+    +`<a href="${SITE}" style="color:${BLUE};text-decoration:none">${esc(siteUrl.host)}</a>${email?` · 绑定邮箱 ${escEmail(email)}`:''}<br>`
     +`这是一封系统自动发送的邮件，请勿直接回复。<br>${why}`;
 }
 
@@ -134,11 +136,10 @@ const templates={
   },
   security({event}){
     return {subject:'Linverse 账号安全通知',
-      text:`你的 Linverse 账号发生了以下操作：${event}。\n是你本人操作？不用做任何事。\n不是你操作？请尽快用邮箱验证码找回密码，并联系站长。Linverse 绝不会向你索要验证码或密码。\n你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。不用回复这封邮件。`,
+      text:`你的 Linverse 账号发生了以下操作：${event}。\n是你本人操作？不用做任何事，这封信只是留个记录。\n你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。不用回复这封邮件。`,
       html:shell({tag:'安全通知',title:'你的账号有一项安全操作',
         intro:`你的 Linverse 账号发生了以下操作：<b style="color:${INK}">${esc(event)}</b>。`,
-        body:section('01','是你本人操作？','不用做任何事，这封信只是留个记录。')
-          +securityBlock({warnText:'如果你未曾发起此操作，<b style="color:'+INK+'">可能有人正在尝试访问你的账号</b>。请尽快通过「找回密码」用邮箱验证码重置密码，并检查账号安全设置。'}),
+        body:section('01','是你本人操作？','不用做任何事，这封信只是留个记录。'),
         footer:richFooter({why:'你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。'})})};
   },
 };

@@ -36,6 +36,12 @@ enum AuthError {
   credentials,
   code,
   usernameTaken,
+  invalidEmail,
+  invalidUsername,
+  reservedUsername,
+  passwordTooShort,
+  passwordTooLong,
+  passwordTooWeak,
   throttled,
   expired,
   restricted,
@@ -44,17 +50,26 @@ enum AuthError {
 }
 
 class AuthFailure implements Exception {
-  const AuthFailure(this.code);
+  const AuthFailure(this.code, {this.reason});
   final AuthError code;
+  final String? reason;
 
   String get message => switch (code) {
     AuthError.unavailable => '账号服务尚未接入。',
     AuthError.credentials => '账号或密码错误。',
     AuthError.code => '验证码错误或已过期，请重新输入。',
     AuthError.usernameTaken => '这个用户名已被使用，请换一个。',
+    AuthError.invalidEmail => '请输入正确的邮箱地址。',
+    AuthError.invalidUsername => '请输入 4–20 位用户名，以字母开头，只用英文字母、数字或下划线。',
+    AuthError.reservedUsername => '这是保留名称，请换一个。',
+    AuthError.passwordTooShort => '密码至少需要 8 位。',
+    AuthError.passwordTooLong => '密码不能超过 72 字节。',
+    AuthError.passwordTooWeak => '这个密码太容易猜到，请换一个。',
     AuthError.throttled => '操作太频繁，请稍后再试。',
     AuthError.expired => '验证已过期，请重新验证。',
-    AuthError.restricted => '暂时不能进行此操作，请检查限制时间。',
+    AuthError.restricted => (reason?.isNotEmpty ?? false)
+        ? reason!
+        : '暂时不能进行此操作，请检查限制时间。',
     AuthError.signupClosed => '站长暂未开放新账号注册',
     AuthError.unknown => '暂时无法完成，请稍后再试。',
   };

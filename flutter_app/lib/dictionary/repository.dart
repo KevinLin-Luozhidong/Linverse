@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../api/http_api_client.dart';
 import '../auth/repository.dart' show ProfileSessionStore;
+import 'pack_storage_io.dart'
+    if (dart.library.js_interop) 'pack_storage_web.dart'
+    as storage;
 
 enum DictionarySource { online, offline }
 
@@ -94,6 +98,7 @@ class VocabularyWord {
     this.level = 0,
     this.id,
     this.mastered = false,
+    this.reviewKnown,
   });
   final DictionaryEntry entry;
   final DateTime due;
@@ -102,6 +107,7 @@ class VocabularyWord {
   /// 服务端生词 id（复习/跳过/删除按 id 走接口），本地新建为空。
   final String? id;
   final bool mastered;
+  final bool? reviewKnown;
 
   static const _days = [1, 3, 7, 15, 30]; // 与服务端记忆曲线同档
 
@@ -109,11 +115,12 @@ class VocabularyWord {
     final next = known ? (level + 1).clamp(1, _days.length) : 0;
     final delay = known
         ? Duration(days: _days[next - 1])
-        : const Duration(minutes: 10);
+        : const Duration(days: 1);
     return VocabularyWord(
       entry,
       now.add(delay),
       level: next,
+      reviewKnown: known,
       id: id,
       mastered: mastered,
     );
@@ -129,8 +136,11 @@ class NotDownloaded extends OfflinePack {
 }
 
 class Downloading extends OfflinePack {
-  const Downloading(this.progress) : assert(progress >= 0 && progress <= 1);
+  const Downloading(this.progress, {this.label})
+    : assert(progress >= 0 && progress <= 1);
   final double progress;
+  final String? label;
+  String get status => label ?? '下载中… ${(progress * 100).round()}%';
 }
 
 class Installed extends OfflinePack {
@@ -214,8 +224,6 @@ class UnavailableDictionaryRepository
 /// source=dict 带 profileId）、生词本 /api/vocabulary 全套
 /// （list/add/review/skip，间隔 1/3/7/15/30 天服务端推进）。
 /// 离线包：下载站点根 ecdict.v2.json（原站同文件，5.9 万词 v2）
-/// 解析进内存真查；原站存 IndexedDB 跨会话保留，本实现会话内保留，
-/// 持久化登记 P1，不假装已存。
 class HttpDictionaryRepository
     implements DictionaryRepository, DictionaryExtras, DictionaryVocabDelete {
   HttpDictionaryRepository(this.client, {required this.sessionStore});
@@ -225,9 +233,8 @@ class HttpDictionaryRepository
 
   final _packController = StreamController<OfflinePack>.broadcast();
   OfflinePack _pack = const NotDownloaded();
-  Map<String, DictionaryEntry>? _offlineWords;
-  // 生词 id/状态缓存：save() 区分加入/复习/跳过靠与缓存比对
-  // （页面接口只有一个 save，语义由 due/level 变化表达）。
+  Map<String, Map<String, dynamic>>? _offlineWords;
+  late final Future<void> _ready = _restorePack();
   final _vocabCache = <String, VocabularyWord>{}; // 键 profileId:word
 
   Future<String?> _profileId() async => (await sessionStore.read())?.profileId;
@@ -338,7 +345,10 @@ class HttpDictionaryRepository
   @override
   Future<DictionaryEntry?> lookup(String query, DictionarySource source) async {
     if (source == DictionarySource.offline) {
-      return _offlineWords?[query.trim().toLowerCase()];
+      await _ready;
+      final word = query.trim().toLowerCase();
+      final row = _offlineWords?[word];
+      return row == null ? null : _offlineEntry(word, row);
     }
     final params = {
       'word': query.trim(),
@@ -420,38 +430,54 @@ class HttpDictionaryRepository
     final id = Uri.encodeComponent(knownId);
     final query = '?profileId=${Uri.encodeQueryComponent(profileId)}';
     final Object? data;
-    final ahead = word.due.difference(DateTime.now());
-    if (word.level == (cached?.level ?? word.level) &&
-        ahead > const Duration(hours: 12) &&
-        ahead < const Duration(hours: 36)) {
+    if (word.reviewKnown == null) {
       // 跳过：level 不变、due 恰推到明天（原站 skipVocab）
       data = await client.post('/vocabulary/$id/skip$query', body: {});
     } else {
-      // 复习：答对 due 推进 ≥1 天、答错 due 只推 10 分钟（原站 reviewVocab）
       data = await client.post(
         '/vocabulary/$id/review$query',
-        body: {'known': ahead > const Duration(hours: 12)},
+        body: {'known': word.reviewKnown},
       );
     }
     if (data is Map) _vocabCache[key] = _word(data);
   }
 
   @override
-  Stream<OfflinePack> watchPack() {
-    late StreamController<OfflinePack> controller;
-    StreamSubscription<OfflinePack>? subscription;
-    controller = StreamController<OfflinePack>(
-      onListen: () {
-        // 先订阅再发当前态，中间事件不丢
-        subscription = _packController.stream.listen(controller.add);
-        controller.add(_pack);
-      },
-      onCancel: () async {
-        await subscription?.cancel();
-        await controller.close();
-      },
-    );
-    return controller.stream;
+  Stream<OfflinePack> watchPack() => Stream.multi((controller) {
+    final subscription = _packController.stream.listen(controller.add);
+    controller.onCancel = subscription.cancel;
+    _ready.then((_) {
+      if (!controller.isClosed) controller.add(_pack);
+    });
+  });
+
+  Future<void> _restorePack() async {
+    try {
+      final bytes = await storage.readPack();
+      if (bytes != null) _install(_index(bytes));
+    } catch (_) {
+      _pack = const Corrupted();
+    }
+  }
+
+  Map<String, Map<String, dynamic>> _index(Uint8List bytes) {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! List || decoded.isEmpty) {
+      throw const DictionaryUnavailable();
+    }
+    final words = <String, Map<String, dynamic>>{};
+    for (final row in decoded) {
+      if (row is! Map<String, dynamic>) throw const DictionaryUnavailable();
+      final word = _s(row['w']).trim().toLowerCase();
+      if (word.isEmpty) throw const DictionaryUnavailable();
+      words[word] = row;
+    }
+    return words;
+  }
+
+  void _install(Map<String, Map<String, dynamic>> words) {
+    _offlineWords = words;
+    _pack = Installed('${words.length} 词', count: words.length);
   }
 
   void _setPack(OfflinePack pack) {
@@ -461,76 +487,90 @@ class HttpDictionaryRepository
 
   @override
   Future<void> downloadPack() async {
-    _setPack(const Downloading(0));
+    await _ready;
+    if (_pack is Downloading || _pack is Installed) return;
+    final previous = _pack;
+    var receiving = true;
+    _setPack(const Downloading(0, label: '下载中…'));
     try {
-      final bytes = await client.getSiteBytes('ecdict.v2.json');
-      _setPack(const Downloading(0.9));
-      final decoded = jsonDecode(utf8.decode(bytes));
-      if (decoded is! List) throw const DictionaryUnavailable();
-      final words = <String, DictionaryEntry>{};
-      for (final row in decoded) {
-        if (row is! Map) continue;
-        final word = _s(row['w']).toLowerCase();
-        if (word.isEmpty) continue;
-        // 与原站 queryOfflineDict 同口径：t 中文行在前、e 英文义项在后
-        // 各自成义项（不按下标硬配）；x 串解析词形变化（d/p/i/3/r/t/s）。
-        final zhLines = _s(row['t'])
-            .split('\n')
-            .where((line) => line.trim().isNotEmpty)
-            .take(5)
-            .map((line) => line.trim())
-            .toList();
-        final enLines = row['e'] is List
-            ? (row['e'] as List)
-                  .whereType<String>()
-                  .take(5)
-                  .map((line) => line.trim())
-                  .where((line) => line.isNotEmpty)
-                  .toList()
-            : <String>[];
-        final meanings = [
-          for (final zh in zhLines) DictMeaning(zh: zh),
-          for (final en in enLines) DictMeaning(en: en),
-        ];
-        const labelMap = {
-          'p': '过去式',
-          'd': '过去分词',
-          'i': '现在分词',
-          '3': '第三人称单数',
-          'r': '比较级',
-          't': '最高级',
-          's': '复数',
-        };
-        final wordForms = <DictWordForm>[];
-        for (final part in _s(row['x']).split('/')) {
-          final kv = part.split(':');
-          if (kv.length >= 2 &&
-              labelMap.containsKey(kv[0]) &&
-              kv[1].isNotEmpty) {
-            wordForms.add(DictWordForm(kv[1], labelMap[kv[0]]!));
-          }
-        }
-        words[word] = DictionaryEntry(
-          word,
-          _s(row['p']),
-          [...zhLines, ...enLines].join('\n'),
-          '',
-          saveMeaning: zhLines.isNotEmpty
-              ? zhLines.first
-              : (enLines.isNotEmpty ? enLines.first : ''),
-          meanings: meanings.isEmpty
-              ? const [DictMeaning(zh: '(暂无释义)')]
-              : meanings,
-          wordForms: wordForms.take(8).toList(),
-        );
-      }
-      if (words.isEmpty) throw const DictionaryUnavailable();
-      _offlineWords = words;
-      _setPack(Installed('${words.length} 词', count: words.length));
+      String mb(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)}MB';
+      final bytes = await client.getSiteBytes(
+        'ecdict.v2.json',
+        onProgress: (received, total) {
+          if (!receiving) return;
+          final known = total != null && total >= received && total > 0;
+          _setPack(
+            Downloading(
+              known ? received / total : 0,
+              label: '下载中… ${mb(received)}${known ? ' / ${mb(total)}' : ''}',
+            ),
+          );
+        },
+      );
+      receiving = false;
+      _setPack(const Downloading(1, label: '解析中…'));
+      await Future<void>.delayed(Duration.zero);
+      final words = _index(bytes);
+      _setPack(Downloading(1, label: '存入中… (0/${words.length})'));
+      await storage.writePack(bytes);
+      _install(words);
+      _packController.add(_pack);
     } catch (_) {
-      _setPack(const NotDownloaded());
+      _setPack(previous);
       rethrow;
+    } finally {
+      receiving = false;
     }
+  }
+
+  DictionaryEntry _offlineEntry(String word, Map<String, dynamic> row) {
+    // 与原站 queryOfflineDict 同口径：t 中文行在前、e 英文义项在后
+    // 各自成义项（不按下标硬配）；x 串解析词形变化（d/p/i/3/r/t/s）。
+    final zhLines = _s(row['t'])
+        .split('\n')
+        .where((line) => line.trim().isNotEmpty)
+        .take(5)
+        .map((line) => line.trim())
+        .toList();
+    final enLines = row['e'] is List
+        ? (row['e'] as List)
+              .whereType<String>()
+              .take(5)
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList()
+        : <String>[];
+    final meanings = [
+      for (final zh in zhLines) DictMeaning(zh: zh),
+      for (final en in enLines) DictMeaning(en: en),
+    ];
+    const labelMap = {
+      'p': '过去式',
+      'd': '过去分词',
+      'i': '现在分词',
+      '3': '第三人称单数',
+      'r': '比较级',
+      't': '最高级',
+      's': '复数',
+    };
+    final wordForms = <DictWordForm>[];
+    for (final part in _s(row['x']).split('/')) {
+      final kv = part.split(':');
+      if (kv.length >= 2 && labelMap.containsKey(kv[0]) && kv[1].isNotEmpty) {
+        wordForms.add(DictWordForm(kv[1], labelMap[kv[0]]!));
+      }
+    }
+    return DictionaryEntry(
+      word,
+      _s(row['p']),
+      [...zhLines, ...enLines].join('\n'),
+      '',
+      saveMeaning: zhLines.isNotEmpty
+          ? zhLines.first
+          : (enLines.isNotEmpty ? enLines.first : ''),
+      meanings: meanings.isEmpty ? const [DictMeaning(zh: '(暂无释义)')] : meanings,
+      wordForms: wordForms.take(8).toList(),
+    );
   }
 
   @override

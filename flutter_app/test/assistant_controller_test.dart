@@ -84,7 +84,8 @@ void main() {
     fake.streams.last.add(
       const AssistantDone(conversationId: 'one', messageId: 'answer'),
     );
-    expect(chat.turns, isEmpty);
+    expect(chat.turns.single.state, ReplyState.complete);
+    expect(chat.turns.single.answer, '刚才没收到回答，点重试');
   });
 
   test('历史先去常驻提示再取最近八条，不含本轮', () {

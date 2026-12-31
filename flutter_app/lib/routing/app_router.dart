@@ -101,6 +101,8 @@ abstract final class AppRouter {
   static const authPaths = {'/login', '/register', '/recover', '/account'};
   static const tools = {'mistakes', 'notes', 'dict', 'kb', 'diagnosis'};
 
+  static bool isRecovery(String name) => _target(_uri(name)) == '/recover';
+
   static Uri _uri(String? name) {
     final uri = Uri.tryParse(name ?? '/');
     if (uri == null || uri.hasScheme || uri.hasAuthority) return Uri();
