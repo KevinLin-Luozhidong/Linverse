@@ -134,13 +134,19 @@ const templates={
           +button(SITE,'打开 Linverse'),
         footer:richFooter({email,why:`你收到这封信，是因为有人使用 ${esc(email||'这个邮箱')} 在 Linverse 注册了账号。`})})};
   },
-  security({event}){
-    return {subject:'Linverse 账号安全通知',
-      text:`你的 Linverse 账号发生了以下操作：${event}。\n是你本人操作？不用做任何事，这封信只是留个记录。\n你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。不用回复这封邮件。`,
+  security({event,at,email}){
+    const safeEvent=esc(event),date=at==null?'未提供时间':fmtTime(new Date(at));
+    const details=`发生时间：${esc(date)}（Asia/Shanghai，北京时间）`;
+    const warning='如果你未曾发起这项操作，你的账号可能已被他人访问。请立即使用「找回密码」通过绑定邮箱重置密码，再登录 Linverse 管理账号安全，检查绑定邮箱是否仍由你掌控；如邮箱也出现异常，请同时保护邮箱账号。不要将密码或验证码告诉任何人。';
+    return {subject:`Linverse 账号安全通知：${safeEvent}`,
+      text:`你的 Linverse 账号发生了以下操作：${safeEvent}。\n${details}${email?`\n账号邮箱：${esc(email)}`:''}\n\n【是你本人操作？】\n不用做任何事，这封信只是留个记录。\n\n【如果不是你本人操作】\n${warning}\n找回密码：${esc(SITE)}#/recover\n管理账号安全：${esc(SITE)}\n安全提示：Linverse 绝不会以任何理由向你索要验证码或密码。\n\n你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。不用回复这封邮件。`,
       html:shell({tag:'安全通知',title:'你的账号有一项安全操作',
-        intro:`你的 Linverse 账号发生了以下操作：<b style="color:${INK}">${esc(event)}</b>。`,
-        body:section('01','是你本人操作？','不用做任何事，这封信只是留个记录。'),
-        footer:richFooter({why:'你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。'})})};
+        intro:`你的 Linverse 账号发生了以下操作：<b style="color:${INK}">${safeEvent}</b>。`,
+        body:keyCard({label:'安全操作记录',value:event,hint:details,size:20,spacing:0})
+          +(email?section('01','账号邮箱',esc(email)):'')
+          +section(email?'02':'01','是你本人操作？','不用做任何事，这封信只是留个记录。')
+          +securityBlock({warnText:warning}),
+        footer:richFooter({email,why:'你收到这封信，是因为你的 Linverse 账号发生了安全相关操作。'})})};
   },
 };
 class FakeMailer{

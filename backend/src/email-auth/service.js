@@ -158,7 +158,7 @@ class EmailAuthService{
   }
   async notify(profile,event){
     await this.store.addEvent({userId:profile.userId,event,ts:this.now()});
-    try{ await this.mailer.send({to:profile.email,kind:'security',...templates.security({event})}); }catch{/* 通知失败不阻断主流程 */}
+    try{ await this.mailer.send({to:profile.email,kind:'security',...templates.security({event,at:this.now(),email:profile.email})}); }catch{/* 通知失败不阻断主流程 */}
   }
   // ---- 会话内操作 ----
   async requireSession(token){

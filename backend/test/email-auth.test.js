@@ -237,6 +237,46 @@ test('config：默认 Brevo，缺 BREVO_API_KEY 不启用',()=>{
   assert.equal(ok.mailer,'brevo');assert.equal(ok.enabled,true);
 });
 
+test('安全通知包含事件、北京时间、账号邮箱与非本人操作指引',()=>{
+  for(const event of ['密码已修改','密码已通过找回流程重置','绑定邮箱已更换']){
+    const message=templates.security({event,at:Date.UTC(2026,11,31,18,5),email:'alice@example.com'});
+    assert.equal(message.subject,`Linverse 账号安全通知：${event}`);
+    for(const content of [message.html,message.text]){
+      for(const value of [event,'2027年1月1日','02:05','Asia/Shanghai','alice@example.com','是你本人操作？','不用做任何事','如果不是你本人操作','找回密码','管理账号安全','#/recover','重置密码']) assert.ok(content.includes(value),value);
+      assert.ok(!content.includes('你的账号不会有任何变化'));
+      assert.ok(!content.includes('验证码 10 分钟后自动失效'));
+    }
+  }
+});
+test('安全通知兼容只有事件的旧调用',()=>{
+  let message;
+  assert.doesNotThrow(()=>{message=templates.security({event:'密码已修改'});});
+  for(const content of [message.html,message.text]){
+    assert.ok(content.includes('密码已修改')&&content.includes('未提供时间'));
+    assert.ok(!content.includes('账号邮箱')&&!content.includes('undefined')&&!content.includes('null'));
+  }
+});
+test('安全通知转义动态事件和邮箱',()=>{
+  const event='<script>alert("x" & \'y\')</script>',email='<img src=x onerror="alert(1)">@example.com';
+  const message=templates.security({event,email,at:0});
+  for(const content of [message.subject,message.html,message.text]){
+    assert.ok(!content.includes(event)&&!content.includes('<script>'));
+    assert.ok(content.includes('&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;'));
+  }
+  for(const content of [message.html,message.text]){
+    assert.ok(!content.includes('<img src=x'));
+    assert.ok(content.includes('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;'));
+    assert.ok(content.includes('1970年1月1日')&&content.includes('08:00'));
+  }
+});
+test('notify 将服务时钟与账号邮箱传入安全通知模板',async()=>{
+  const s=setup();
+  s.advance(123000);
+  await s.svc.notify({userId:'uuid-1',email:'alice@example.com'},'密码已修改');
+  assert.deepEqual(s.mailer.sent.at(-1),{to:'alice@example.com',kind:'security',
+    ...templates.security({event:'密码已修改',at:s.now(),email:'alice@example.com'})});
+});
+
 test('欢迎信登录方式自适应实际可用方式',()=>{
   assert.deepEqual(loginMethods({email:'a@b.c'}).map(m=>m.name),['密码登录','验证码登录']);
   assert.deepEqual(loginMethods({}).map(m=>m.name),['密码登录']);
