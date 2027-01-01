@@ -16,6 +16,8 @@ typedef ClipboardOverlayFactory = ClipboardOverlay Function(
 @visibleForTesting
 ClipboardOverlayFactory? debugClipboardOverlay;
 
+bool get hasClipboardOverlayOverride => debugClipboardOverlay != null;
+
 @visibleForTesting
 Future<String?> Function()? debugOverlayClipboardReader;
 

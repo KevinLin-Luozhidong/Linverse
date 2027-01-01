@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../platform/clipboard_anchor.dart';
+import '../platform/native_auth.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
@@ -171,6 +172,7 @@ abstract class AuthPage extends StatefulWidget {
     this.repository = const UnavailableAuthRepository(),
   });
   final AuthRepository repository;
+  String get nativeFormIdentity;
 }
 
 const _accessoryHeight = 56.0;
@@ -202,6 +204,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   final _nodes = <String, FocusNode>{};
   final _autofillFields = <String, ClipboardAutofillField>{};
   final _primaryKey = GlobalKey();
+  NativeAuthForm? _nativeForm;
+  String? _nativeFocused;
   bool _readingClipboard = false;
   ClipboardOverlay? _clipboardOverlay;
   String? _overlayKey;
@@ -244,6 +248,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   }
 
   bool get _usesPasteOverlay => supportsClipboardOverlay;
+  bool get _usesNativeFields => usesNativeAuth && !hasClipboardOverlayOverride;
 
   void _trackPasteOverlay(Duration timestamp) {
     if (!mounted) return;
@@ -259,6 +264,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   }
 
   void _syncPasteOverlay() {
+    if (_usesNativeFields) {
+      _syncNativeForm();
+      return;
+    }
     if (!_usesPasteOverlay ||
         !clipboardOverlayCanAttach ||
         !_appActive ||
@@ -347,6 +356,63 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     _clipboardOverlay?.update(caret, view.physicalSize / view.devicePixelRatio);
   }
 
+  void _syncNativeForm() {
+    if (!_appActive || ModalRoute.of(context)?.isCurrent == false) {
+      final previous = _nativeForm;
+      _nativeForm = null;
+      previous?.dispose();
+      _nativeFocused = null;
+      return;
+    }
+    _nativeForm ??= NativeAuthForm(widget.nativeFormIdentity, (key) {
+      if (!mounted || _nativeForm == null || _nativeFocused == key) return;
+      setState(() => _nativeFocused = key);
+      if (key != null) _reveal(_node(key));
+    });
+    final colors = Tokens.palette(context);
+    String css(Color color) =>
+        '#${color.toARGB32().toRadixString(16).substring(2)}';
+    _nativeForm!.sync(
+      [
+        if (autofillAccount case final String account)
+          ClipboardAutofillField(
+            key: 'accountIdentity',
+            hint: AutofillHints.username,
+            label: '账号',
+            value: TextEditingValue(text: account),
+            contextOnly: true,
+            onChanged: (_) {},
+          ),
+        for (final entry in _autofillFields.entries)
+          if (GlobalObjectKey(_nodes[entry.key]!).currentContext != null)
+            ClipboardAutofillField(
+              key: entry.key,
+              hint: entry.value.hint,
+              label: entry.value.label,
+              obscure: entry.value.obscure,
+              isLast: entry.value.isLast,
+              value: input(entry.key).value,
+              bounds: _nativeInputBounds(entry.key),
+              paddingX: 13,
+              paddingY: 11,
+              letterSpacing:
+                  _nodes[entry.key]?.context
+                      ?.findAncestorStateOfType<EditableTextState>()
+                      ?.widget
+                      .style
+                      .letterSpacing ??
+                  0,
+              clipBounds: _nativeClipBounds(entry.key),
+              onChanged: (value) => _acceptAutofill(entry.key, value),
+              onSubmit: entry.value.onSubmit,
+            ),
+      ],
+      ink: css(colors.ink),
+      placeholder: css(colors.ink3),
+      enabled: !busy,
+    );
+  }
+
   Rect? _autofillBounds(String key) {
     final box = _nodes[key]?.context
         ?.findAncestorStateOfType<EditableTextState>()
@@ -358,13 +424,39 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     );
   }
 
+  Rect? _nativeInputBounds(String key) {
+    final rect = _autofillBounds(key);
+    if (rect == null) return null;
+    return Rect.fromLTRB(
+      rect.left - 13,
+      rect.top - 11,
+      rect.right + 13,
+      rect.bottom + 11,
+    );
+  }
+
+  Rect? _nativeClipBounds(String key) {
+    final context = _nodes[key]?.context;
+    if (context == null) return null;
+    final viewport =
+        Scrollable.maybeOf(
+              context,
+              axis: Axis.vertical,
+            )?.context.findRenderObject()
+            as RenderBox?;
+    if (viewport == null || !viewport.attached || !viewport.hasSize) {
+      return null;
+    }
+    return viewport.localToGlobal(Offset.zero) & viewport.size;
+  }
+
   void _acceptAutofill(String key, TextEditingValue value) {
     if (!mounted ||
         busy ||
         !_appActive ||
-        _overlayToken == null ||
+        (!_usesNativeFields && _overlayToken == null) ||
         ModalRoute.of(context)?.isCurrent == false ||
-        _keyboard < _keyboardThreshold) {
+        (!_usesNativeFields && _keyboard < _keyboardThreshold)) {
       return;
     }
     final editable = _nodes[key]?.context
@@ -390,6 +482,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   }
 
   void _clearPasteGesture() {
+    _nativeForm?.blur();
     _removePasteOverlay();
     _focusedAtDown = null;
     _clipboardEpoch++;
@@ -428,6 +521,9 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    final native = _nativeForm;
+    _nativeForm = null;
+    native?.dispose();
     _clearPasteGesture();
     _keyboardTimer?.cancel();
     _timer?.cancel();
@@ -454,7 +550,11 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
 
   void _reveal(FocusNode node) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !node.hasFocus) return;
+      if (!mounted ||
+          (!node.hasFocus &&
+              !(_usesNativeFields && _nodes[_nativeFocused] == node))) {
+        return;
+      }
       final fieldContext = GlobalObjectKey(node).currentContext;
       if (fieldContext == null) return;
       final keyboard = MediaQuery.viewInsetsOf(fieldContext).bottom;
@@ -624,11 +724,37 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
         });
       },
       onPointerCancel: (_) => _clearPasteGesture(),
-      child: GlassInput(
-        key: GlobalObjectKey(node),
-        borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        child: child,
-      ),
+      child: _usesNativeFields
+          ? DecoratedBox(
+              key: GlobalObjectKey(node),
+              decoration: glassInputDecoration(
+                context,
+                focused: _nativeFocused == key,
+                borderRadius: BorderRadius.circular(Tokens.radiusSm),
+              ),
+              child: Stack(
+                children: [
+                  child,
+                  Positioned.fill(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Tokens.radiusSm),
+                      child: const Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: GlassInputInset(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : GlassInput(
+              key: GlobalObjectKey(node),
+              borderRadius: BorderRadius.circular(Tokens.radiusSm),
+              child: child,
+            ),
     );
   }
 
@@ -753,11 +879,15 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
             key: fieldKey ?? ValueKey(key),
             controller: input(key),
             focusNode: _node(key),
+            readOnly: _usesNativeFields,
+            canRequestFocus: !_usesNativeFields,
+            enableInteractiveSelection: !_usesNativeFields,
+            showCursor: _usesNativeFields ? false : null,
             onTap: () => _pasteOnTap(key),
             onTapAlwaysCalled: true,
             inputFormatters: formatters,
             enabled: !busy,
-            autofillHints: [hint],
+            autofillHints: _usesNativeFields ? null : [hint],
             obscureText: secret && hidden,
             enableSuggestions: !secret,
             autocorrect: false,
@@ -770,9 +900,12 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
             onFieldSubmitted: submit == null ? null : (_) => submit(),
             validator: (value) => check?.call(value ?? ''),
             autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-            style: TextStyle(fontSize: 16, color: colors.ink),
+            style: TextStyle(
+              fontSize: 16,
+              color: _usesNativeFields ? Colors.transparent : colors.ink,
+            ),
             decoration: InputDecoration(
-              hintText: label,
+              hintText: _usesNativeFields ? null : label,
               hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
               // 要求/说明文字不放 decoration：GlassInput 包住整个
               // TextFormField，helper 会被画进玻璃框里把框撑高
@@ -1205,9 +1338,15 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     if (keyboard != _keyboard) {
       _keyboardReady = false;
       _keyboardTimer?.cancel();
-      if (keyboard < _keyboardThreshold) _clearPasteGesture();
+      if (keyboard < _keyboardThreshold &&
+          (!_usesNativeFields || _keyboard >= _keyboardThreshold)) {
+        _clearPasteGesture();
+      }
       for (final node in _nodes.values) {
-        if (node.hasFocus) _reveal(node);
+        if (node.hasFocus ||
+            (_usesNativeFields && _nodes[_nativeFocused] == node)) {
+          _reveal(node);
+        }
       }
     }
     _keyboard = keyboard;
@@ -1219,7 +1358,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
         if (!mounted) return;
         _keyboardReady = true;
         for (final node in _nodes.values) {
-          if (node.hasFocus) _reveal(node);
+          if (node.hasFocus ||
+              (_usesNativeFields && _nodes[_nativeFocused] == node)) {
+            _reveal(node);
+          }
         }
         WidgetsBinding.instance.scheduleFrame();
       });

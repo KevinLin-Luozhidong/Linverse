@@ -10,7 +10,14 @@ import 'package:linverse_app/platform/clipboard_anchor_web.dart' as native;
 import 'package:linverse_app/platform/clipboard_overlay.dart';
 import 'package:web/web.dart' as web;
 
+import 'persistent_auth_web_cases.dart';
+
 void main() {
+  persistentAuthCases();
+  group('legacy caret overlay', legacyOverlayCases);
+}
+
+void legacyOverlayCases() {
   late web.HTMLElement view;
   late web.HTMLTextAreaElement editor;
   late ClipboardOverlay overlay;
@@ -23,7 +30,10 @@ void main() {
   var submissions = 0;
 
   web.HTMLInputElement control(String key) =>
-      web.document.querySelector('input[name="$key"]')! as web.HTMLInputElement;
+      web.document.querySelector(
+            'form[id^="linverse-autofill-"] input[name="$key"]',
+          )!
+          as web.HTMLInputElement;
 
   setUp(() {
     reads = dismissals = submissions = 0;

@@ -7,6 +7,9 @@ import 'repository.dart';
 import 'validation.dart';
 
 class LoginPage extends AuthPage {
+  @override
+  String get nativeFormIdentity => 'login';
+
   const LoginPage({super.key, super.repository, this.onLoggedIn});
 
   /// 站点门未登录屏里登录成功后的回调（进主界面）；

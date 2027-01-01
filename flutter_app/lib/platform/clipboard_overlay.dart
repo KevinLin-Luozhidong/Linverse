@@ -21,6 +21,11 @@ class ClipboardAutofillField {
     this.onSubmit,
     this.bounds,
     this.isLast = false,
+    this.contextOnly = false,
+    this.paddingX = 0,
+    this.paddingY = 0,
+    this.letterSpacing = 0,
+    this.clipBounds,
   });
 
   final String key;
@@ -32,6 +37,11 @@ class ClipboardAutofillField {
   final VoidCallback? onSubmit;
   final Rect? bounds;
   final bool isLast;
+  final bool contextOnly;
+  final double paddingX;
+  final double paddingY;
+  final double letterSpacing;
+  final Rect? clipBounds;
   String get autocomplete => clipboardAutocomplete(hint);
 
   String autocompleteFor(Iterable<ClipboardAutofillField> fields) {

@@ -14,6 +14,9 @@ import 'validation.dart';
 /// 两处共用同一套状态与接口，不各写一份。
 /// 改密/换绑/退出成功后经 [onAccountChanged] 通知宿主刷新登录态。
 class AccountPage extends AuthPage {
+  @override
+  String get nativeFormIdentity => embedded ? 'account-embedded' : 'account';
+
   const AccountPage({
     super.key,
     super.repository,

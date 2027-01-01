@@ -4,6 +4,9 @@ import 'auth_form.dart';
 import 'repository.dart';
 
 class RecoverPage extends AuthPage {
+  @override
+  String get nativeFormIdentity => 'recover';
+
   const RecoverPage({super.key, super.repository});
   @override
   State<RecoverPage> createState() => _RecoverState();

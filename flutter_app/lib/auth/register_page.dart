@@ -5,6 +5,9 @@ import 'repository.dart';
 import 'validation.dart';
 
 class RegisterPage extends AuthPage {
+  @override
+  String get nativeFormIdentity => 'register';
+
   const RegisterPage({super.key, super.repository, this.onAuthenticated});
 
   /// 站点门未登录屏里注册成功且无需再登录时的回调（进主界面）。
