@@ -13,6 +13,8 @@ class _RecoverState extends AuthState<RecoverPage> {
   bool verifying = false;
   bool done = false;
   static const purpose = CodePurpose.recovery;
+  @override
+  String? get autofillAccount => verifying ? email : null;
   void send() {
     if (seconds(purpose) > 0) {
       return;

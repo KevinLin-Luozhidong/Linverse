@@ -200,6 +200,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   final form = GlobalKey<FormState>();
   final _inputs = <String, TextEditingController>{};
   final _nodes = <String, FocusNode>{};
+  final _autofillFields = <String, ClipboardAutofillField>{};
   final _primaryKey = GlobalKey();
   bool _readingClipboard = false;
   ClipboardOverlay? _clipboardOverlay;
@@ -233,6 +234,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   String get password => input('password').text;
   String get newPassword => input('newPassword').text;
   String get code => input('code').text;
+  String? get autofillAccount => null;
 
   @override
   void initState() {
@@ -318,8 +320,76 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
       _removePasteOverlay();
       return;
     }
+    final autofillToken = _overlayToken;
+    _clipboardOverlay?.configureAutofill(key!, [
+      for (final entry in _autofillFields.entries)
+        if (GlobalObjectKey(_nodes[entry.key]!).currentContext != null)
+          ClipboardAutofillField(
+            key: entry.key,
+            hint: entry.value.hint,
+            label: entry.value.label,
+            obscure: entry.value.obscure,
+            value: input(entry.key).value,
+            bounds: _autofillBounds(entry.key),
+            onChanged: (value) {
+              if (_overlayToken == autofillToken) {
+                _acceptAutofill(entry.key, value);
+              }
+            },
+            onSubmit: entry.value.onSubmit,
+          ),
+      if (autofillAccount case final String account)
+        ClipboardAutofillField(
+          key: 'accountIdentity',
+          hint: AutofillHints.username,
+          label: '账号',
+          value: TextEditingValue(text: account),
+          onChanged: (_) {},
+        ),
+    ]);
     final view = View.of(context);
     _clipboardOverlay?.update(caret, view.physicalSize / view.devicePixelRatio);
+  }
+
+  Rect? _autofillBounds(String key) {
+    final box = GlobalObjectKey(_nodes[key]!).currentContext
+        ?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
+  void _acceptAutofill(String key, TextEditingValue value) {
+    if (!mounted ||
+        busy ||
+        !_appActive ||
+        _overlayToken == null ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        !_keyboardReady) {
+      return;
+    }
+    final editable = _nodes[key]?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (editable == null ||
+        !editable.mounted ||
+        GlobalObjectKey(_nodes[key]!).currentContext == null) {
+      return;
+    }
+    if (_nodes[key]!.hasFocus) {
+      editable.userUpdateTextEditingValue(
+        value,
+        SelectionChangedCause.keyboard,
+      );
+    } else {
+      var next = value;
+      for (final formatter
+          in editable.widget.inputFormatters ?? const <TextInputFormatter>[]) {
+        next = formatter.formatEditUpdate(input(key).value, next);
+      }
+      input(key).value = next;
+    }
   }
 
   void _clearPasteGesture() {
@@ -631,7 +701,9 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
             offset: selection.start + text.length,
           ),
         ),
-        SelectionChangedCause.toolbar,
+        fromOverlay
+            ? SelectionChangedCause.keyboard
+            : SelectionChangedCause.toolbar,
       );
     }
   }
@@ -650,6 +722,15 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     GlobalKey<FormFieldState<String>>? fieldKey,
     List<TextInputFormatter>? formatters,
   }) {
+    _autofillFields[key] = ClipboardAutofillField(
+      key: key,
+      hint: hint,
+      label: label,
+      value: const TextEditingValue(),
+      obscure: secret && !_visible.contains(key),
+      onChanged: (value) => _acceptAutofill(key, value),
+      onSubmit: submit ?? () => _nodes[key]?.nextFocus(),
+    );
     final colors = Tokens.palette(context);
     final hidden = !_visible.contains(key);
     final border = OutlineInputBorder(

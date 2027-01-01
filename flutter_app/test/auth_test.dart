@@ -22,6 +22,17 @@ class FakeClipboardOverlay implements ClipboardOverlay {
   Rect? caret;
   Size? viewSize;
   bool disposed = false;
+  String? activeKey;
+  List<ClipboardAutofillField> fields = [];
+
+  @override
+  void configureAutofill(
+    String activeKey,
+    List<ClipboardAutofillField> fields,
+  ) {
+    this.activeKey = activeKey;
+    this.fields = fields;
+  }
 
   @override
   void update(Rect caret, Size viewSize) {
@@ -211,6 +222,267 @@ extension on WidgetTester {
 }
 
 void main() {
+  test('认证字段的 HTML autocomplete 映射不使用 Flutter camelCase token', () {
+    expect(
+      [
+        AutofillHints.email,
+        AutofillHints.username,
+        AutofillHints.newUsername,
+        AutofillHints.nickname,
+        AutofillHints.password,
+        AutofillHints.newPassword,
+        AutofillHints.oneTimeCode,
+        'unsupported',
+      ].map(clipboardAutocomplete),
+      [
+        'email',
+        'username',
+        'username',
+        'nickname',
+        'current-password',
+        'new-password',
+        'one-time-code',
+        'off',
+      ],
+    );
+  });
+
+  test('同表单密码配对邮箱作为 username，换绑新邮箱不覆盖当前账号语义', () {
+    ClipboardAutofillField field(String key, String hint) =>
+        ClipboardAutofillField(
+          key: key,
+          hint: hint,
+          label: key,
+          value: const TextEditingValue(),
+          onChanged: (_) {},
+        );
+    final email = field('email', AutofillHints.email);
+    final password = field('password', AutofillHints.password);
+    final newPassword = field('newPassword', AutofillHints.newPassword);
+    final account = field('accountIdentity', AutofillHints.username);
+    expect(email.autocompleteFor([email]), 'email');
+    expect(email.autocompleteFor([email, password]), 'username');
+    expect(email.autocompleteFor([email, newPassword]), 'username');
+    expect(email.autocompleteFor([email, password, account]), 'email');
+    expect(password.autocompleteFor([email, password]), 'current-password');
+  });
+
+  List<FakeClipboardOverlay> watchAutofill(WidgetTester tester) {
+    final overlays = <FakeClipboardOverlay>[];
+    debugClipboardOverlay = (onPaste, onDismiss) {
+      final overlay = FakeClipboardOverlay(onPaste, onDismiss);
+      overlays.add(overlay);
+      return overlay;
+    };
+    addTearDown(() => debugClipboardOverlay = null);
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    return overlays;
+  }
+
+  void autofill(FakeClipboardOverlay overlay, String key, String text) {
+    overlay.fields
+        .firstWhere((field) => field.key == key)
+        .onChanged(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+  }
+
+  for (final index in [0, 1]) {
+    testWidgets('iOS 配对自动填充：聚焦登录字段 $index 同步另一 controller，不抢焦点', (
+      tester,
+    ) async {
+      final overlays = watchAutofill(tester);
+      var reads = 0;
+      debugOverlayClipboardReader = () async {
+        reads++;
+        return 'XY';
+      };
+      addTearDown(() => debugOverlayClipboardReader = null);
+      final repository = FakeAuth();
+      await tester.open('/login', repository);
+      await tester.tap(find.byType(TextFormField).at(index));
+      await tester.settle();
+      expect(reads, 0);
+      expect(overlays, isEmpty);
+      await tester.keyboardInset(336);
+      final overlay = overlays.last;
+      expect(overlay.activeKey, index == 0 ? 'identifier' : 'password');
+      expect(overlay.fields.map((field) => field.autocomplete), [
+        'username',
+        'current-password',
+      ]);
+      autofill(overlay, 'identifier', address);
+      autofill(overlay, 'password', secret);
+      await tester.settle();
+      final editables = tester
+          .widgetList<EditableText>(find.byType(EditableText))
+          .toList();
+      expect(editables[0].controller.text, address);
+      expect(editables[1].controller.text, secret);
+      expect(editables[index].focusNode.hasFocus, isTrue);
+      expect(editables[1 - index].focusNode.hasFocus, isFalse);
+      expect(reads, 0);
+      expect(overlays.last.disposed, isFalse);
+      await tester.tapLabel('登录');
+      expect(repository.login?.identifier, address);
+      expect(repository.login?.password, secret);
+      expect(overlay.disposed, isTrue);
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
+
+  testWidgets('iOS 注册各步骤自动填充邮箱、新密码、验证码、用户名和昵称', (tester) async {
+    final overlays = watchAutofill(tester);
+    final repository = FakeAuth();
+    await tester.open('/register', repository);
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    expect(overlays.last.fields.map((field) => field.autocomplete), [
+      'email',
+      'new-password',
+      'new-password',
+    ]);
+    for (final entry in {
+      'email': address,
+      'newPassword': secret,
+      'confirm': secret,
+    }.entries) {
+      autofill(overlays.last, entry.key, entry.value);
+    }
+    await tester.settle();
+    await tester.tapLabel('发送验证码');
+    expect(repository.registrations, 1);
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    expect(overlays.last.fields.single.autocomplete, 'one-time-code');
+    autofill(overlays.last, 'code', '01 2-3a4567');
+    await tester.settle();
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .controller
+          .text,
+      '012345',
+    );
+    await tester.tapLabel('下一步');
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    expect(overlays.last.fields.map((field) => field.autocomplete), [
+      'username',
+      'nickname',
+    ]);
+    autofill(overlays.last, 'username', 'student2');
+    autofill(overlays.last, 'nickname', 'Learner');
+    await tester.settle();
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText).last)
+          .controller
+          .text,
+      'Learner',
+    );
+    await tester.tapLabel('完成注册');
+    expect(find.text('注册成功'), findsOneWidget);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
+  testWidgets('iOS 找回新密码携带账号语义，自动填充值经过验证码 formatter', (tester) async {
+    final overlays = watchAutofill(tester);
+    final repository = FakeAuth();
+    await tester.open('/recover', repository);
+    await tester.fill(0, address);
+    await tester.tapLabel('发送验证码');
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    expect(overlays.last.fields.last.key, 'accountIdentity');
+    expect(overlays.last.fields.last.value.text, address);
+    for (final entry in {
+      'code': '12a34-567',
+      'newPassword': secret,
+      'confirm': secret,
+    }.entries) {
+      autofill(overlays.last, entry.key, entry.value);
+    }
+    await tester.settle();
+    await tester.tapLabel('重置密码');
+    expect(repository.reset, (
+      email: address,
+      code: '123456',
+      password: secret,
+    ));
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
+  for (final action in ['修改密码', '修改用户名', '换绑邮箱']) {
+    testWidgets('iOS 账号安全 $action 字段语义和自动填充同步', (tester) async {
+      final overlays = watchAutofill(tester);
+      await tester.open('/account', FakeAuth()..current = student);
+      await tester.tapLabel(action);
+      await tester.tap(find.byType(TextFormField).first);
+      await tester.keyboardInset(336);
+      final overlay = overlays.last;
+      expect(overlay.fields.last.autocomplete, 'username');
+      expect(overlay.fields.last.value.text, address);
+      final values = switch (action) {
+        '修改密码' => {
+          'password': secret,
+          'newPassword': 'updatedSecret',
+          'confirm': 'updatedSecret',
+        },
+        '修改用户名' => {'username': 'student2', 'password': secret},
+        _ => {
+          'password': secret,
+          'oldCode': '12-34567',
+          'email': 'new@example.org',
+          'code': '65a43210',
+        },
+      };
+      for (final entry in values.entries) {
+        autofill(overlay, entry.key, entry.value);
+      }
+      await tester.settle();
+      for (final field in overlays.last.fields.where(
+        (field) => field.key != 'accountIdentity',
+      )) {
+        expect(field.value.text, switch (field.key) {
+          'oldCode' => '123456',
+          'code' => '654321',
+          _ => values[field.key],
+        });
+      }
+      await tester.keyboardInset(0);
+      expect(overlay.disposed, isTrue);
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
+
+  testWidgets('iOS 过期自动填充回调无效，且自动填充使在途粘贴失效', (tester) async {
+    final overlays = watchAutofill(tester);
+    final pending = Completer<String?>();
+    debugOverlayClipboardReader = () => pending.future;
+    addTearDown(() => debugOverlayClipboardReader = null);
+    await tester.open('/login', FakeAuth());
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    final overlay = overlays.last;
+    overlay.onPaste();
+    autofill(overlay, 'identifier', address);
+    pending.complete('stale');
+    await tester.settle();
+    final controller = tester
+        .widget<EditableText>(find.byType(EditableText).first)
+        .controller;
+    expect(controller.text, address);
+    await tester.keyboardInset(0);
+    expect(overlay.disposed, isTrue);
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+    expect(overlays.last, isNot(same(overlay)));
+    autofill(overlay, 'identifier', 'stale callback');
+    await tester.settle();
+    expect(controller.text, address);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   for (final codeLogin in [false, true]) {
     testWidgets('iOS Web ${codeLogin ? '验证码' : '邮箱'}覆盖层稳定后才出现，同步读取且不重入', (
       tester,
@@ -380,6 +652,7 @@ void main() {
           editable.controller.clear();
         case 'focus':
           editable.focusNode.unfocus();
+          await tester.pump();
         case 'keyboard':
           await tester.keyboardInset(0);
         case 'tab':
@@ -395,6 +668,9 @@ void main() {
         case 'busy':
           repository.pending = Completer<void>();
           await tester.tapLabel('发送验证码');
+      }
+      if (invalidate != 'text') {
+        autofill(overlay, overlay.activeKey!, 'stale autofill');
       }
       if (invalidate == 'busy') {
         expect(repository.sends, 1);

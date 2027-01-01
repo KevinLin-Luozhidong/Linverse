@@ -37,6 +37,9 @@ class _AccountState extends AuthState<AccountPage> {
   final emailKey = GlobalKey<FormFieldState<String>>();
 
   @override
+  String? get autofillAccount => account?.email;
+
+  @override
   void initState() {
     super.initState();
     load();

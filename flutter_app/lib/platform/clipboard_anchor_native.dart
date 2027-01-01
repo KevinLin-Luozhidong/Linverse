@@ -13,6 +13,12 @@ ClipboardOverlay createClipboardOverlay(
 
 class _NoClipboardOverlay implements ClipboardOverlay {
   @override
+  void configureAutofill(
+    String activeKey,
+    List<ClipboardAutofillField> fields,
+  ) {}
+
+  @override
   void update(Rect caret, Size viewSize) {}
 
   @override
