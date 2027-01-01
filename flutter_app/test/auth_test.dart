@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/auth/auth_form.dart';
 import 'package:linverse_app/auth/repository.dart';
+import 'package:linverse_app/platform/clipboard_anchor.dart';
 import 'package:linverse_app/routing/app_router.dart';
 import 'package:linverse_app/theme/app_theme.dart';
 
@@ -258,6 +259,9 @@ void main() {
   });
 
   testWidgets('桌面空框首次和再次点击均不读剪贴板', (tester) async {
+    debugClipboardAnchor = (_, viewSize) =>
+        throw StateError('Desktop must not move the clipboard anchor');
+    addTearDown(() => debugClipboardAnchor = null);
     final messenger = tester.binding.defaultBinaryMessenger;
     var reads = 0;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -288,10 +292,34 @@ void main() {
     (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       final pending = Completer<String>();
+      final events = <String>[];
+      debugClipboardAnchor = (caret, viewSize) {
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText).first,
+        );
+        final render = editable.renderEditable;
+        expect(
+          caret,
+          MatrixUtils.transformRect(
+            render.getTransformTo(null),
+            render.getLocalRectForCaret(
+              editable.textEditingValue.selection.extent,
+            ),
+          ),
+        );
+        expect(
+          viewSize,
+          tester.view.physicalSize / tester.view.devicePixelRatio,
+        );
+        events.add('align');
+        return () => events.add('restore');
+      };
+      addTearDown(() => debugClipboardAnchor = null);
       var reads = 0;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
         if (call.method != 'Clipboard.getData') return null;
+        events.add('read');
         reads++;
         return {'text': await pending.future};
       });
@@ -316,16 +344,19 @@ void main() {
       await tester.tap(field);
       await tester.settle();
       expect(reads, 0);
+      expect(events, isEmpty);
       await tester.keyboardInset(336);
       await tester.tap(field);
       await tester.settle();
       expect(reads, 1);
+      expect(events, ['align', 'read']);
       await tester.tap(field);
       await tester.settle();
       expect(reads, 1);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
       pending.complete(address);
       await tester.settle();
+      expect(events, ['align', 'read', 'restore']);
       expect(find.text(address), findsOneWidget);
       expect(find.text('Paste'), findsNothing);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
@@ -335,6 +366,40 @@ void main() {
       TargetPlatform.iOS,
     }),
   );
+
+  for (final denied in [true, false]) {
+    testWidgets(denied ? '系统粘贴失败仍恢复光标锚点' : '系统粘贴取消返回空值仍恢复光标锚点', (tester) async {
+      final events = <String>[];
+      debugClipboardAnchor = (_, viewSize) {
+        events.add('align');
+        return () => events.add('restore');
+      };
+      addTearDown(() => debugClipboardAnchor = null);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
+        if (call.method != 'Clipboard.getData') return null;
+        events.add('read');
+        if (denied) throw PlatformException(code: 'denied');
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.open('/login', FakeAuth());
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final field = find.byType(TextFormField).first;
+      await tester.tap(field);
+      await tester.settle();
+      expect(events, isEmpty);
+      await tester.keyboardInset(336);
+      await tester.tap(field);
+      await tester.settle();
+      expect(events, ['align', 'read', 'restore']);
+      expect(tester.takeException(), isNull);
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
 
   testWidgets(
     '移动端非空框首次点击只定位，再点光标插入，有选区则替换',

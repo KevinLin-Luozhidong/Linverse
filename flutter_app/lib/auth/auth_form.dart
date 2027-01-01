@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/clipboard_anchor.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
@@ -201,6 +202,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   final _nodes = <String, FocusNode>{};
   final _primaryKey = GlobalKey();
   bool _readingClipboard = false;
+  VoidCallback? _restoreClipboardAnchor;
   ({FocusNode node, TextEditingValue value})? _focusedAtDown;
   double _keyboard = 0;
   bool _keyboardReady = false;
@@ -227,6 +229,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   }
 
   void _clearPasteGesture() {
+    _restoreClipboardAnchor?.call();
+    _restoreClipboardAnchor = null;
     _focusedAtDown = null;
     _clipboardEpoch++;
   }
@@ -262,6 +266,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clearPasteGesture();
     _keyboardTimer?.cancel();
     _timer?.cancel();
     for (final controller in _inputs.values) {
@@ -493,12 +498,27 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     final epoch = _clipboardEpoch;
     String? text;
     try {
+      final render = editable.renderEditable;
+      final caret = render.getLocalRectForCaret(
+        value.selection.isValid ? value.selection.extent : selection.extent,
+      );
+      final globalCaret = MatrixUtils.transformRect(
+        render.getTransformTo(null),
+        caret,
+      );
+      final view = View.of(context);
+      _restoreClipboardAnchor = alignClipboardAnchor(
+        globalCaret,
+        view.physicalSize / view.devicePixelRatio,
+      );
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     } on PlatformException {
       return;
     } on MissingPluginException {
       return;
     } finally {
+      _restoreClipboardAnchor?.call();
+      _restoreClipboardAnchor = null;
       _readingClipboard = false;
     }
     // 系统粘贴确认可能延迟返回；tap 后文本已变化时丢弃过期读取，避免覆盖新输入。
