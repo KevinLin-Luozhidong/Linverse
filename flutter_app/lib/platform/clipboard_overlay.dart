@@ -20,6 +20,7 @@ class ClipboardAutofillField {
     this.obscure = false,
     this.onSubmit,
     this.bounds,
+    this.isLast = false,
   });
 
   final String key;
@@ -30,6 +31,7 @@ class ClipboardAutofillField {
   final bool obscure;
   final VoidCallback? onSubmit;
   final Rect? bounds;
+  final bool isLast;
   String get autocomplete => clipboardAutocomplete(hint);
 
   String autocompleteFor(Iterable<ClipboardAutofillField> fields) {
@@ -41,9 +43,6 @@ class ClipboardAutofillField {
     return hasPassword && !hasUsername ? 'username' : autocomplete;
   }
 }
-
-Rect clipboardOverlayBounds(Rect caret) =>
-    Rect.fromCenter(center: caret.center, width: 44, height: 44);
 
 abstract interface class ClipboardOverlay {
   void configureAutofill(String activeKey, List<ClipboardAutofillField> fields);

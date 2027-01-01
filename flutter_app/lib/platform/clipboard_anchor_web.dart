@@ -19,28 +19,33 @@ bool get clipboardOverlayCanAttach {
           editor.hasAttribute('data-linverse-caret-paste'));
 }
 
-Future<String?> readClipboardText() => web.window.navigator.clipboard
-    .readText()
-    .toDart
-    .then((text) => text.toDart);
+Future<String?> readClipboardText() async => null;
 
 ClipboardOverlay createClipboardOverlay(
   VoidCallback onPaste,
   VoidCallback onDismiss,
-) => _WebClipboardOverlay(onPaste, onDismiss);
+) => _WebClipboardOverlay(onDismiss);
 
 class _WebClipboardOverlay implements ClipboardOverlay {
-  _WebClipboardOverlay(this.onPaste, this.onDismiss) {
+  _WebClipboardOverlay(this.onDismiss) {
     element.setAttribute('data-linverse-caret-paste', '');
     element.tabIndex = -1;
     element.style.cssText =
-        'position:fixed;display:none;background:transparent;border:0;'
+        'position:fixed;display:none;opacity:1;background:transparent;border:0;'
         'padding:0;margin:0;box-shadow:none;z-index:2147483647;'
-        'font-size:16px;color:transparent;caret-color:transparent;'
+        'font:400 16px linverse-auth-native,sans-serif;'
+        'color:transparent;caret-color:transparent;'
         '-webkit-text-fill-color:transparent;outline:none;'
         'appearance:none;-webkit-appearance:none;';
     nativeChange = ((web.Event event) {
+      if (event.type == 'selectionchange' &&
+          web.document.activeElement != element) {
+        return;
+      }
       _flushNative();
+    }).toJS;
+    nativePaste = ((web.Event event) {
+      scheduleMicrotask(_flushNative);
     }).toJS;
     compositionChange = ((web.Event event) {
       composingStart = event.type == 'compositionstart'
@@ -50,10 +55,13 @@ class _WebClipboardOverlay implements ClipboardOverlay {
     }).toJS;
     nativeKey = ((web.Event event) {
       if (event.isA<web.KeyboardEvent>() &&
-          (event as web.KeyboardEvent).key == 'Enter') {
+          (event as web.KeyboardEvent).key == 'Enter' &&
+          !event.isComposing &&
+          composingStart == null) {
         event.preventDefault();
         _flushNative();
         final submit = fields[activeKey]?.onSubmit;
+        yieldingFocus = true;
         (editor as web.HTMLElement?)?.focus(
           web.FocusOptions(preventScroll: true),
         );
@@ -63,20 +71,34 @@ class _WebClipboardOverlay implements ClipboardOverlay {
     preventSubmit = ((web.Event event) => event.preventDefault()).toJS;
     transferFocus = ((web.Event event) {
       if (transferringFocus ||
-          (event as web.FocusEvent).relatedTarget == element) {
+          _isNativeControl((event as web.FocusEvent).relatedTarget)) {
         event.stopPropagation();
       }
     }).toJS;
-    nativeFocus = ((web.Event event) => event.stopPropagation()).toJS;
+    nativeFocus = ((web.Event event) {
+      event.stopPropagation();
+      if (event.target == element) return;
+      scheduleMicrotask(() {
+        if (disposed || !_isNativeControl(web.document.activeElement)) return;
+        _flushNative();
+        _focusNative();
+      });
+    }).toJS;
     editorBlur = ((web.Event event) {
       if (transferringFocus ||
-          (event as web.FocusEvent).relatedTarget == element) {
+          _isNativeControl((event as web.FocusEvent).relatedTarget)) {
         event.stopImmediatePropagation();
       }
     }).toJS;
     focusReturned = ((web.Event event) {
       blurTimer?.cancel();
       if (_pendingBlurOverlay == this) _pendingBlurOverlay = null;
+      if (event.target == editor && !transferringFocus && !yieldingFocus) {
+        needsFocus = true;
+        scheduleMicrotask(() {
+          if (!disposed && web.document.activeElement == editor) _focusNative();
+        });
+      }
       if (!transferringFocus) _flushNative();
     }).toJS;
     nativeForm
@@ -84,64 +106,21 @@ class _WebClipboardOverlay implements ClipboardOverlay {
       ..autocomplete = 'on';
     final style = web.HTMLStyleElement()
       ..textContent =
+          '@font-face {font-family:linverse-auth-native;src:url("${Uri.parse(web.document.baseURI).resolve('assets/assets/fonts/NotoSansSC-Regular.woff2')}") format("woff2");}'
           '#${nativeForm.id} input:-webkit-autofill {'
-          'opacity:0 !important;}'
-          '#${nativeForm.id} input::-webkit-credentials-auto-fill-button {'
-          'visibility:hidden;pointer-events:none;}';
+          '-webkit-text-fill-color:transparent !important;'
+          '-webkit-background-clip:text !important;'
+          'background-color:transparent !important;'
+          'box-shadow:0 0 0 1000px transparent inset !important;}';
     nativeForm.appendChild(style);
     nativeForm.addEventListener('submit', preventSubmit);
     nativeForm.addEventListener('focusin', nativeFocus);
     nativeForm.appendChild(element);
-    down = ((web.Event event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      final pointer = event as web.PointerEvent;
-      if (pointer.isPrimary && pointer.button == 0) {
-        pointerId = pointer.pointerId;
-        origin = Offset(pointer.clientX.toDouble(), pointer.clientY.toDouble());
-        if (web.document.activeElement != element) {
-          transferringFocus = true;
-          try {
-            element.focus(web.FocusOptions(preventScroll: true));
-            _setSelection(element, fields[activeKey]?.value);
-          } finally {
-            transferringFocus = false;
-          }
-        }
-      } else {
-        pointerId = null;
-        origin = null;
-      }
-    }).toJS;
-    up = ((web.Event event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      final pointer = event as web.PointerEvent;
-      final valid =
-          pointerId == pointer.pointerId &&
-          origin != null &&
-          (Offset(pointer.clientX.toDouble(), pointer.clientY.toDouble()) -
-                      origin!)
-                  .distance <=
-              10;
-      pointerId = null;
-      origin = null;
-      if (event.isTrusted && valid && !disposed && _ownsFocus) {
-        onPaste();
-      }
-    }).toJS;
-    cancel = ((web.Event event) {
-      pointerId = null;
-      origin = null;
-    }).toJS;
-    suppress = ((web.Event event) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }).toJS;
     dismiss = ((web.Event event) {
       if (event.type == 'blur' &&
           (transferringFocus ||
-              (event as web.FocusEvent).relatedTarget == element)) {
+              _isNativeControl((event as web.FocusEvent).relatedTarget) ||
+              (event.target == element && event.relatedTarget == editor))) {
         return;
       }
       if (event.type == 'blur' &&
@@ -165,36 +144,26 @@ class _WebClipboardOverlay implements ClipboardOverlay {
       final lastSize = viewSize;
       if (lastCaret != null && lastSize != null) update(lastCaret, lastSize);
     }).toJS;
-    element.addEventListener('pointerdown', down);
-    element.addEventListener('pointerup', up);
-    element.addEventListener('pointercancel', cancel);
     element.addEventListener('keydown', nativeKey);
     element.addEventListener('compositionstart', compositionChange);
     element.addEventListener('compositionend', compositionChange);
     element.addEventListener('blur', dismiss);
     element.addEventListener('focus', focusReturned);
-    for (final type in _suppressedEvents) {
-      element.addEventListener(
-        type,
-        suppress,
-        web.AddEventListenerOptions(passive: false),
-      );
-    }
+    element.addEventListener('paste', nativePaste);
+    web.document.addEventListener('selectionchange', nativeChange);
     editor?.addEventListener('blur', dismiss);
     editor?.addEventListener('blur', editorBlur, true.toJS);
     editor?.addEventListener('focus', focusReturned);
     editor?.addEventListener('focusout', transferFocus);
     web.document.addEventListener('visibilitychange', dismiss);
     web.window.addEventListener('pagehide', dismiss);
-    web.window.addEventListener('resize', dismiss);
-    web.window.visualViewport?.addEventListener('resize', dismiss);
+    web.window.addEventListener('resize', scroll);
+    web.window.visualViewport?.addEventListener('resize', scroll);
     web.window.addEventListener('scroll', scroll, true.toJS);
     web.window.visualViewport?.addEventListener('scroll', scroll);
     web.document.body?.appendChild(nativeForm);
   }
 
-  static const _suppressedEvents = ['click'];
-  final VoidCallback onPaste;
   final VoidCallback onDismiss;
   static int _nextId = 0;
   final element = web.HTMLInputElement();
@@ -204,13 +173,10 @@ class _WebClipboardOverlay implements ClipboardOverlay {
   final lastNative = <String, TextEditingValue>{};
   String? activeKey;
   final editor = web.document.activeElement;
-  late final JSFunction down;
-  late final JSFunction up;
-  late final JSFunction cancel;
-  late final JSFunction suppress;
   late final JSFunction dismiss;
   late final JSFunction scroll;
   late final JSFunction nativeChange;
+  late final JSFunction nativePaste;
   late final JSFunction compositionChange;
   late final JSFunction nativeKey;
   late final JSFunction preventSubmit;
@@ -223,13 +189,28 @@ class _WebClipboardOverlay implements ClipboardOverlay {
   Size? viewSize;
   bool disposed = false;
   bool transferringFocus = false;
-  int? pointerId;
-  Offset? origin;
+  bool yieldingFocus = false;
+  bool needsFocus = true;
   int? composingStart;
 
   bool get _ownsFocus =>
       web.document.activeElement == editor ||
-      web.document.activeElement == element;
+      _isNativeControl(web.document.activeElement);
+
+  bool _isNativeControl(web.EventTarget? target) =>
+      target == element || controls.values.any((control) => control == target);
+
+  void _focusNative() {
+    if (yieldingFocus || element.style.display == 'none') return;
+    needsFocus = false;
+    transferringFocus = true;
+    try {
+      element.focus(web.FocusOptions(preventScroll: true));
+      _setSelection(element, lastNative[activeKey] ?? fields[activeKey]?.value);
+    } finally {
+      transferringFocus = false;
+    }
+  }
 
   TextEditingValue _value(web.HTMLInputElement control) => TextEditingValue(
     text: control.value,
@@ -294,7 +275,11 @@ class _WebClipboardOverlay implements ClipboardOverlay {
     if (disposed) return;
     final changed = _flushNative();
     this.activeKey = activeKey;
-    for (final field in values) {
+    final ordered = [
+      ...values.where((field) => field.autocompleteFor(values) == 'username'),
+      ...values.where((field) => field.autocompleteFor(values) != 'username'),
+    ];
+    for (final field in ordered) {
       fields[field.key] = field;
       final control = controls.putIfAbsent(field.key, () {
         final input = field.key == activeKey ? element : web.HTMLInputElement();
@@ -304,21 +289,24 @@ class _WebClipboardOverlay implements ClipboardOverlay {
           ..tabIndex = -1;
         if (input != element) {
           input.style.cssText =
-              'position:fixed;left:0;top:0;width:1px;height:1px;'
-              'pointer-events:none;font-size:16px;color:transparent;'
+              'position:fixed;display:none;opacity:1;'
+              'pointer-events:none;font:400 16px linverse-auth-native,sans-serif;'
+              'color:transparent;'
               'background:transparent;caret-color:transparent;'
               '-webkit-text-fill-color:transparent;border:0;'
               'padding:0;margin:0;outline:none;';
-          input.setAttribute('aria-hidden', 'true');
-          nativeForm.appendChild(input);
         }
+        nativeForm.appendChild(input);
         for (final type in ['input', 'change', 'select']) {
           input.addEventListener(type, nativeChange);
         }
         return input;
       });
       final type = field.obscure ? 'password' : 'text';
-      if (control.type != type) control.type = type;
+      if (control.type != type) {
+        control.type = type;
+        if (control == element) needsFocus = true;
+      }
       final autocomplete = field.autocompleteFor(values);
       if (control.autocomplete != autocomplete) {
         control.autocomplete = autocomplete;
@@ -332,6 +320,7 @@ class _WebClipboardOverlay implements ClipboardOverlay {
       control.setAttribute('aria-label', field.label);
       control.setAttribute('autocorrect', 'off');
       control.setAttribute('autocapitalize', 'none');
+      control.setAttribute('enterkeyhint', field.isLast ? 'done' : 'next');
       control.spellcheck = false;
       if (!changed.contains(field.key)) {
         if (control == element && composingStart != null) continue;
@@ -355,15 +344,18 @@ class _WebClipboardOverlay implements ClipboardOverlay {
         (!_ownsFocus && _pendingBlurOverlay != this) ||
         !(editor.isA<web.HTMLInputElement>() ||
             editor.isA<web.HTMLTextAreaElement>())) {
-      element.style.display = 'none';
+      for (final control in controls.values) {
+        control.style.display = 'none';
+      }
       return;
     }
     final bounds = view.getBoundingClientRect();
     final scaleX = bounds.width / viewSize.width;
     final scaleY = bounds.height / viewSize.height;
+    final target = fields[activeKey]?.bounds ?? caret;
     final center = Offset(
-      bounds.left + caret.center.dx * scaleX,
-      bounds.top + caret.center.dy * scaleY,
+      bounds.left + target.center.dx * scaleX,
+      bounds.top + target.center.dy * scaleY,
     );
     final viewport = web.window.visualViewport;
     final visible = Rect.fromLTWH(
@@ -372,27 +364,30 @@ class _WebClipboardOverlay implements ClipboardOverlay {
       viewport?.width ?? web.window.innerWidth.toDouble(),
       viewport?.height ?? web.window.innerHeight.toDouble(),
     );
-    if (scaleX <= 0 || scaleY <= 0 || !visible.contains(center)) {
-      element.style.display = 'none';
+    if (scaleX <= 0 || scaleY <= 0) {
+      for (final control in controls.values) {
+        control.style.display = 'none';
+      }
       return;
     }
-    final target = clipboardOverlayBounds(caret);
     for (final entry in controls.entries) {
-      if (entry.value == element) continue;
       final rect = fields[entry.key]?.bounds;
-      if (rect == null || !rect.isFinite) continue;
+      if (rect == null || !rect.isFinite || rect.isEmpty) {
+        entry.value.style.display = 'none';
+        continue;
+      }
       entry.value.style
+        ..display = 'block'
         ..left = '${bounds.left + rect.left * scaleX}px'
         ..top = '${bounds.top + rect.top * scaleY}px'
         ..width = '${rect.width * scaleX}px'
         ..height = '${rect.height * scaleY}px';
     }
-    element.style
-      ..display = 'block'
-      ..left = '${bounds.left + target.left * scaleX}px'
-      ..top = '${bounds.top + target.top * scaleY}px'
-      ..width = '${target.width * scaleX}px'
-      ..height = '${target.height * scaleY}px';
+    if (needsFocus &&
+        visible.contains(center) &&
+        element.style.display != 'none') {
+      _focusNative();
+    }
   }
 
   @override
@@ -401,15 +396,14 @@ class _WebClipboardOverlay implements ClipboardOverlay {
     disposed = true;
     blurTimer?.cancel();
     if (_pendingBlurOverlay == this) _pendingBlurOverlay = null;
-    element.removeEventListener('pointerdown', down);
-    element.removeEventListener('pointerup', up);
-    element.removeEventListener('pointercancel', cancel);
     element.removeEventListener('keydown', nativeKey);
     element.removeEventListener('compositionstart', compositionChange);
     element.removeEventListener('compositionend', compositionChange);
     composingStart = null;
     element.removeEventListener('blur', dismiss);
     element.removeEventListener('focus', focusReturned);
+    element.removeEventListener('paste', nativePaste);
+    web.document.removeEventListener('selectionchange', nativeChange);
     nativeForm.removeEventListener('submit', preventSubmit);
     nativeForm.removeEventListener('focusin', nativeFocus);
     for (final control in controls.values) {
@@ -421,17 +415,14 @@ class _WebClipboardOverlay implements ClipboardOverlay {
     controls.clear();
     fields.clear();
     lastNative.clear();
-    for (final type in _suppressedEvents) {
-      element.removeEventListener(type, suppress);
-    }
     editor?.removeEventListener('blur', dismiss);
     editor?.removeEventListener('blur', editorBlur, true.toJS);
     editor?.removeEventListener('focus', focusReturned);
     editor?.removeEventListener('focusout', transferFocus);
     web.document.removeEventListener('visibilitychange', dismiss);
     web.window.removeEventListener('pagehide', dismiss);
-    web.window.removeEventListener('resize', dismiss);
-    web.window.visualViewport?.removeEventListener('resize', dismiss);
+    web.window.removeEventListener('resize', scroll);
+    web.window.visualViewport?.removeEventListener('resize', scroll);
     web.window.removeEventListener('scroll', scroll, true.toJS);
     web.window.visualViewport?.removeEventListener('scroll', scroll);
     nativeForm.remove();

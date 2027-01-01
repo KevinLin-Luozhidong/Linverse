@@ -264,7 +264,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
         !_appActive ||
         ModalRoute.of(context)?.isCurrent == false ||
         busy ||
-        !_keyboardReady ||
+        (!_keyboardReady && _clipboardOverlay == null) ||
         _keyboard < _keyboardThreshold) {
       _removePasteOverlay();
       return;
@@ -283,20 +283,13 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
       _removePasteOverlay();
       _overlayKey = key;
       final token = _overlayToken = Object();
-      _clipboardOverlay = createClipboardOverlay(
-        () {
-          if (_overlayToken != token) return;
-          _focusedAtDown = (node: _nodes[key]!, value: input(key!).value);
-          _pasteOnTap(key, fromOverlay: true);
-        },
-        () {
-          if (_overlayToken != token) return;
-          _keyboardReady = false;
-          _keyboardTimer?.cancel();
-          _clearPasteGesture();
-          if (mounted) setState(() {});
-        },
-      );
+      _clipboardOverlay = createClipboardOverlay(() {}, () {
+        if (_overlayToken != token) return;
+        _keyboardReady = false;
+        _keyboardTimer?.cancel();
+        _clearPasteGesture();
+        if (mounted) setState(() {});
+      });
     }
     final render = editable.renderEditable;
     final localCaret = render.getLocalRectForCaret(
@@ -312,11 +305,12 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
               axis: Axis.vertical,
             )?.context.findRenderObject()
             as RenderBox?;
-    if (!render.paintBounds.contains(localCaret.center) ||
-        (viewport != null &&
-            !viewport.paintBounds.contains(
-              viewport.globalToLocal(caret.center),
-            ))) {
+    if (viewport != null &&
+        !viewport.paintBounds.contains(
+          viewport.globalToLocal(
+            render.localToGlobal(render.size.center(Offset.zero)),
+          ),
+        )) {
       _removePasteOverlay();
       return;
     }
@@ -329,6 +323,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
             hint: entry.value.hint,
             label: entry.value.label,
             obscure: entry.value.obscure,
+            isLast: entry.value.isLast,
             value: input(entry.key).value,
             bounds: _autofillBounds(entry.key),
             onChanged: (value) {
@@ -344,6 +339,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
           hint: AutofillHints.username,
           label: '账号',
           value: TextEditingValue(text: account),
+          bounds: _autofillBounds(key),
           onChanged: (_) {},
         ),
     ]);
@@ -352,9 +348,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   }
 
   Rect? _autofillBounds(String key) {
-    final box = GlobalObjectKey(_nodes[key]!).currentContext
-        ?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final box = _nodes[key]?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.renderEditable;
+    if (box == null || !box.attached || !box.hasSize) return null;
     return MatrixUtils.transformRect(
       box.getTransformTo(null),
       Offset.zero & box.size,
@@ -367,7 +364,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
         !_appActive ||
         _overlayToken == null ||
         ModalRoute.of(context)?.isCurrent == false ||
-        !_keyboardReady) {
+        _keyboard < _keyboardThreshold) {
       return;
     }
     final editable = _nodes[key]?.context
@@ -402,7 +399,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   void didChangeMetrics() {
     _keyboardReady = false;
     _keyboardTimer?.cancel();
-    _clearPasteGesture();
+    _focusedAtDown = null;
+    _clipboardEpoch++;
   }
 
   @override
@@ -634,10 +632,10 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     );
   }
 
-  Future<void> _pasteOnTap(String key, {bool fromOverlay = false}) async {
+  Future<void> _pasteOnTap(String key) async {
     final down = _focusedAtDown;
     _focusedAtDown = null;
-    if (_usesPasteOverlay && !fromOverlay) return;
+    if (_usesPasteOverlay) return;
     if (defaultTargetPlatform != TargetPlatform.iOS &&
         defaultTargetPlatform != TargetPlatform.android) {
       return;
@@ -671,9 +669,8 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     final epoch = _clipboardEpoch;
     String? text;
     try {
-      final reading = fromOverlay
-          ? readOverlayClipboardText()
-          : Clipboard.getData(Clipboard.kTextPlain).then((data) => data?.text);
+      final reading = Clipboard.getData(Clipboard.kTextPlain)
+          .then((data) => data?.text);
       text = await reading;
     } on PlatformException {
       return;
@@ -701,9 +698,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
             offset: selection.start + text.length,
           ),
         ),
-        fromOverlay
-            ? SelectionChangedCause.keyboard
-            : SelectionChangedCause.toolbar,
+        SelectionChangedCause.toolbar,
       );
     }
   }
@@ -728,6 +723,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
       label: label,
       value: const TextEditingValue(),
       obscure: secret && !_visible.contains(key),
+      isLast: submit != null,
       onChanged: (value) => _acceptAutofill(key, value),
       onSubmit: submit ?? () => _nodes[key]?.nextFocus(),
     );
@@ -1209,7 +1205,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     if (keyboard != _keyboard) {
       _keyboardReady = false;
       _keyboardTimer?.cancel();
-      _clearPasteGesture();
+      if (keyboard < _keyboardThreshold) _clearPasteGesture();
       for (final node in _nodes.values) {
         if (node.hasFocus) _reveal(node);
       }
