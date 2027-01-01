@@ -202,10 +202,13 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   final _nodes = <String, FocusNode>{};
   final _primaryKey = GlobalKey();
   bool _readingClipboard = false;
-  VoidCallback? _restoreClipboardAnchor;
+  ClipboardOverlay? _clipboardOverlay;
+  String? _overlayKey;
+  Object? _overlayToken;
   ({FocusNode node, TextEditingValue value})? _focusedAtDown;
   double _keyboard = 0;
   bool _keyboardReady = false;
+  bool _appActive = true;
   Timer? _keyboardTimer;
   int _clipboardEpoch = 0;
   final _visible = <String>{};
@@ -215,8 +218,17 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   String? error;
   String? notice;
   AuthRepository get repo => widget.repository;
-  TextEditingController input(String key) =>
-      _inputs.putIfAbsent(key, TextEditingController.new);
+  TextEditingController input(String key) => _inputs.putIfAbsent(key, () {
+    final controller = TextEditingController();
+    var text = controller.text;
+    controller.addListener(() {
+      if (text != controller.text) {
+        text = controller.text;
+        _clipboardEpoch++;
+      }
+    });
+    return controller;
+  });
   String get email => input('email').text.trim();
   String get password => input('password').text;
   String get newPassword => input('newPassword').text;
@@ -226,11 +238,92 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback(_trackPasteOverlay);
+  }
+
+  bool get _usesPasteOverlay => supportsClipboardOverlay;
+
+  void _trackPasteOverlay(Duration timestamp) {
+    if (!mounted) return;
+    _syncPasteOverlay();
+    WidgetsBinding.instance.addPostFrameCallback(_trackPasteOverlay);
+  }
+
+  void _removePasteOverlay() {
+    _clipboardOverlay?.dispose();
+    _clipboardOverlay = null;
+    _overlayKey = null;
+    _overlayToken = null;
+  }
+
+  void _syncPasteOverlay() {
+    if (!_usesPasteOverlay ||
+        !clipboardOverlayCanAttach ||
+        !_appActive ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        busy ||
+        !_keyboardReady ||
+        _keyboard < _keyboardThreshold) {
+      _removePasteOverlay();
+      return;
+    }
+    final key = _nodes.keys.where((key) => _nodes[key]!.hasFocus).firstOrNull;
+    final editable = key == null
+        ? null
+        : _nodes[key]!.context?.findAncestorStateOfType<EditableTextState>();
+    if (editable == null ||
+        !editable.textEditingValue.selection.isValid ||
+        !editable.renderEditable.attached) {
+      _removePasteOverlay();
+      return;
+    }
+    if (_overlayKey != key) {
+      _removePasteOverlay();
+      _overlayKey = key;
+      final token = _overlayToken = Object();
+      _clipboardOverlay = createClipboardOverlay(
+        () {
+          if (_overlayToken != token) return;
+          _focusedAtDown = (node: _nodes[key]!, value: input(key!).value);
+          _pasteOnTap(key, fromOverlay: true);
+        },
+        () {
+          if (_overlayToken != token) return;
+          _keyboardReady = false;
+          _keyboardTimer?.cancel();
+          _clearPasteGesture();
+          if (mounted) setState(() {});
+        },
+      );
+    }
+    final render = editable.renderEditable;
+    final localCaret = render.getLocalRectForCaret(
+      editable.textEditingValue.selection.extent,
+    );
+    final caret = MatrixUtils.transformRect(
+      render.getTransformTo(null),
+      localCaret,
+    );
+    final viewport =
+        Scrollable.maybeOf(
+              editable.context,
+              axis: Axis.vertical,
+            )?.context.findRenderObject()
+            as RenderBox?;
+    if (!render.paintBounds.contains(localCaret.center) ||
+        (viewport != null &&
+            !viewport.paintBounds.contains(
+              viewport.globalToLocal(caret.center),
+            ))) {
+      _removePasteOverlay();
+      return;
+    }
+    final view = View.of(context);
+    _clipboardOverlay?.update(caret, view.physicalSize / view.devicePixelRatio);
   }
 
   void _clearPasteGesture() {
-    _restoreClipboardAnchor?.call();
-    _restoreClipboardAnchor = null;
+    _removePasteOverlay();
     _focusedAtDown = null;
     _clipboardEpoch++;
   }
@@ -244,6 +337,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
     _clearPasteGesture();
     _keyboardReady = false;
     _keyboardTimer?.cancel();
@@ -353,6 +447,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     if (form.currentState != null) {
       FocusScope.of(context).unfocus();
     }
+    _clearPasteGesture();
     setState(() => busy = true);
     late Result result;
     try {
@@ -469,16 +564,24 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     );
   }
 
-  Future<void> _pasteOnTap(String key) async {
+  Future<void> _pasteOnTap(String key, {bool fromOverlay = false}) async {
     final down = _focusedAtDown;
     _focusedAtDown = null;
+    if (_usesPasteOverlay && !fromOverlay) return;
     if (defaultTargetPlatform != TargetPlatform.iOS &&
         defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
     final node = _node(key);
     final value = input(key).value;
-    if (busy || !node.hasFocus || !_keyboardReady) return;
+    if (busy ||
+        !node.hasFocus ||
+        !_keyboardReady ||
+        !_appActive ||
+        _keyboard < _keyboardThreshold ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     if (down?.node != node || down?.value.text != value.text) {
       return;
     }
@@ -498,27 +601,17 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     final epoch = _clipboardEpoch;
     String? text;
     try {
-      final render = editable.renderEditable;
-      final caret = render.getLocalRectForCaret(
-        value.selection.isValid ? value.selection.extent : selection.extent,
-      );
-      final globalCaret = MatrixUtils.transformRect(
-        render.getTransformTo(null),
-        caret,
-      );
-      final view = View.of(context);
-      _restoreClipboardAnchor = alignClipboardAnchor(
-        globalCaret,
-        view.physicalSize / view.devicePixelRatio,
-      );
-      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      final reading = fromOverlay
+          ? readOverlayClipboardText()
+          : Clipboard.getData(Clipboard.kTextPlain).then((data) => data?.text);
+      text = await reading;
     } on PlatformException {
       return;
     } on MissingPluginException {
       return;
+    } catch (_) {
+      return;
     } finally {
-      _restoreClipboardAnchor?.call();
-      _restoreClipboardAnchor = null;
       _readingClipboard = false;
     }
     // 系统粘贴确认可能延迟返回；tap 后文本已变化时丢弃过期读取，避免覆盖新输入。
@@ -1042,6 +1135,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     }
     _keyboard = keyboard;
     if (keyboard >= _keyboardThreshold &&
+        _appActive &&
         !_keyboardReady &&
         _keyboardTimer?.isActive != true) {
       _keyboardTimer = Timer(_keyboardSettle, () {

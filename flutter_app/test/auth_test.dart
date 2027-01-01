@@ -15,6 +15,25 @@ const secret = 'studyMore';
 const student = (email: address, username: 'student', nickname: 'Learner');
 const updated = (message: '资料更新成功', requiresLogin: false);
 
+class FakeClipboardOverlay implements ClipboardOverlay {
+  FakeClipboardOverlay(this.onPaste, this.onDismiss);
+  final VoidCallback onPaste;
+  final VoidCallback onDismiss;
+  Rect? caret;
+  Size? viewSize;
+  bool disposed = false;
+
+  @override
+  void update(Rect caret, Size viewSize) {
+    expect(disposed, isFalse);
+    this.caret = caret;
+    this.viewSize = viewSize;
+  }
+
+  @override
+  void dispose() => disposed = true;
+}
+
 class FakeAuth extends UnavailableAuthRepository {
   Account? current;
   PasswordLogin? login;
@@ -192,6 +211,351 @@ extension on WidgetTester {
 }
 
 void main() {
+  for (final codeLogin in [false, true]) {
+    testWidgets('iOS Web ${codeLogin ? '验证码' : '邮箱'}覆盖层稳定后才出现，同步读取且不重入', (
+      tester,
+    ) async {
+      final overlays = <FakeClipboardOverlay>[];
+      final pending = Completer<String?>();
+      var reads = 0;
+      var inGesture = false;
+      debugClipboardOverlay = (onPaste, onDismiss) {
+        final overlay = FakeClipboardOverlay(onPaste, onDismiss);
+        overlays.add(overlay);
+        return overlay;
+      };
+      debugOverlayClipboardReader = () {
+        expect(inGesture, isTrue);
+        reads++;
+        return pending.future;
+      };
+      addTearDown(() {
+        debugClipboardOverlay = null;
+        debugOverlayClipboardReader = null;
+      });
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.open('/login', FakeAuth());
+      if (codeLogin) await tester.tapLabel('验证码登录');
+      final index = codeLogin ? 1 : 0;
+      final field = find.byType(TextFormField).at(index);
+      expect(overlays, isEmpty);
+      await tester.tap(field);
+      await tester.settle();
+      expect(reads, 0);
+      expect(overlays, isEmpty);
+      await tester.keyboardInset(159);
+      expect(overlays, isEmpty);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 179));
+      expect(overlays, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.settle();
+      final overlay = overlays.last;
+      expect(overlay.disposed, isFalse);
+      final editable = tester.state<EditableTextState>(
+        find.byType(EditableText).at(index),
+      );
+      void expectAligned() {
+        final render = editable.renderEditable;
+        final caret = MatrixUtils.transformRect(
+          render.getTransformTo(null),
+          render.getLocalRectForCaret(
+            editable.textEditingValue.selection.extent,
+          ),
+        );
+        expect(overlays.last.caret, caret);
+        expect(
+          overlays.last.viewSize,
+          tester.view.physicalSize / tester.view.devicePixelRatio,
+        );
+        final bounds = clipboardOverlayBounds(caret);
+        expect(bounds.center, caret.center);
+        expect(bounds.size, const Size.square(44));
+      }
+
+      expectAligned();
+      await tester.tap(field);
+      await tester.settle();
+      expect(reads, 0);
+      expectAligned();
+      inGesture = true;
+      overlays.last.onPaste();
+      expect(reads, 1);
+      overlays.last.onPaste();
+      expect(reads, 1);
+      inGesture = false;
+      pending.complete(codeLogin ? '01 2-3a4567' : address);
+      await tester.settle();
+      expect(editable.textEditingValue.text, codeLogin ? '012345' : address);
+      expect(editable.widget.focusNode.hasFocus, isTrue);
+      expect(find.text('Paste'), findsNothing);
+      expectAligned();
+      editable.widget.controller.selection = const TextSelection.collapsed(
+        offset: 2,
+      );
+      await tester.settle();
+      expectAligned();
+      final before = overlays.last.caret;
+      final position = Scrollable.of(
+        tester.element(field),
+        axis: Axis.vertical,
+      ).position;
+      position.jumpTo(
+        (position.pixels > position.minScrollExtent + 20
+                ? position.pixels - 20
+                : position.pixels + 20)
+            .clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      await tester.settle();
+      expectAligned();
+      expect(overlays.last.caret, isNot(before));
+      final live = overlays.last;
+      editable.widget.focusNode.unfocus();
+      await tester.pump();
+      expect(live.disposed, isTrue);
+      await tester.showKeyboard(field);
+      await tester.settle();
+      final beforeHide = overlays.last;
+      await tester.keyboardInset(0);
+      expect(beforeHide.disposed, isTrue);
+      final count = overlays.length;
+      await tester.settle();
+      expect(overlays.length, count);
+      expect(reads, 1);
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
+
+  for (final invalidate in [
+    'text',
+    'focus',
+    'keyboard',
+    'tab',
+    'dispose',
+    'dom',
+    'background',
+    'busy',
+  ]) {
+    testWidgets('iOS Web 覆盖层读取中 $invalidate 作废，过期结果不插入', (tester) async {
+      final overlays = <FakeClipboardOverlay>[];
+      final pending = Completer<String?>();
+      debugClipboardOverlay = (onPaste, onDismiss) {
+        final overlay = FakeClipboardOverlay(onPaste, onDismiss);
+        overlays.add(overlay);
+        return overlay;
+      };
+      var reads = 0;
+      debugOverlayClipboardReader = () {
+        reads++;
+        return pending.future;
+      };
+      addTearDown(() {
+        debugClipboardOverlay = null;
+        debugOverlayClipboardReader = null;
+      });
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = FakeAuth();
+      await tester.open('/login', repository);
+      if (invalidate == 'busy') await tester.tapLabel('验证码登录');
+      final field = find.byType(TextFormField).first;
+      await tester.tap(field);
+      await tester.keyboardInset(336);
+      final editable = tester.widget<EditableText>(
+        find.byType(EditableText).first,
+      );
+      if (invalidate == 'busy') {
+        await tester.enterText(field, address);
+        await tester.settle();
+      }
+      final overlay = overlays.last;
+      expect(overlay.disposed, isFalse);
+      expect(reads, 0);
+      overlay.onPaste();
+      expect(reads, 1);
+      switch (invalidate) {
+        case 'text':
+          editable.controller.text = 'new';
+          editable.controller.clear();
+        case 'focus':
+          editable.focusNode.unfocus();
+        case 'keyboard':
+          await tester.keyboardInset(0);
+        case 'tab':
+          await tester.tapLabel('验证码登录');
+        case 'dispose':
+          await tester.pumpWidget(const SizedBox());
+        case 'dom':
+          overlay.onDismiss();
+        case 'background':
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+        case 'busy':
+          repository.pending = Completer<void>();
+          await tester.tapLabel('发送验证码');
+      }
+      if (invalidate == 'busy') {
+        expect(repository.sends, 1);
+        expect(repository.pending!.isCompleted, isFalse);
+        expect(tester.widget<TextFormField>(field).enabled, isFalse);
+        expect(overlay.disposed, isTrue);
+        expect(reads, 1);
+      }
+      pending.complete(address);
+      await tester.settle();
+      if (invalidate != 'dispose') {
+        expect(
+          editable.controller.text,
+          invalidate == 'busy' ? address : isEmpty,
+        );
+      }
+      if (invalidate != 'text') expect(overlay.disposed, isTrue);
+      if (invalidate != 'text') {
+        overlay.onPaste();
+        expect(reads, 1);
+      }
+      if (invalidate == 'busy') {
+        repository.pending!.complete();
+        await tester.settle();
+        await tester.pump(const Duration(seconds: 60));
+      }
+      if (invalidate == 'background') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.settle();
+      }
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
+
+  testWidgets('iOS Web 长邮箱输入滚入光标后覆盖层仍可粘贴', (tester) async {
+    final overlays = <FakeClipboardOverlay>[];
+    debugClipboardOverlay = (onPaste, onDismiss) {
+      final overlay = FakeClipboardOverlay(onPaste, onDismiss);
+      overlays.add(overlay);
+      return overlay;
+    };
+    var reads = 0;
+    debugOverlayClipboardReader = () {
+      reads++;
+      return Future.value('XY');
+    };
+    addTearDown(() {
+      debugClipboardOverlay = null;
+      debugOverlayClipboardReader = null;
+    });
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.open('/login', FakeAuth());
+    await tester.tapLabel('验证码登录');
+    final field = find.byType(TextFormField).first;
+    await tester.tap(field);
+    await tester.keyboardInset(336);
+    final longAddress = '${List.filled(8, 'student').join()}@example.org';
+    await tester.enterText(field, longAddress);
+    await tester.settle();
+    final editable = tester.state<EditableTextState>(
+      find.byType(EditableText).first,
+    );
+    final render = editable.renderEditable;
+    final localCaret = render.getLocalRectForCaret(
+      editable.textEditingValue.selection.extent,
+    );
+    expect(render.offset.pixels, greaterThan(0));
+    expect(render.paintBounds.contains(localCaret.center), isTrue);
+    expect(
+      editable.textEditingValue.selection,
+      TextSelection.collapsed(offset: longAddress.length),
+    );
+    final overlay = overlays.last;
+    expect(overlay.disposed, isFalse);
+    expect(
+      overlay.caret,
+      MatrixUtils.transformRect(render.getTransformTo(null), localCaret),
+    );
+    expect(reads, 0);
+    overlay.onPaste();
+    expect(reads, 1);
+    await tester.settle();
+    expect(editable.textEditingValue.text, '${longAddress}XY');
+    expect(
+      editable.textEditingValue.selection,
+      TextSelection.collapsed(offset: longAddress.length + 2),
+    );
+    expect(editable.widget.focusNode.hasFocus, isTrue);
+    expect(overlays.last.disposed, isFalse);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
+  testWidgets('iOS Web 密码覆盖层拒绝和空值后可重试，非空插入与选区替换', (tester) async {
+    FakeClipboardOverlay? overlay;
+    debugClipboardOverlay = (onPaste, onDismiss) =>
+        overlay = FakeClipboardOverlay(onPaste, onDismiss);
+    var reads = 0;
+    debugOverlayClipboardReader = () {
+      reads++;
+      if (reads == 1) return Future.error(PlatformException(code: 'denied'));
+      return Future.value(reads == 2 ? '' : 'XY');
+    };
+    addTearDown(() {
+      debugClipboardOverlay = null;
+      debugOverlayClipboardReader = null;
+    });
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.open('/login', FakeAuth());
+    final field = find.byType(TextFormField).at(1);
+    await tester.tap(field);
+    await tester.keyboardInset(336);
+    final editable = tester.widget<EditableText>(
+      find.byType(EditableText).at(1),
+    );
+    editable.controller.value = const TextEditingValue(
+      text: 'abcd',
+      selection: TextSelection.collapsed(offset: 2),
+    );
+    await tester.settle();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      overlay!.onPaste();
+      await tester.settle();
+      expect(editable.controller.text, 'abcd');
+      expect(overlay!.disposed, isFalse);
+    }
+    overlay!.onPaste();
+    await tester.settle();
+    expect(editable.controller.text, 'abXYcd');
+    expect(
+      editable.controller.selection,
+      const TextSelection.collapsed(offset: 4),
+    );
+    editable.controller.selection = const TextSelection(
+      baseOffset: 4,
+      extentOffset: 1,
+    );
+    await tester.settle();
+    overlay!.onPaste();
+    await tester.settle();
+    expect(reads, 4);
+    expect(editable.controller.text, 'aXYcd');
+    expect(
+      editable.controller.selection,
+      const TextSelection.collapsed(offset: 3),
+    );
+    expect(editable.obscureText, isTrue);
+    expect(editable.focusNode.hasFocus, isTrue);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
+  testWidgets('Android 不启用 DOM 覆盖层', (tester) async {
+    debugClipboardOverlay = (_, _) => throw StateError('Android overlay');
+    addTearDown(() => debugClipboardOverlay = null);
+    addTearDown(tester.view.resetViewInsets);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.open('/login', FakeAuth());
+    await tester.tap(find.byType(TextFormField).first);
+    await tester.keyboardInset(336);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
   test('无键盘不滚动，键盘弹出后按按钮实际底边滚动', () {
     double delta(double keyboard) => authRevealDelta(
       screenHeight: 844,
@@ -259,9 +623,9 @@ void main() {
   });
 
   testWidgets('桌面空框首次和再次点击均不读剪贴板', (tester) async {
-    debugClipboardAnchor = (_, viewSize) =>
-        throw StateError('Desktop must not move the clipboard anchor');
-    addTearDown(() => debugClipboardAnchor = null);
+    debugClipboardOverlay = (_, _) =>
+        throw StateError('Desktop must not create a clipboard overlay');
+    addTearDown(() => debugClipboardOverlay = null);
     final messenger = tester.binding.defaultBinaryMessenger;
     var reads = 0;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -293,28 +657,6 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       final pending = Completer<String>();
       final events = <String>[];
-      debugClipboardAnchor = (caret, viewSize) {
-        final editable = tester.state<EditableTextState>(
-          find.byType(EditableText).first,
-        );
-        final render = editable.renderEditable;
-        expect(
-          caret,
-          MatrixUtils.transformRect(
-            render.getTransformTo(null),
-            render.getLocalRectForCaret(
-              editable.textEditingValue.selection.extent,
-            ),
-          ),
-        );
-        expect(
-          viewSize,
-          tester.view.physicalSize / tester.view.devicePixelRatio,
-        );
-        events.add('align');
-        return () => events.add('restore');
-      };
-      addTearDown(() => debugClipboardAnchor = null);
       var reads = 0;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
@@ -349,14 +691,14 @@ void main() {
       await tester.tap(field);
       await tester.settle();
       expect(reads, 1);
-      expect(events, ['align', 'read']);
+      expect(events, ['read']);
       await tester.tap(field);
       await tester.settle();
       expect(reads, 1);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
       pending.complete(address);
       await tester.settle();
-      expect(events, ['align', 'read', 'restore']);
+      expect(events, ['read']);
       expect(find.text(address), findsOneWidget);
       expect(find.text('Paste'), findsNothing);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
@@ -368,13 +710,8 @@ void main() {
   );
 
   for (final denied in [true, false]) {
-    testWidgets(denied ? '系统粘贴失败仍恢复光标锚点' : '系统粘贴取消返回空值仍恢复光标锚点', (tester) async {
+    testWidgets(denied ? '系统粘贴失败不改输入' : '系统粘贴取消返回空值不改输入', (tester) async {
       final events = <String>[];
-      debugClipboardAnchor = (_, viewSize) {
-        events.add('align');
-        return () => events.add('restore');
-      };
-      addTearDown(() => debugClipboardAnchor = null);
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
@@ -396,7 +733,7 @@ void main() {
       await tester.keyboardInset(336);
       await tester.tap(field);
       await tester.settle();
-      expect(events, ['align', 'read', 'restore']);
+      expect(events, ['read']);
       expect(tester.takeException(), isNull);
     }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
   }
