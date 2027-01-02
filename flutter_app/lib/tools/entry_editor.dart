@@ -9,7 +9,6 @@ import '../platform/image_attachment.dart';
 import '../platform/native_text_field.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/glass.dart';
-import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'math_text.dart' show cleanLatex;
 import 'repository.dart';
@@ -342,7 +341,7 @@ class _EntryEditorState extends State<EntryEditor> {
     ),
   );
 
-  InputDecoration inputDecoration({String? hint, bool search = false}) {
+  InputDecoration inputDecoration({String? hint}) {
     final colors = Tokens.palette(context);
     OutlineInputBorder border(Color color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
@@ -353,7 +352,6 @@ class _EntryEditorState extends State<EntryEditor> {
       hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
       filled: false,
       isDense: true,
-      contentPadding: EdgeInsets.fromLTRB(search ? 36 : 13, 11, 13, 11),
       border: border(Colors.transparent),
       enabledBorder: border(Colors.transparent),
       focusedBorder: border(Colors.transparent),
@@ -365,23 +363,28 @@ class _EntryEditorState extends State<EntryEditor> {
 
   Widget textInput(
     TextEditingController controller, {
+    required String fieldKey,
+    required String label,
     String? hint,
     int minLines = 1,
     VoidCallback? onFocus,
-  }) => Focus(
+  }) => NativeTextInput(
+    group: 'entry_editor',
+    fieldKey: fieldKey,
+    label: label,
+    hint: hint,
+    controller: controller,
+    keepFocus: true,
+    autocomplete: 'off',
+    minLines: minLines,
+    maxLines: minLines == 1 ? 1 : null,
+    style: inputStyle,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+    glassBorderRadius: BorderRadius.circular(12),
+    decoration: inputDecoration(hint: hint),
     onFocusChange: (focused) {
-      if (focused) onFocus?.call();
+      if (focused && onFocus != null) setState(onFocus);
     },
-    child: GlassInput(
-      borderRadius: BorderRadius.circular(12),
-      child: TextFormField(
-        controller: controller,
-        minLines: minLines,
-        maxLines: minLines == 1 ? 1 : null,
-        style: inputStyle,
-        decoration: inputDecoration(hint: hint),
-      ),
-    ),
   );
 
   /// .upload-btn：84x84 虚线框、图标 22 + 11 字
@@ -677,6 +680,8 @@ class _EntryEditorState extends State<EntryEditor> {
         label: '题目（可选）',
         child: textInput(
           question,
+          fieldKey: 'question',
+          label: '题目',
           hint: '手打或点上方识别文字自动填入',
           minLines: 3,
           onFocus: () => mathTarget = question,
@@ -709,6 +714,8 @@ class _EntryEditorState extends State<EntryEditor> {
         label: '正确答案（可选）',
         child: textInput(
           answer,
+          fieldKey: 'answer',
+          label: '正确答案',
           minLines: 2,
           onFocus: () => mathTarget = answer,
         ),
@@ -717,6 +724,8 @@ class _EntryEditorState extends State<EntryEditor> {
         label: '错因（可选）',
         child: textInput(
           reason,
+          fieldKey: 'reason',
+          label: '错因',
           hint: '比如概念混淆、审题失误，多行详细记录',
           minLines: 2,
           onFocus: () => mathTarget = reason,
@@ -772,7 +781,9 @@ class _EntryEditorState extends State<EntryEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        field(child: textInput(title, hint: '标题')),
+        field(
+          child: textInput(title, fieldKey: 'title', label: '标题', hint: '标题'),
+        ),
         field(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -780,6 +791,8 @@ class _EntryEditorState extends State<EntryEditor> {
               mathToggle(marginBottom: 8),
               textInput(
                 content,
+                fieldKey: 'content',
+                label: '知识点',
                 hint: '写下知识点…',
                 minLines: 5,
                 onFocus: () => mathTarget = content,
@@ -820,7 +833,12 @@ class _EntryEditorState extends State<EntryEditor> {
         ),
         field(
           label: '标签（空格分隔）',
-          child: textInput(tags, hint: '比如 物理 力学'),
+          child: textInput(
+            tags,
+            fieldKey: 'tags',
+            label: '标签',
+            hint: '比如 物理 力学',
+          ),
         ),
         field(
           label: '背景颜色',

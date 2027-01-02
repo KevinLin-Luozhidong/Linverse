@@ -8,10 +8,10 @@ import '../auth/repository.dart'
     show Account, AuthRepository, UnavailableAuthRepository;
 import '../platform/image_attachment.dart';
 import '../platform/local_storage.dart';
+import '../platform/native_text_field.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
-import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'avatar_crop.dart';
 import 'preferences.dart';
@@ -2485,7 +2485,16 @@ class _ProfilePageState extends State<ProfilePage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Field(pal: pal, label: '显示名', controller: _displayName),
+        _Field(
+          pal: pal,
+          group: 'profile',
+          fieldKey: 'display-name',
+          label: '显示名',
+          autocomplete: 'nickname',
+          nativeType: 'text',
+          inputMode: 'text',
+          controller: _displayName,
+        ),
         _Btn(
           pal: pal,
           label: _savingName ? '保存中…' : '保存',
@@ -2553,6 +2562,10 @@ class _ProfilePageState extends State<ProfilePage>
         _FieldLabel(pal: pal, text: '模型名（可改）'),
         _Input(
           pal: pal,
+          group: 'profile',
+          fieldKey: 'model-name',
+          label: '模型名（可改）',
+          autocomplete: 'off',
           controller: _aiModel,
           hint: placeholders[_provider],
           onChanged: (_) => setState(() {}),
@@ -2638,6 +2651,10 @@ class _ProfilePageState extends State<ProfilePage>
           _FieldLabel(pal: pal, text: '名称'),
           _Input(
             pal: pal,
+            group: 'profile',
+            fieldKey: 'custom-name',
+            label: '名称',
+            autocomplete: 'off',
             controller: _customName,
             hint: '填写名称',
             onChanged: (_) => setState(() {}),
@@ -2647,6 +2664,12 @@ class _ProfilePageState extends State<ProfilePage>
           _FieldLabel(pal: pal, text: '接口地址'),
           _Input(
             pal: pal,
+            group: 'profile',
+            fieldKey: 'endpoint',
+            label: '接口地址',
+            autocomplete: 'url',
+            nativeType: 'url',
+            inputMode: 'url',
             controller: _endpoint,
             hint: 'https://…/v1/chat/completions',
             onChanged: (value) {
@@ -2664,6 +2687,10 @@ class _ProfilePageState extends State<ProfilePage>
         _FieldLabel(pal: pal, text: 'Key'),
         _Input(
           pal: pal,
+          group: 'profile',
+          fieldKey: 'api-key',
+          label: 'Key',
+          autocomplete: 'off',
           controller: _aiKey,
           hint: '粘贴你的 API Key',
           obscure: true,
@@ -2954,6 +2981,9 @@ class _ProfilePageState extends State<ProfilePage>
         _Field(
           key: const ValueKey('admin-owner-old-pw'),
           pal: pal,
+          group: 'profile-admin',
+          fieldKey: 'owner-old-password',
+          autocomplete: 'current-password',
           label: '旧的所有者密码',
           controller: _oldDanger,
           hint: '输入旧密码',
@@ -2963,6 +2993,9 @@ class _ProfilePageState extends State<ProfilePage>
       _Field(
         key: const ValueKey('admin-owner-new-pw'),
         pal: pal,
+        group: 'profile-admin',
+        fieldKey: 'owner-new-password',
+        autocomplete: 'new-password',
         label: '${_dangerSet ? '新的所有者密码' : '所有者密码'}（至少 8 位）',
         controller: _newDanger,
         hint: _dangerSet ? '输入新密码' : '定一个只有你知道的密码',
@@ -2988,6 +3021,9 @@ class _ProfilePageState extends State<ProfilePage>
       _Field(
         key: const ValueKey('admin-verify-pw'),
         pal: pal,
+        group: 'profile-admin',
+        fieldKey: 'owner-verify-password',
+        autocomplete: 'current-password',
         label: '所有者密码',
         controller: _ownerVerifyPw,
         hint: '输入所有者密码',
@@ -3009,6 +3045,9 @@ class _ProfilePageState extends State<ProfilePage>
       _Field(
         key: const ValueKey('admin-signup-pw'),
         pal: pal,
+        group: 'profile-admin',
+        fieldKey: 'owner-signup-password',
+        autocomplete: 'current-password',
         label: '所有者密码',
         controller: _signupPw,
         hint: '输入所有者密码',
@@ -3034,6 +3073,9 @@ class _ProfilePageState extends State<ProfilePage>
       _Field(
         key: const ValueKey('admin-wipe-pw'),
         pal: pal,
+        group: 'profile-admin',
+        fieldKey: 'owner-wipe-password',
+        autocomplete: 'current-password',
         label: '所有者密码',
         controller: _wipePw,
         hint: '输入所有者密码',
@@ -3506,13 +3548,25 @@ class _FieldLabel extends StatelessWidget {
 class _Input extends StatelessWidget {
   const _Input({
     required this.pal,
+    required this.group,
+    required this.fieldKey,
+    required this.label,
+    required this.autocomplete,
     required this.controller,
+    this.nativeType,
+    this.inputMode,
     this.hint,
     this.obscure = false,
     this.onChanged,
   });
   final _Pal pal;
+  final String group;
+  final String fieldKey;
+  final String label;
+  final String autocomplete;
   final TextEditingController controller;
+  final String? nativeType;
+  final String? inputMode;
   final String? hint;
   final bool obscure;
   final ValueChanged<String>? onChanged;
@@ -3523,26 +3577,28 @@ class _Input extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       borderSide: const BorderSide(color: Colors.transparent, width: 1.5),
     );
-    return GlassInput(
-      borderRadius: BorderRadius.circular(12),
-      child: TextField(
-        controller: controller,
-        obscureText: obscure,
-        onChanged: onChanged,
-        style: TextStyle(fontSize: 16, color: pal.colors.ink),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: TextStyle(fontSize: 16, color: pal.colors.ink3),
-          filled: false,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 13,
-            vertical: 11,
-          ),
-          border: border,
-          enabledBorder: border,
-          focusedBorder: border,
-        ),
+    return NativeTextInput(
+      group: group,
+      fieldKey: fieldKey,
+      label: label,
+      autocomplete: autocomplete,
+      nativeType: nativeType,
+      inputMode: inputMode,
+      controller: controller,
+      hint: hint,
+      obscure: obscure,
+      onChanged: onChanged,
+      style: TextStyle(fontSize: 16, color: pal.colors.ink),
+      glassBorderRadius: BorderRadius.circular(12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 16, color: pal.colors.ink3),
+        filled: false,
+        isDense: true,
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border,
       ),
     );
   }
@@ -3553,15 +3609,25 @@ class _Field extends StatelessWidget {
   const _Field({
     super.key,
     required this.pal,
+    required this.group,
+    required this.fieldKey,
+    required this.label,
+    required this.autocomplete,
     required this.controller,
-    this.label,
+    this.nativeType,
+    this.inputMode,
     this.hint,
     this.obscure = false,
     this.onChanged,
   });
   final _Pal pal;
+  final String group;
+  final String fieldKey;
+  final String label;
+  final String autocomplete;
   final TextEditingController controller;
-  final String? label;
+  final String? nativeType;
+  final String? inputMode;
   final String? hint;
   final bool obscure;
   final ValueChanged<String>? onChanged;
@@ -3572,9 +3638,15 @@ class _Field extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (label != null) _FieldLabel(pal: pal, text: label!),
+        _FieldLabel(pal: pal, text: label),
         _Input(
           pal: pal,
+          group: group,
+          fieldKey: fieldKey,
+          label: label,
+          autocomplete: autocomplete,
+          nativeType: nativeType,
+          inputMode: inputMode,
           controller: controller,
           hint: hint,
           obscure: obscure,

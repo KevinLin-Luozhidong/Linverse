@@ -94,6 +94,11 @@ class FakeTools implements ToolsRepository {
   }
 }
 
+Finder get editorInputs => find.byWidgetPredicate(
+  (widget) => widget is NativeTextInput && widget.group == 'entry_editor',
+  skipOffstage: false,
+);
+
 extension ToolsSteps on WidgetTester {
   Future<void> settle() async {
     await pump();
@@ -179,24 +184,77 @@ extension ToolsSteps on WidgetTester {
 
   Future<void> fill(List<String> values) async {
     for (final pair in values.indexed) {
-      final field = find.byType(TextFormField).at(pair.$1);
+      final field = editorInputs.at(pair.$1);
       await ensureVisible(field);
       await enterText(field, pair.$2);
       await settle();
     }
     await tapLabel('保存');
   }
+
+  void expectEditorInputs(List<(String, String, String?, int)> expected) {
+    final inputs = widgetList<NativeTextInput>(editorInputs);
+    expect(
+      inputs.map(
+        (input) => (input.fieldKey, input.label, input.hint, input.minLines),
+      ),
+      expected,
+    );
+    for (final input in inputs) {
+      expect(input.maxLines, input.minLines == 1 ? 1 : null);
+      expect(input.keepFocus, isTrue);
+      expect(input.autocomplete, 'off');
+      expect(input.style?.fontSize, 16);
+      expect(input.style?.height, 1.4);
+      expect(
+        input.contentPadding,
+        const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      );
+      expect(input.glassBorderRadius, BorderRadius.circular(12));
+    }
+  }
 }
 
 void main() {
+  testWidgets('错题符号盘展开后切换焦点，符号写入当前输入框', (tester) async {
+    await tester.openTools(FakeTools());
+    await tester.openCard('错题本');
+    await tester.tapSemantics('新建错题');
+    tester.expectEditorInputs([
+      ('question', '题目', '手打或点上方识别文字自动填入', 3),
+      ('answer', '正确答案', null, 2),
+      ('reason', '错因', '比如概念混淆、审题失误，多行详细记录', 2),
+    ]);
+    await tester.tapLabel('∑ 数学符号盘');
+    for (final index in [1, 2, 0]) {
+      final field = editorInputs.at(index);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '值');
+      await tester.settle();
+      final symbol = find.byKey(const ValueKey('math-key-7'));
+      await tester.ensureVisible(symbol);
+      await tester.settle();
+      await tester.tap(symbol);
+      await tester.settle();
+      expect(tester.widget<NativeTextInput>(field).controller.text, '值7');
+    }
+    await tester.tapSemantics('关闭');
+    expect(editorInputs, findsNothing);
+  });
+
   testWidgets('保存同帧双击只写入一次，写入完成后关闭 Sheet 回列表', (tester) async {
     final fake = FakeTools()..pending = Completer<void>();
     await tester.openTools(fake);
     await tester.openCard('笔记本');
     await tester.tapSemantics('新建笔记');
     expect(find.text('新建笔记'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).first, '新标题');
-    await tester.enterText(find.byType(TextFormField).at(1), '正文');
+    tester.expectEditorInputs([
+      ('title', '标题', '标题', 1),
+      ('content', '知识点', '写下知识点…', 5),
+      ('tags', '标签', '比如 物理 力学', 1),
+    ]);
+    await tester.enterText(editorInputs.first, '新标题');
+    await tester.enterText(editorInputs.at(1), '正文');
     await tester.ensureVisible(find.text('保存'));
     await tester.tap(find.text('保存'));
     await tester.tap(find.text('保存'));
@@ -208,6 +266,7 @@ void main() {
     await tester.settle();
     expect(fake.data.length, 1);
     expect(find.byType(EntryEditor), findsNothing);
+    expect(editorInputs, findsNothing);
     expect(find.text('新标题'), findsOneWidget);
     expect(find.text('已保存'), findsOneWidget);
   });
@@ -217,8 +276,8 @@ void main() {
     await tester.openTools(fake);
     await tester.openCard('笔记本');
     await tester.tapSemantics('新建笔记');
-    await tester.enterText(find.byType(TextFormField).first, '已保存');
-    await tester.enterText(find.byType(TextFormField).at(1), '正文');
+    await tester.enterText(editorInputs.first, '已保存');
+    await tester.enterText(editorInputs.at(1), '正文');
     await tester.ensureVisible(find.text('保存'));
     await tester.tap(find.text('保存'));
     final navigator = Navigator.of(tester.element(find.byType(EntryEditor)));
@@ -606,6 +665,7 @@ void main() {
     await tester.tapLabel('第二条');
     await tester.tapLabel('删除');
     await tester.tapLabel('确认删除');
+    expect(editorInputs, findsNothing);
     expect(fake.data.length, 1);
     expect(find.text('第二条'), findsNothing);
     expect(find.text('第一条'), findsOneWidget);

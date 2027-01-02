@@ -9,6 +9,7 @@ import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/auth/repository.dart' as auth;
 import 'package:linverse_app/platform/image_attachment.dart';
 import 'package:linverse_app/platform/local_storage.dart';
+import 'package:linverse_app/platform/native_text_field.dart';
 import 'package:linverse_app/platform/platform_adapter.dart';
 import 'package:linverse_app/profile/preferences.dart';
 import 'package:linverse_app/profile/profile_page.dart'
@@ -245,6 +246,33 @@ InMemoryLocalStorage seededStorage([Map<String, String> extra = const {}]) {
 }
 
 extension on WidgetTester {
+  void expectSettingsInputs(
+    String group,
+    List<(String, String, String, bool)> expected,
+  ) {
+    final inputs = widgetList<NativeTextInput>(find.byType(NativeTextInput));
+    expect(
+      inputs.map(
+        (input) =>
+            (input.fieldKey, input.label, input.autocomplete, input.obscure),
+      ),
+      expected,
+    );
+    for (final input in inputs) {
+      expect(input.group, group);
+      expect(input.style?.fontSize, 16);
+      expect(
+        input.contentPadding,
+        const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      );
+      expect(input.glassBorderRadius, BorderRadius.circular(12));
+      if (input.fieldKey == 'endpoint') {
+        expect(input.nativeType, 'url');
+        expect(input.inputMode, 'url');
+      }
+    }
+  }
+
   Future<void> settle() async {
     await pump();
     await pump(const Duration(milliseconds: 100));
@@ -482,6 +510,9 @@ void main() {
     }
     await tester.tapText('个人资料');
     expect(find.text('账号设置'), findsNothing);
+    tester.expectSettingsInputs('profile', [
+      ('display-name', '显示名', 'nickname', false),
+    ]);
     await tester.enterText(find.byType(TextField).last, '小林同学');
     await tester.settle();
     await tester.tapText('保存');
@@ -539,6 +570,12 @@ void main() {
     });
     await tester.openSettings(repo, storage);
     await tester.tapText('AI 接口');
+    tester.expectSettingsInputs('profile', [
+      ('model-name', '模型名（可改）', 'off', false),
+      ('custom-name', '名称', 'off', false),
+      ('endpoint', '接口地址', 'url', false),
+      ('api-key', 'Key', 'off', true),
+    ]);
     // custom 栏：智谱 + 后端播种模型名
     expect(find.text('智谱'), findsWidgets);
     expect(find.text('glm-4v-flash'), findsWidgets);
@@ -712,6 +749,8 @@ void main() {
     expect(find.text('管理员'), findsOneWidget);
     // 改密码走 auth account_page 同一套表单
     await tester.tapText('修改密码');
+    expect(find.byType(NativeTextInput), findsNothing);
+    expect(find.byType(TextFormField), findsNWidgets(3));
     await tester.enterHint('原密码', 'oldpass123');
     await tester.enterHint('新密码', 'newpass123');
     await tester.enterHint('确认密码', 'newpass123');
@@ -739,6 +778,9 @@ void main() {
     await tester.tapText('管理员');
     // 单独入口点进来未验证只有验证入口
     expect(find.text('验证并显示管理员菜单'), findsOneWidget);
+    tester.expectSettingsInputs('profile-admin', [
+      ('owner-verify-password', '所有者密码', 'current-password', true),
+    ]);
     for (final text in ['修改所有者密码', '关闭新账号注册', '清空所有数据']) {
       expect(find.text(text), findsNothing, reason: text);
     }
@@ -752,6 +794,12 @@ void main() {
     await tester.tapText('验证并显示管理员菜单');
     expect(find.text('所有者验证通过，管理权限 30 分钟有效'), findsOneWidget);
     expect(storage.read('linverse.ownerToken'), 'owner-token');
+    tester.expectSettingsInputs('profile-admin', [
+      ('owner-old-password', '旧的所有者密码', 'current-password', true),
+      ('owner-new-password', '新的所有者密码（至少 8 位）', 'new-password', true),
+      ('owner-signup-password', '所有者密码', 'current-password', true),
+      ('owner-wipe-password', '所有者密码', 'current-password', true),
+    ]);
     for (final text in ['修改所有者密码', '关闭新账号注册', '清空所有数据']) {
       expect(find.text(text), findsWidgets, reason: text);
     }
@@ -807,6 +855,9 @@ void main() {
     expect(find.text('设置访问密码'), findsNothing);
     expect(find.text('设置所有者密码'), findsOneWidget);
     expect(find.text('清空所有数据'), findsNothing);
+    tester.expectSettingsInputs('profile-admin', [
+      ('owner-new-password', '所有者密码（至少 8 位）', 'new-password', true),
+    ]);
     await tester.enterKey('admin-owner-new-pw', 'ownerpass123');
     await tester.tapText('设置所有者密码');
     expect(find.textContaining('所有者密码已设置'), findsOneWidget);
