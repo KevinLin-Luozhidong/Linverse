@@ -6,6 +6,7 @@ import '../api/api_client.dart' show ApiError;
 import '../assistant/image_crop.dart';
 import '../assistant/symbol_keyboard.dart';
 import '../platform/image_attachment.dart';
+import '../platform/native_text_field.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
@@ -112,6 +113,18 @@ class _EntryEditorState extends State<EntryEditor> {
   String delId = '';
   String? toast;
   Timer? toastTimer;
+
+  bool _nativeMathFocused() {
+    if (!usesNativeInputs) return false;
+    if (!isMistakes) return nativeInputFocused('entry_editor', 'content');
+    if (mathTarget == question) {
+      return nativeInputFocused('entry_editor', 'question');
+    }
+    return nativeInputFocused(
+      'entry_editor',
+      mathTarget == answer ? 'answer' : 'reason',
+    );
+  }
 
   @override
   void dispose() {
@@ -539,6 +552,7 @@ class _EntryEditorState extends State<EntryEditor> {
               padding: const EdgeInsets.only(top: 8),
               child: SymbolKeyboard(
                 input: mathTarget,
+                isNativeFocused: _nativeMathFocused,
                 close: () => setState(() => mathOpen = false),
               ),
             ),

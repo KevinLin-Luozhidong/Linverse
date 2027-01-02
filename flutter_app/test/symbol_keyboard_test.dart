@@ -361,6 +361,34 @@ void main() {
     expect(input.selection.baseOffset, 1);
   });
 
+  testWidgets('原生输入焦点实时决定零位光标插入和退格，不依赖 Flutter 焦点', (tester) async {
+    final input = TextEditingController(text: 'ab')
+      ..selection = const TextSelection.collapsed(offset: 0);
+    addTearDown(input.dispose);
+    var focused = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SymbolKeyboard(
+            input: input,
+            close: () {},
+            isNativeFocused: () => focused,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('math-key-⌫')));
+    expect(input.text, 'ab');
+    await tester.tap(find.byKey(const ValueKey('math-key-1')));
+    expect(input.text, '1ab');
+    expect(input.selection.baseOffset, 1);
+    input.selection = const TextSelection.collapsed(offset: 0);
+    focused = false;
+    await tester.tap(find.byKey(const ValueKey('math-key-⌫')));
+    expect(input.text, '1a');
+    expect(input.selection.baseOffset, 2);
+  });
+
   testWidgets('字号档大（--fss 1.125）：行高/SVG 键帽跟缩放，关闭× 不缩放', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

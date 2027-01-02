@@ -381,6 +381,10 @@ void main() {
     }
     final input = find.byType(TextField);
     await tester.ensureVisible(input);
+    final answer = tester.widget<TextField>(input);
+    expect(answer.autocorrect, isFalse);
+    expect(answer.enableSuggestions, isFalse);
+    expect(answer.decoration!.hintText, '输入答案（如 3、0.5、1/2）');
     await tester.enterText(input, '5');
     await tester.settle();
     expect(find.text('已答 12/12'), findsOneWidget);

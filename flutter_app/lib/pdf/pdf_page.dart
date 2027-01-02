@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart' as rx;
 
 import '../dictionary/pack_row.dart' show DictMiniBtn, DictToast;
+import '../platform/native_text_field.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -311,9 +312,14 @@ class _ReaderState extends State<_Reader> {
     _controller.goToPage(pageNumber: page.clamp(1, _total));
   }
 
-  void _submitJump() {
-    final value = int.tryParse(_jumpController.text.trim());
+  void _closeJump() {
+    blurNativeInputs('pdf');
     setState(() => _editing = false);
+  }
+
+  void _submitJump() {
+    _closeJump();
+    final value = int.tryParse(_jumpController.text.trim());
     if (value != null) _goTo(value);
   }
 
@@ -423,19 +429,26 @@ class _ReaderState extends State<_Reader> {
           if (_editing) ...[
             SizedBox(
               width: 72,
-              child: TextField(
+              child: NativeTextInput(
+                group: 'pdf',
+                fieldKey: 'page',
+                label: '页码',
+                hint: '',
                 controller: _jumpController,
                 focusNode: _jumpFocus,
-                autofocus: true,
+                autofocus: !usesNativeInputs,
                 keyboardType: TextInputType.number,
+                inputMode: 'numeric',
+                enterKeyHint: 'done',
+                autocomplete: 'off',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16, color: colors.ink),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 6,
+                ),
                 decoration: InputDecoration(
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
                   filled: true,
                   fillColor: colors.card,
                   border: OutlineInputBorder(
@@ -462,10 +475,7 @@ class _ReaderState extends State<_Reader> {
             const SizedBox(width: 8),
             DictMiniBtn(label: '跳转', onTap: _submitJump),
             const SizedBox(width: 8),
-            DictMiniBtn(
-              label: '取消',
-              onTap: () => setState(() => _editing = false),
-            ),
+            DictMiniBtn(label: '取消', onTap: _closeJump),
           ] else
             Semantics(
               label: '点击输入页码跳转',
@@ -476,7 +486,8 @@ class _ReaderState extends State<_Reader> {
                   _jumpController.text = '$_page';
                   setState(() => _editing = true);
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    _jumpFocus.requestFocus();
+                    if (!mounted || !_editing) return;
+                    if (!usesNativeInputs) _jumpFocus.requestFocus();
                     _jumpController.selection = TextSelection(
                       baseOffset: 0,
                       extentOffset: _jumpController.text.length,

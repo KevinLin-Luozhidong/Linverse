@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/dictionary/pack_row.dart' show DictSpin;
 import 'package:linverse_app/dictionary/repository.dart';
+import 'package:linverse_app/platform/local_storage.dart';
+import 'package:linverse_app/platform/native_text_field.dart';
 
 const river = DictionaryEntry('river', '/ˈrɪvə/', '河流', 'The river flows.');
 
@@ -133,6 +135,39 @@ extension on WidgetTester {
 }
 
 void main() {
+  setUp(() {
+    const key = 'linverse.dictSource';
+    final storage = createLocalStorage();
+    final previous = storage.read(key);
+    storage.remove(key);
+    addTearDown(() {
+      if (previous == null) {
+        storage.remove(key);
+      } else {
+        storage.write(key, previous);
+      }
+    });
+  });
+
+  testWidgets('英文查词防抖 500ms，搜索键立即提交且取消待查任务', (tester) async {
+    final fake = FakeDictionary();
+    await tester.open(fake);
+    final input = tester.widget<NativeTextInput>(find.byType(NativeTextInput));
+    expect(input.group, 'dictionary');
+    expect(input.fieldKey, 'query');
+    expect(input.lang, 'en');
+    expect(input.nativeType, 'search');
+    expect(input.enterKeyHint, 'search');
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(fake.calls, isEmpty);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(fake.calls, [DictionarySource.online]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(fake.calls, hasLength(1));
+    expect(find.text(river.definition), findsOneWidget);
+  });
+
   testWidgets('窄屏查词中转圈、在线异常回落离线词库、离线失败和入口返回', (tester) async {
     final fake = FakeDictionary()
       ..onlineFailure = true

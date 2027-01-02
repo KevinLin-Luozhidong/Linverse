@@ -7,6 +7,7 @@ import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../api/api_client.dart' show ApiError;
 import '../platform/local_storage.dart';
+import '../platform/native_text_field.dart';
 import 'pack_row.dart';
 import 'pronunciation.dart';
 import 'repository.dart';
@@ -32,7 +33,6 @@ class DictionaryPage extends StatefulWidget {
 
 class _DictionaryPageState extends State<DictionaryPage> {
   final _query = TextEditingController();
-  final _queryFocus = FocusNode();
   bool _queryFocused = false;
 
   int _sub = 0; // 0 查词 / 1 生词本
@@ -112,9 +112,6 @@ class _DictionaryPageState extends State<DictionaryPage> {
   @override
   void initState() {
     super.initState();
-    _queryFocus.addListener(
-      () => setState(() => _queryFocused = _queryFocus.hasFocus),
-    );
     _loadVocab();
     _loadHistory();
     _loadCheckin();
@@ -155,7 +152,6 @@ class _DictionaryPageState extends State<DictionaryPage> {
   void dispose() {
     _searchTimer?.cancel();
     _query.dispose();
-    _queryFocus.dispose();
     super.dispose();
   }
 
@@ -667,16 +663,26 @@ class _DictionaryPageState extends State<DictionaryPage> {
                 left: 11,
                 child: Icon(Icons.search, size: 18, color: colors.ink3),
               ),
-              TextField(
+              NativeTextInput(
+                group: 'dictionary',
+                fieldKey: 'query',
+                label: '输入英文单词',
+                hint: '输入英文单词',
+                nativeType: 'search',
+                autocomplete: 'off',
+                enterKeyHint: 'search',
+                lang: 'en',
+                autocapitalize: 'none',
                 controller: _query,
-                focusNode: _queryFocus,
+                onFocusChange: (focused) =>
+                    setState(() => _queryFocused = focused),
                 style: TextStyle(fontSize: 16, color: colors.ink),
+                contentPadding: const EdgeInsets.fromLTRB(36, 11, 13, 11),
                 decoration: InputDecoration(
                   hintText: '输入英文单词',
                   hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
                   border: InputBorder.none,
                   isDense: true,
-                  contentPadding: const EdgeInsets.fromLTRB(36, 11, 13, 11),
                 ),
                 textInputAction: TextInputAction.search,
                 onChanged: (value) {

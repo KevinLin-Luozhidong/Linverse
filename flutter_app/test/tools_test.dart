@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/platform/image_attachment.dart';
 import 'package:linverse_app/platform/local_storage.dart';
+import 'package:linverse_app/platform/native_text_field.dart';
 import 'package:linverse_app/tools/tools_home.dart'
     show DailyQuote, MiniChip, ToolPanelIn, ToolsWorkspaceBar;
 import 'package:linverse_app/platform/platform_adapter.dart';
@@ -573,7 +574,15 @@ void main() {
     await tester.tapLabel('全部');
     expect(find.text('第二条'), findsOneWidget);
     // 搜索防抖筛选
+    final search = tester.widget<NativeTextInput>(find.byType(NativeTextInput));
+    expect(search.group, 'notes');
+    expect(search.fieldKey, 'search');
+    expect(search.nativeType, 'search');
+    expect(search.enterKeyHint, 'search');
     await tester.enterText(find.byType(TextField), '第二');
+    await tester.pump(const Duration(milliseconds: 399));
+    expect(find.text('第一条'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
     await tester.settle();
     expect(find.text('第一条'), findsNothing);
     await tester.enterText(find.byType(TextField), '');

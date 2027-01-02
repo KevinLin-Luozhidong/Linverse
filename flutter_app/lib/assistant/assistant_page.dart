@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../briefing/briefing_page.dart';
 import '../briefing/repository.dart';
 import '../platform/image_attachment.dart';
+import '../platform/native_text_field.dart';
 import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
@@ -155,6 +156,7 @@ class _AssistantPageState extends State<AssistantPage> {
       return;
     }
     FocusScope.of(context).unfocus();
+    blurNativeInputs('assistant');
     final current = draftId;
     setState(() => picking = true);
     String? problem;
@@ -359,6 +361,7 @@ class _AssistantPageState extends State<AssistantPage> {
     clearDraft();
     chat.send(question, attachment: image);
     FocusScope.of(context).unfocus();
+    blurNativeInputs('assistant');
   }
 
   Widget conversation(bool desktop, AsyncSnapshot<List<ModelOption>> models) {
@@ -379,6 +382,7 @@ class _AssistantPageState extends State<AssistantPage> {
                   tooltip: desktop && sidebar ? '收起会话栏' : '打开会话栏',
                   onPressed: () {
                     FocusScope.of(context).unfocus();
+                    blurNativeInputs('assistant');
                     if (desktop) {
                       setState(() => sidebar = !sidebar);
                     } else {
@@ -1033,6 +1037,43 @@ class _Composer extends StatelessWidget {
   final bool symbols;
   final VoidCallback toggle;
 
+  bool get _nativeFocused => nativeInputFocused('assistant', 'question');
+
+  Widget _composerBox({
+    required BorderRadius glassBorderRadius,
+    required Widget Function(ValueChanged<bool>?) builder,
+  }) {
+    if (!usesNativeInputs) {
+      return GlassInput(borderRadius: glassBorderRadius, child: builder(null));
+    }
+    return StatefulBuilder(
+      builder: (context, setState) => DecoratedBox(
+        decoration: glassInputDecoration(
+          context,
+          focused: _nativeFocused,
+          borderRadius: glassBorderRadius,
+        ),
+        child: Stack(
+          children: [
+            builder((_) => setState(() {})),
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: glassBorderRadius,
+                child: const Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: GlassInputInset(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Tokens.palette(context);
@@ -1079,7 +1120,12 @@ class _Composer extends StatelessWidget {
                 ],
               ),
             ),
-          if (symbols) SymbolKeyboard(input: input, close: toggle),
+          if (symbols)
+            SymbolKeyboard(
+              input: input,
+              close: toggle,
+              isNativeFocused: () => _nativeFocused,
+            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             spacing: 10,
@@ -1114,9 +1160,9 @@ class _Composer extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: GlassInput(
-                  borderRadius: BorderRadius.circular(26),
-                  child: Padding(
+                child: _composerBox(
+                  glassBorderRadius: BorderRadius.circular(26),
+                  builder: (onFocusChange) => Padding(
                     padding: const EdgeInsets.all(1.5),
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 5, 5, 5),
@@ -1152,13 +1198,12 @@ class _Composer extends StatelessWidget {
                             child: Focus(
                               onKeyEvent: (node, event) {
                                 if (event is KeyDownEvent &&
-                                    event.logicalKey ==
-                                        LogicalKeyboardKey.enter &&
-                                    !HardwareKeyboard.instance.isShiftPressed &&
-                                    send != null &&
-                                    (input.text.trim().isNotEmpty ||
-                                        attachment != null)) {
-                                  send!();
+                                    (event.logicalKey ==
+                                            LogicalKeyboardKey.enter ||
+                                        event.logicalKey ==
+                                            LogicalKeyboardKey.numpadEnter) &&
+                                    !HardwareKeyboard.instance.isShiftPressed) {
+                                  send?.call();
                                   return KeyEventResult.handled;
                                 }
                                 return KeyEventResult.ignored;
@@ -1167,8 +1212,17 @@ class _Composer extends StatelessWidget {
                               // （Assistant.tsx:1518）。
                               child: Opacity(
                                 opacity: chat.streaming ? .6 : 1,
-                                child: TextField(
+                                child: NativeTextInput(
+                                  group: 'assistant',
+                                  fieldKey: 'question',
+                                  label: '随时问问题',
+                                  hint: '随时问问题',
                                   controller: input,
+                                  onFocusChange: onFocusChange,
+                                  keepFocus: true,
+                                  submitOnEnter: true,
+                                  onSubmitted: (_) => send?.call(),
+                                  opacity: chat.streaming ? .6 : 1,
                                   readOnly: chat.streaming || chat.switching,
                                   minLines: 1,
                                   maxLines: 4,
@@ -1179,11 +1233,11 @@ class _Composer extends StatelessWidget {
                                   ),
                                   keyboardType: TextInputType.multiline,
                                   textInputAction: TextInputAction.newline,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
                                   decoration: InputDecoration(
                                     isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
                                     hintText: '随时问问题',
                                     hintStyle: TextStyle(color: colors.ink3),
                                     border: InputBorder.none,

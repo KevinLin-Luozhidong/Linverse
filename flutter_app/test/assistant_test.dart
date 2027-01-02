@@ -11,6 +11,7 @@ import 'package:linverse_app/assistant/repository.dart';
 import 'package:linverse_app/pdf/pdf_page.dart';
 import 'package:linverse_app/pdf/pdf_source.dart';
 import 'package:linverse_app/platform/local_storage.dart';
+import 'package:linverse_app/platform/native_text_field.dart';
 import 'package:linverse_app/platform/platform_adapter.dart';
 
 import 'fake_assistant.dart';
@@ -142,6 +143,45 @@ void main() {
     expect(fake.requests.single.webSearch, isTrue);
     await tester.label('个人中心');
     expect(fake.cancellations, 0); // 切 tab 常驻显隐，不取消流式
+  });
+
+  testWidgets('提问框拦截空回车，Shift+Enter 不发，普通回车只提交一次', (tester) async {
+    await tester.start(repository: fake);
+    final field = find.byType(TextField);
+    NativeTextInput question() =>
+        tester.widget<NativeTextInput>(find.byType(NativeTextInput));
+    expect(question().group, 'assistant');
+    expect(question().fieldKey, 'question');
+    expect(question().keepFocus, isTrue);
+    expect(question().submitOnEnter, isTrue);
+    expect(question().maxLines, 4);
+    expect(question().textInputAction, TextInputAction.newline);
+
+    await tester.enterText(field, '  ');
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isTrue);
+    question().onSubmitted!('  ');
+    expect(question().controller.text, '  ');
+    expect(fake.requests, isEmpty);
+    await tester.enterText(field, ' 提问 ');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(fake.requests, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(fake.requests.single.question, '提问');
+    expect(question().readOnly, isTrue);
+    expect(question().opacity, .6);
+    expect(question().controller.text, isEmpty);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+    fake.streams.single.add(done);
+    await tester.pumpAndSettle();
+    expect(question().readOnly, isFalse);
+    expect(question().opacity, 1);
+    await tester.enterText(field, '提交');
+    question().onSubmitted!('提交');
+    await tester.pumpAndSettle();
+    expect(fake.requests.last.question, '提交');
   });
 
   testWidgets('390 宽多行输入避开键盘，流式长文切到宽屏保持订阅', (tester) async {

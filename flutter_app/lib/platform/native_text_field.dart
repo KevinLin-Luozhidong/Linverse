@@ -384,6 +384,7 @@ class _NativeTextInputState extends State<NativeTextInput> {
       inputMode: widget.inputMode ?? _inputMode,
       enterKeyHint: widget.enterKeyHint ?? _enterKeyHint(isLast),
       nativeType: widget.nativeType ?? _nativeType,
+      lang: widget.lang,
       paddingLeft: widget.contentPadding.left,
       paddingRight: widget.contentPadding.right,
       paddingTop: widget.contentPadding.top,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../formula/formula.dart';
 import '../platform/local_storage.dart';
+import '../platform/native_text_field.dart';
 import '../profile/settings_local.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
@@ -834,6 +835,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
   List<Widget> _quiz(GlassPalette colors) {
     final exam = paper!;
     final total = exam.questions.length;
+    var answerIndex = 0;
     return [
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -894,6 +896,7 @@ class _DiagnosisPageState extends State<DiagnosisPage> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _NumericInput(
+                  fieldKey: answerIndex++ == 0 ? 'answer' : 'answer-$i',
                   colors: colors,
                   enabled: !busy,
                   initial: answers[q.questionId] ?? '',
@@ -1426,12 +1429,14 @@ class _BookChip extends StatelessWidget {
 /// 16px；focus 蓝边。占位「输入答案（如 3、0.5、1/2）」。
 class _NumericInput extends StatefulWidget {
   const _NumericInput({
+    required this.fieldKey,
     required this.colors,
     required this.enabled,
     required this.initial,
     required this.onChanged,
   });
 
+  final String fieldKey;
   final GlassPalette colors;
   final bool enabled;
   final String initial;
@@ -1443,54 +1448,74 @@ class _NumericInput extends StatefulWidget {
 
 class _NumericInputState extends State<_NumericInput> {
   late final _controller = TextEditingController(text: widget.initial);
-  final _focus = FocusNode();
+  bool _focused = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(() => setState(() {}));
-  }
+  void _onFocusChange(bool focused) => setState(() => _focused = focused);
 
   @override
   void dispose() {
     _controller.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
+    const hint = '输入答案（如 3、0.5、1/2）';
+    const padding = EdgeInsets.symmetric(vertical: 11, horizontal: 13);
+    final style = TextStyle(fontSize: 16, color: colors.ink);
+    final decoration = InputDecoration(
+      isDense: true,
+      border: InputBorder.none,
+      contentPadding: padding,
+      hintText: hint,
+      hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+    );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: _ease,
       decoration: glassInputDecoration(
         context,
-        focused: _focus.hasFocus,
+        focused: _focused,
         borderRadius: BorderRadius.circular(Tokens.radiusSm),
       ),
-      padding: EdgeInsets.all(_focus.hasFocus ? 0 : .5),
+      padding: EdgeInsets.all(_focused ? 0 : .5),
       child: Stack(
         children: [
-          TextField(
-            controller: _controller,
-            focusNode: _focus,
-            enabled: widget.enabled,
-            autocorrect: false,
-            enableSuggestions: false,
-            style: TextStyle(fontSize: 16, color: colors.ink),
-            decoration: InputDecoration(
-              isDense: true,
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(
-                vertical: 11,
-                horizontal: 13,
+          if (usesNativeInputs)
+            NativeTextInput(
+              group: 'diagnosis',
+              fieldKey: widget.fieldKey,
+              label: '输入答案',
+              hint: hint,
+              controller: _controller,
+              enabled: widget.enabled,
+              autocomplete: 'off',
+              inputMode: 'text',
+              enterKeyHint: 'done',
+              autocorrect: false,
+              spellcheck: false,
+              style: style,
+              contentPadding: padding,
+              decoration: decoration,
+              onFocusChange: _onFocusChange,
+              onChanged: widget.onChanged,
+              onSubmitted: (_) => blurNativeInputs('diagnosis'),
+            )
+          else
+            Focus(
+              canRequestFocus: false,
+              onFocusChange: _onFocusChange,
+              child: TextField(
+                controller: _controller,
+                enabled: widget.enabled,
+                autocorrect: false,
+                enableSuggestions: false,
+                style: style,
+                decoration: decoration,
+                onChanged: widget.onChanged,
               ),
-              hintText: '输入答案（如 3、0.5、1/2）',
-              hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
             ),
-            onChanged: widget.onChanged,
-          ),
           const Positioned(top: 0, left: 0, right: 0, child: GlassInputInset()),
         ],
       ),

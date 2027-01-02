@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart' show ApiError;
+import '../platform/native_text_field.dart';
 import '../platform/platform_adapter.dart';
 import '../theme/glass.dart';
-import '../theme/glass_input.dart';
 import '../theme/tokens.dart';
 import 'entry_editor.dart';
 import 'math_text.dart';
@@ -866,39 +866,36 @@ class _BookPageState extends State<BookPage> {
                 child: Stack(
                   alignment: Alignment.centerLeft,
                   children: [
-                    GlassInput(
-                      borderRadius: BorderRadius.circular(12),
-                      child: TextField(
-                        controller: search,
-                        style: TextStyle(fontSize: 16, color: colors.ink),
-                        decoration: InputDecoration(
-                          hintText: '搜索笔记',
-                          hintStyle: TextStyle(
-                            fontSize: 16,
-                            color: colors.ink3,
-                          ),
-                          filled: false,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            36,
-                            11,
-                            13,
-                            11,
-                          ),
-                          border: border(Colors.transparent),
-                          enabledBorder: border(Colors.transparent),
-                          focusedBorder: border(Colors.transparent),
-                        ),
-                        onChanged: (_) {
-                          searchTimer?.cancel();
-                          searchTimer = Timer(
-                            const Duration(milliseconds: 400),
-                            () {
-                              if (mounted) reload();
-                            },
-                          );
-                        },
+                    NativeTextInput(
+                      group: 'notes',
+                      fieldKey: 'search',
+                      label: '搜索笔记',
+                      hint: '搜索笔记',
+                      nativeType: 'search',
+                      autocomplete: 'off',
+                      enterKeyHint: 'search',
+                      glassBorderRadius: BorderRadius.circular(12),
+                      controller: search,
+                      style: TextStyle(fontSize: 16, color: colors.ink),
+                      contentPadding: const EdgeInsets.fromLTRB(36, 11, 13, 11),
+                      decoration: InputDecoration(
+                        hintText: '搜索笔记',
+                        hintStyle: TextStyle(fontSize: 16, color: colors.ink3),
+                        filled: false,
+                        isDense: true,
+                        border: border(Colors.transparent),
+                        enabledBorder: border(Colors.transparent),
+                        focusedBorder: border(Colors.transparent),
                       ),
+                      onChanged: (_) {
+                        searchTimer?.cancel();
+                        searchTimer = Timer(
+                          const Duration(milliseconds: 400),
+                          () {
+                            if (mounted) reload();
+                          },
+                        );
+                      },
                     ),
                     Padding(
                       padding: const EdgeInsets.only(left: 11),

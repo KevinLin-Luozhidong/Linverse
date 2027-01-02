@@ -230,10 +230,16 @@ TextEditingValue editSymbol(
 }
 
 class SymbolKeyboard extends StatefulWidget {
-  const SymbolKeyboard({super.key, required this.input, required this.close});
+  const SymbolKeyboard({
+    super.key,
+    required this.input,
+    required this.close,
+    this.isNativeFocused,
+  });
 
   final TextEditingController input;
   final VoidCallback close;
+  final ValueGetter<bool>? isNativeFocused;
 
   @override
   State<SymbolKeyboard> createState() => _SymbolKeyboardState();
@@ -263,6 +269,7 @@ class _SymbolKeyboardState extends State<SymbolKeyboard> {
   }
 
   bool _inputFocused() {
+    if (widget.isNativeFocused?.call() == true) return true;
     final focusContext = FocusManager.instance.primaryFocus?.context;
     final editable = focusContext
         ?.findAncestorWidgetOfExactType<EditableText>();
