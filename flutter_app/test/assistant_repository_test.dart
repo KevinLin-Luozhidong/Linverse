@@ -320,14 +320,14 @@ void main() {
     expect(transport.requests, hasLength(1));
   });
 
-  test('401 密码失效不回落', () async {
+  test('401 普通鉴权失败不回落', () async {
     final transport = _FakeTransport([
-      (_) => _json(401, {'error': 'need_site_password'}),
+      (_) => _json(401, {'error': 'unauthorized'}),
     ]);
     final repo = _repo(transport);
     final events = await repo.ask(_request()).toList();
     expect((events.single as AssistantError).failure, AssistantFailure.failed);
-    expect(repo.lastErrorMessage, '请输入访问密码');
+    expect(repo.lastErrorMessage, 'unauthorized');
     expect(transport.requests, hasLength(1));
   });
 

@@ -233,7 +233,7 @@ class UnavailableDiagnosisRepository implements DiagnosisRepository {
 }
 
 /// 真实接口错误：[message] 为原站 req() 同款可展示文案，
-/// [code] 保留后端 error code（如 need_site_password），
+/// [code] 保留后端 error code，
 /// [status] 为 HTTP 状态码（网络层失败时为 null）。
 class DiagnosisApiException implements Exception {
   const DiagnosisApiException(this.message, {this.code, this.status});
@@ -438,7 +438,7 @@ class HttpDiagnosisRepository implements DiagnosisRepository {
       throw const DiagnosisApiException('请求超时了，网络有点慢，重试一次试试');
     } catch (e) {
       // 注入的统一 HTTP 层已格式化好的错误原样透传文案/code/status
-      // （need_site_password 等靠 code 分流）；其余按原站网络层文案。
+      // （后端错误码靠 code 分流）；其余按原站网络层文案。
       final detail = _errorDetail(e);
       throw DiagnosisApiException(
         detail.message ?? '连不上后端服务，确认后端已启动',

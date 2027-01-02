@@ -9,9 +9,7 @@ import 'repository.dart';
 /// HttpClientRequest.abort() 在响应头回来后停不了读流），同时取消
 /// 响应订阅并以错误收尾输出流；取消订阅走同一路径。abort 幂等。
 /// 代价是 ask 不复用连接池，SSE 长连接本就不该占池，可接受。
-/// 注意：本站点密码 cookie 不与 HttpApiClient 的内存 jar 共享，
-/// 原生端若后端开了站点密码门，ask 会收到 need_site_password；
-/// Web 同源靠浏览器 cookie 无此问题（登记 P1）。
+/// 注意：原生端与 Web 的会话凭证由各自传输层管理，行为差异登记 P1。
 AssistantHttpTransport createAssistantHttpTransport() => (request) {
   final client = HttpClient();
   late StreamController<List<int>> out;

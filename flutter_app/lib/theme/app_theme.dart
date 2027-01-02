@@ -34,10 +34,12 @@ abstract final class AppTheme {
         backgroundColor: Colors.transparent,
       ),
       fontFamily: 'NotoSansSC',
-      // 缺字回退链（子集见 assets/fonts/build_subset.py）：
-      // IPA 音标/ℂℕℚℝℤ 走 NotoSansIPA，∁⌫ 等符号走 LinverseSymbols，
-      // 再没有的（emoji/生僻字）走系统 Roboto/emoji。
-      fontFamilyFallback: const ['NotoSansIPA', 'LinverseSymbols', 'Roboto'],
+      fontFamilyFallback: const [
+        'NotoSansSCFull',
+        'NotoSansIPA',
+        'LinverseSymbols',
+        'Roboto',
+      ],
       // 原站 .tabbar/.tab：64 高、玻璃底、无选中药丸，选中蓝+600，未选 ink3，11px
       navigationBarTheme: NavigationBarThemeData(
         height: Tokens.tabHeight,

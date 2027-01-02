@@ -10,6 +10,7 @@ import '../platform/native_auth.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
+import '../theme/glow_follow.dart';
 import '../theme/tokens.dart';
 import 'repository.dart';
 import 'validation.dart';
@@ -41,19 +42,25 @@ class AuthGlassCard extends StatelessWidget {
     required this.child,
     this.radius = 20,
     this.padding,
+    this.glowFollow = false,
   });
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry? padding;
+  final bool glowFollow;
 
   @override
   Widget build(BuildContext context) {
-    return GlassSurface(
+    final borderRadius = BorderRadius.circular(radius);
+    final surface = GlassSurface(
       tier: GlassTier.g2Pseudo,
-      borderRadius: BorderRadius.circular(radius),
+      borderRadius: borderRadius,
       padding: (padding ?? EdgeInsets.zero).add(const EdgeInsets.all(1)),
       child: child,
     );
+    return glowFollow
+        ? GlowFollow(borderRadius: borderRadius, child: surface)
+        : surface;
   }
 }
 
@@ -1271,6 +1278,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
     VoidCallback? back,
     Widget? header,
     bool bare = false,
+    bool glowFollow = false,
   }) {
     final colors = Tokens.palette(context);
     final formChildren = Column(
@@ -1327,6 +1335,7 @@ abstract class AuthState<Page extends AuthPage> extends State<Page>
                   ? formChildren
                   : AuthGlassCard(
                       padding: const EdgeInsets.all(20),
+                      glowFollow: glowFollow,
                       child: formChildren,
                     ),
             ),

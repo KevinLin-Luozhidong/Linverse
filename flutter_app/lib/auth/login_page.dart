@@ -157,5 +157,5 @@ class _LoginState extends AuthState<LoginPage> {
         linkButton('注册账号', () => open('/register')),
       ],
     ),
-  ]);
+  ], glowFollow: true);
 }

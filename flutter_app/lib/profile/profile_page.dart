@@ -274,6 +274,7 @@ class _ProfilePageState extends State<ProfilePage>
   List<ProfileBadge> _badges = const [];
   ProfileAccountState? _accountState;
   String? _statsError;
+  String? _profileError;
   bool _checkinDone = false;
   bool _checkinBusy = false;
 
@@ -521,6 +522,7 @@ class _ProfilePageState extends State<ProfilePage>
         _badges = const [];
         _accountState = null;
         _statsError = null;
+        _profileError = null;
         _checkinDone = false;
       });
       if (settings) unawaited(_loadSettings());
@@ -533,6 +535,7 @@ class _ProfilePageState extends State<ProfilePage>
       if (reload) {
         _stats = null;
         _statsError = null;
+        if (_profile == null) _profileError = null;
       }
     });
     if (settings) unawaited(_loadSettings());
@@ -545,14 +548,18 @@ class _ProfilePageState extends State<ProfilePage>
             if (!mounted) return;
             setState(() {
               _profile = profile;
+              _profileError = null;
               if (!_nameEdited) {
                 _displayName.text = profile.nickname;
                 _nameEdited = false;
               }
             });
           })
-          .catchError((Object _) {
-            // 名字保持原站兜底（主页「我」/ 设置「学习者」），不弹自创话术
+          .catchError((Object error) {
+            if (!mounted) return;
+            final message = _errText(error, '加载失败');
+            setState(() => _profileError = message);
+            _toast(message);
           }),
     );
     if (source == null) {
@@ -881,8 +888,11 @@ class _ProfilePageState extends State<ProfilePage>
       _local.setAiModel(fields.model, provider, pid);
       _local.setCurrentModel(provider, pid, manual: true);
       if (provider == 'custom') {
-        _local.setCustomName(fields.name != SettingsLocal.deriveCustomName(fields.endpoint)
-            ? fields.name : '');
+        _local.setCustomName(
+          fields.name != SettingsLocal.deriveCustomName(fields.endpoint)
+              ? fields.name
+              : '',
+        );
         _local.setCustomModelOrigin(
           SettingsLocal.customModelOriginKey(pid, fields.endpoint),
         );
@@ -916,8 +926,13 @@ class _ProfilePageState extends State<ProfilePage>
     final pid = profileId ?? _profileId;
     final fields = saved ?? _presetFromFields(_activePresetId);
     final cur = fields.id.isEmpty
-        ? CustomPreset(id: 'p${DateTime.now().microsecondsSinceEpoch}', name: fields.name,
-            model: fields.model, key: fields.key, endpoint: fields.endpoint)
+        ? CustomPreset(
+            id: 'p${DateTime.now().microsecondsSinceEpoch}',
+            name: fields.name,
+            model: fields.model,
+            key: fields.key,
+            endpoint: fields.endpoint,
+          )
         : fields;
     if (cur.name.isEmpty &&
         cur.endpoint.isEmpty &&
@@ -938,7 +953,10 @@ class _ProfilePageState extends State<ProfilePage>
 
   void _restorePreset() {
     final id = _local.activeCustomPresetId(_profileId);
-    final preset = _local.customPresets(_profileId).where((item) => item.id == id).firstOrNull;
+    final preset = _local
+        .customPresets(_profileId)
+        .where((item) => item.id == id)
+        .firstOrNull;
     _activePresetId = preset?.id ?? '';
     if (preset == null) return;
     _customName.text = preset.name;
@@ -1445,7 +1463,9 @@ class _ProfilePageState extends State<ProfilePage>
             children: [
               _meTop(pal, name, desktop),
               const SizedBox(height: 14),
-              if (_stats != null)
+              if (_profileError != null && _profile == null)
+                _loadError(pal, _profileError!)
+              else if (_stats != null)
                 _statsContent(pal, _stats!, desktop)
               else if (_statsError != null && !_signedOut)
                 _loadError(pal, _statsError!)
@@ -2584,7 +2604,13 @@ class _ProfilePageState extends State<ProfilePage>
                   enabled: !_savingAi && _providerLoaded,
                   onTap: () => _selectPreset(e),
                 ),
-              _Btn(pal: pal, label: '＋ 新增', ghost: true, enabled: !_savingAi && _providerLoaded, onTap: _newPreset),
+              _Btn(
+                pal: pal,
+                label: '＋ 新增',
+                ghost: true,
+                enabled: !_savingAi && _providerLoaded,
+                onTap: _newPreset,
+              ),
               if (_activePresetId.isNotEmpty)
                 _Btn(
                   pal: pal,
@@ -3638,7 +3664,12 @@ class _SafeNote extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
     ),
     child: DefaultTextStyle(
-      style: TextStyle(fontSize: 12, height: 1.7, color: pal.colors.ink2, fontFamily: 'NotoSansSC'),
+      style: TextStyle(
+        fontSize: 12,
+        height: 1.7,
+        color: pal.colors.ink2,
+        fontFamily: 'NotoSansSC',
+      ),
       child: child ?? Text(text ?? ''),
     ),
   );

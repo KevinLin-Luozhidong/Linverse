@@ -18,7 +18,6 @@ class ApiError implements Exception {
       return text;
     }
     return switch (code) {
-      'need_site_password' => '请先输入站点密码。',
       'session_expired' => '登录已过期，请重新登录。',
       'network_error' => '网络连接失败，请检查网络后重试。',
       'client_upgrade_required' => '请更新后再继续使用。',

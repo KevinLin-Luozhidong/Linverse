@@ -418,6 +418,31 @@ void main() {
     expect(fake.deletions.single, {'two', 'three'});
   });
 
+  testWidgets('新建会话失败不插入幽灵会话并提示', (tester) async {
+    fake.sessions.add(const ConversationSummary('one', '历史会话'));
+    await tester.start(repository: fake, width: 1024);
+    await tester.ask('先发一问');
+    fake.reject = true;
+    await tester.inPane('＋ 新会话');
+    expect(find.text('新会话创建失败，请重试'), findsOneWidget);
+    expect(fake.sessions, [const ConversationSummary('one', '历史会话')]);
+    expect(find.text('历史会话'), findsOneWidget);
+  });
+
+  testWidgets('删除会话失败保留列表和当前会话并提示', (tester) async {
+    fake.sessions.add(const ConversationSummary('one', '历史会话'));
+    await tester.start(repository: fake, width: 1024);
+    await tester.inPane('历史会话');
+    await tester.tapTarget(find.byTooltip('删除会话').first);
+    fake.reject = true;
+    await tester.inPane('确认删除');
+    expect(find.text('删除失败'), findsOneWidget);
+    expect(fake.sessions, [const ConversationSummary('one', '历史会话')]);
+    expect(find.text('历史会话'), findsOneWidget);
+    await tester.inPane('历史会话');
+    expect(find.text('历史问题'), findsOneWidget);
+  });
+
   testWidgets('抽屉新建、选择、星标、单删取消与确认、批量删除会话', (tester) async {
     fake.sessions.addAll(const [
       ConversationSummary('one', '力学'),

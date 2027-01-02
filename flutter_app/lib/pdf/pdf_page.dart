@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart' as rx;
 
@@ -43,11 +41,19 @@ class PdfPage extends StatefulWidget {
 }
 
 class _PdfPageState extends State<PdfPage> {
-  Future<Uint8List>? _loading;
+  Future<PdfOpenSource>? _loading;
   bool _downloading = false;
   String? _errorOverride;
   String _toast = '';
   int _toastTick = 0;
+
+  Future<PdfOpenSource> _open() async {
+    final source = widget.book.source;
+    if (source case final PdfUriSource uriSource) {
+      return uriSource.openUri();
+    }
+    return PdfOpenSource.bytes(await source.load());
+  }
 
   void _showToast(String message) => setState(() {
     _toast = message;
@@ -148,8 +154,8 @@ class _PdfPageState extends State<PdfPage> {
                   ),
                 ),
                 Expanded(
-                  child: FutureBuilder<Uint8List>(
-                    future: _loading ??= Future.sync(widget.book.source.load),
+                  child: FutureBuilder<PdfOpenSource>(
+                    future: _loading ??= _open(),
                     builder: (context, snapshot) {
                       if (snapshot.connectionState != ConnectionState.done) {
                         return Align(
@@ -157,8 +163,11 @@ class _PdfPageState extends State<PdfPage> {
                           child: _status(colors, '正在打开课本…'),
                         );
                       }
-                      final bytes = snapshot.data;
-                      if (bytes == null || bytes.isEmpty) {
+                      final source = snapshot.data;
+                      if (source == null ||
+                          (source.uri == null &&
+                              (source.bytes == null ||
+                                  source.bytes!.isEmpty))) {
                         return Align(
                           alignment: Alignment.topCenter,
                           child: _status(
@@ -170,7 +179,7 @@ class _PdfPageState extends State<PdfPage> {
                       }
                       return _Reader(
                         key: ObjectKey(_loading),
-                        bytes: bytes,
+                        source: source,
                         initialPage: widget.initialPage,
                         offset: widget.book.offset,
                         bookPage:
@@ -247,14 +256,14 @@ class _IconBtnState extends State<_IconBtn> {
 class _Reader extends StatefulWidget {
   const _Reader({
     super.key,
-    required this.bytes,
+    required this.source,
     required this.initialPage,
     required this.offset,
     required this.bookPage,
     required this.lastBookPage,
     required this.status,
   });
-  final Uint8List bytes;
+  final PdfOpenSource source;
   final int initialPage;
   final int offset;
   final int bookPage;
@@ -316,54 +325,65 @@ class _ReaderState extends State<_Reader> {
       colors.blue.withValues(alpha: .09),
       colors.bg,
     );
-    final viewer = rx.PdfViewer.data(
-      widget.bytes,
-      sourceName: _sourceName,
-      controller: _controller,
-      initialPageNumber: widget.initialPage < 1 ? 1 : widget.initialPage,
-      params: rx.PdfViewerParams(
-        backgroundColor: scrollBg,
-        // 页宽贴合容器、页距 8、无侧边距（原站 PAD_Y/GAP 均为 8，
-        // pdfrx margin 四边统一，取 0 保页宽，上下留白差 8px 登记 P1）
-        layoutStrategy: const rx.SequentialPagesLayout(
-          spacing: 8,
-          margin: 0,
-          fitMode: rx.PdfFitMode.fill,
-        ),
-        // .pdf-page-slot shadow 0 1px 5px rgba(0,0,0,.25)
-        pageDropShadow: const BoxShadow(
-          color: Color.fromRGBO(0, 0, 0, .25),
-          offset: Offset(0, 1),
-          blurRadius: 5,
-        ),
-        loadingBannerBuilder: (_, _, _) => widget.status('正在打开课本…'),
-        errorBannerBuilder: (_, _, _, _) => widget.status('课本打不开：加载失败'),
-        viewerOverlayBuilder: (_, _, _) => [
-          if (_total > 1)
-            rx.PdfViewerScrollThumb(
-              controller: _controller,
-              thumbSize: const Size(34, 56),
-              margin: 2,
-              thumbBuilder: (_, size, pageNumber, _) =>
-                  _Thumb(label: _pageLabel),
-            ),
-        ],
-        onViewerReady: (document, controller) {
-          if (!mounted) return;
-          setState(() {
-            _total = document.pages.length;
-            _page =
-                controller.pageNumber ??
-                widget.initialPage.clamp(1, _total == 0 ? 1 : _total);
-          });
-        },
-        onPageChanged: (number) {
-          if (mounted && number != null && number != _page) {
-            setState(() => _page = number);
-          }
-        },
+    final params = rx.PdfViewerParams(
+      backgroundColor: scrollBg,
+      // 页宽贴合容器、页距 8、无侧边距（原站 PAD_Y/GAP 均为 8，
+      // pdfrx margin 四边统一，取 0 保页宽，上下留白差 8px 登记 P1）
+      layoutStrategy: const rx.SequentialPagesLayout(
+        spacing: 8,
+        margin: 0,
+        fitMode: rx.PdfFitMode.fill,
       ),
+      // .pdf-page-slot shadow 0 1px 5px rgba(0,0,0,.25)
+      pageDropShadow: const BoxShadow(
+        color: Color.fromRGBO(0, 0, 0, .25),
+        offset: Offset(0, 1),
+        blurRadius: 5,
+      ),
+      loadingBannerBuilder: (_, _, _) => widget.status('正在打开课本…'),
+      errorBannerBuilder: (_, _, _, _) => widget.status('课本打不开：加载失败'),
+      viewerOverlayBuilder: (_, _, _) => [
+        if (_total > 1)
+          rx.PdfViewerScrollThumb(
+            controller: _controller,
+            thumbSize: const Size(34, 56),
+            margin: 2,
+            thumbBuilder: (_, size, pageNumber, _) => _Thumb(label: _pageLabel),
+          ),
+      ],
+      onViewerReady: (document, controller) {
+        if (!mounted) return;
+        setState(() {
+          _total = document.pages.length;
+          _page =
+              controller.pageNumber ??
+              widget.initialPage.clamp(1, _total == 0 ? 1 : _total);
+        });
+      },
+      onPageChanged: (number) {
+        if (mounted && number != null && number != _page) {
+          setState(() => _page = number);
+        }
+      },
     );
+    final uri = widget.source.uri;
+    final viewer = uri != null
+        ? rx.PdfViewer.uri(
+            uri,
+            headers: widget.source.headers,
+            preferRangeAccess: widget.source.preferRangeAccess,
+            withCredentials: true,
+            controller: _controller,
+            initialPageNumber: widget.initialPage < 1 ? 1 : widget.initialPage,
+            params: params,
+          )
+        : rx.PdfViewer.data(
+            widget.source.bytes!,
+            sourceName: _sourceName,
+            controller: _controller,
+            initialPageNumber: widget.initialPage < 1 ? 1 : widget.initialPage,
+            params: params,
+          );
     return Column(
       children: [
         Expanded(

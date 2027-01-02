@@ -26,25 +26,15 @@ flutter:
   assets:
     - assets/covers/
     - assets/board/
-  # 内置字体子集（重建/验证：assets/fonts/build_subset.py，离线不依赖 CDN）：
-  # Web CanvasKit 无系统字体回退时缺字画黄色下划线，界面靠这三套出字。
-  # NotoSansSC：lib 文案+GB2312 一级二级全部汉字+常用符号（动态文本不撞缺字）；
-  # NotoSansIPA：CJK 字体没有的 IPA 音标全集（词典音标）+ℂℕℚℝℤ 等；
-  # LinverseSymbols：前两套都没有的 ∁⌫ 等技术/数学符号。
-  # app_theme.dart 里三套按此顺序做 fontFamilyFallback 链；emoji 走系统回退。
+    - assets/fonts/NotoSansSC-Regular.woff2
+    - assets/fonts/NotoSansSC-Bold.woff2
+    - assets/fonts/NotoSansIPA-Regular.woff2
+    - assets/fonts/NotoSansIPA-Bold.woff2
+    - assets/fonts/LinverseSymbols-Regular.woff2
+    - assets/fonts/LinverseSymbols-Bold.woff2
   fonts:
     - family: NotoSansSC
       fonts:
-        - asset: assets/fonts/NotoSansSC-Regular.woff2
-        - asset: assets/fonts/NotoSansSC-Bold.woff2
-          weight: 700
-    - family: NotoSansIPA
-      fonts:
-        - asset: assets/fonts/NotoSansIPA-Regular.woff2
-        - asset: assets/fonts/NotoSansIPA-Bold.woff2
-          weight: 700
-    - family: LinverseSymbols
-      fonts:
-        - asset: assets/fonts/LinverseSymbols-Regular.woff2
-        - asset: assets/fonts/LinverseSymbols-Bold.woff2
+        - asset: assets/fonts/NotoSansSC-UI-Regular.woff2
+        - asset: assets/fonts/NotoSansSC-UI-Bold.woff2
           weight: 700

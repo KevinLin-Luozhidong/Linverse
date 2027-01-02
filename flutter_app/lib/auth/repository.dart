@@ -162,25 +162,6 @@ class InMemoryProfileSessionStore implements ProfileSessionStore {
   }
 }
 
-/// 站点门本机缓存：原站 localStorage 的 linverse.sitePwSet。
-/// true=后端设过访问密码，false=没设过，null=没记过。
-abstract interface class SiteGateCache {
-  Future<bool?> readPasswordSet();
-  Future<void> writePasswordSet(bool passwordSet);
-}
-
-class InMemorySiteGateCache implements SiteGateCache {
-  bool? _passwordSet;
-
-  @override
-  Future<bool?> readPasswordSet() async => _passwordSet;
-
-  @override
-  Future<void> writePasswordSet(bool passwordSet) async {
-    _passwordSet = passwordSet;
-  }
-}
-
 /// 数据 API 会话（旧 profiles 键名，兼容已有登录态）。
 ProfileSessionStore createProfileSessionStore() => platform.createStore();
 
@@ -247,19 +228,15 @@ Future<Map<String, String>> profileAuthHeaders(
   return {'x-profile-id': session.profileId, 'x-profile-token': session.token};
 }
 
-/// 站点门的失败：文案逐字透传后端（原站 api.ts 的 req
+/// 数据 profile 请求失败：文案逐字透传后端（原站 api.ts 的 req
 /// 取 body.message，没有就取 body.error 本身），不套未来邮箱规格的
 /// AuthFailure 通用文案。code 保留后端 error 字段供状态分流。
-class GateFailure implements Exception {
-  const GateFailure(this.message, {this.code, this.statusCode});
+class DataProfileFailure implements Exception {
+  const DataProfileFailure(this.message, {this.code, this.statusCode});
 
   final String message;
   final String? code;
   final int? statusCode;
-
-  /// 后端 401 need_site_password：原站统一抛「请输入访问密码」
-  /// 并通知 App 弹访问密码门（api.ts needSitePasswordError）。
-  bool get needSitePassword => code == 'need_site_password';
 
   /// 新建账号被注册总闸关掉（后端 403，error 就是这句文案）。
   bool get signupClosed => message == '站长暂未开放新账号注册';
@@ -268,24 +245,17 @@ class GateFailure implements Exception {
   String toString() => message;
 }
 
-typedef SiteStatus = ({bool passwordSet, bool authed});
-
-/// 站点门 + 数据会话校验用到的后端接口。正常账号登录/注册/找回
+/// 数据 profile + 会话校验用到的后端接口。正常账号登录/注册/找回
 /// 走邮箱账号仓储（email_repository.dart），不在这里。
-abstract interface class SiteGateRepository {
+abstract interface class DataProfileRepository {
   ProfileSessionStore get sessionStore;
-  Future<SiteStatus> siteStatus();
-  Future<void> siteVerify(String password);
-
-  /// 正常账号登录后为数据 API 开通一份数据会话（过渡残留：
-  /// 数据接口还不认邮箱会话 token，只能先建 profiles 数据账号）。
   Future<Account> provisionDataProfile(String name);
-  Future<List<Account>> listProfilesForGate();
+  Future<List<Account>> listProfiles();
 }
 
-/// 站点门仓储：只管访问密码门与数据会话，不再提供账号 ID 登录、
-/// 认领或恢复。正常账号系统见 EmailAuthRepository。
-class HttpAuthRepository implements SiteGateRepository {
+/// 数据 profile 仓储：只管数据会话，不提供账号 ID 登录、认领或恢复。
+/// 正常账号系统见 EmailAuthRepository。
+class HttpAuthRepository implements DataProfileRepository {
   HttpAuthRepository(this.client, {ProfileSessionStore? sessionStore})
     : sessionStore = sessionStore ?? createProfileSessionStore();
 
@@ -294,28 +264,20 @@ class HttpAuthRepository implements SiteGateRepository {
   final ProfileSessionStore sessionStore;
   static final _digits = RegExp(r'^[0-9]+$');
 
-  /// 站点门专用：错误文案逐字透传后端。need_site_password 统一
-  /// 「请输入访问密码」；其余取后端 message，没有取 error 本身；
+  /// 错误文案逐字透传后端：取后端 message，没有取 error 本身；
   /// 断网「连不上后端服务，确认后端已启动」。
-  Future<T> _gateRun<T>(Future<T> Function() operation) async {
+  Future<T> _run<T>(Future<T> Function() operation) async {
     try {
       return await operation();
     } on HttpApiError catch (error) {
-      if (error.statusCode == 401 && error.code == 'need_site_password') {
-        throw GateFailure(
-          '请输入访问密码',
-          code: error.code,
-          statusCode: error.statusCode,
-        );
-      }
       final message = error.message?.trim();
-      throw GateFailure(
+      throw DataProfileFailure(
         message != null && message.isNotEmpty ? message : error.code,
         code: error.code,
         statusCode: error.statusCode,
       );
     } on ApiError catch (error) {
-      throw GateFailure(
+      throw DataProfileFailure(
         error.code == 'network_error'
             ? '连不上后端服务，确认后端已启动'
             : (error.message ?? '请求失败'),
@@ -324,27 +286,7 @@ class HttpAuthRepository implements SiteGateRepository {
     }
   }
 
-  /// GET /site/status：有没有设访问密码 + 本次请求带没带有效凭证
-  /// （凭证是服务端种的 httpOnly cookie，传输层自动携带）。
-  @override
-  Future<SiteStatus> siteStatus() => _gateRun(() async {
-    final data = await client.get('/site/status');
-    if (data case {
-      'passwordSet': final bool passwordSet,
-      'authed': final bool authed,
-    }) {
-      return (passwordSet: passwordSet, authed: authed);
-    }
-    throw const GateFailure('请求失败');
-  });
-
-  /// POST /site/verify：成功后服务端把凭证种成 httpOnly cookie。
-  @override
-  Future<void> siteVerify(String password) => _gateRun(() async {
-    await client.post('/site/verify', body: {'password': password});
-  });
-
-  Account _gateAccount(Object? data) {
+  Account _account(Object? data) {
     if (data case {'id': final id} when _digits.hasMatch('$id')) {
       final name = data['name'];
       return (
@@ -353,28 +295,27 @@ class HttpAuthRepository implements SiteGateRepository {
         nickname: name is String ? name : null,
       );
     }
-    throw const GateFailure('请求失败');
+    throw const DataProfileFailure('请求失败');
   }
 
-  /// POST /profiles：正常账号登录后开通数据会话（过渡残留，见
-  /// [SiteGateRepository.provisionDataProfile]）。注册总闸关掉时
+  /// POST /profiles：正常账号登录后开通数据会话。注册总闸关掉时
   /// 后端 403「站长暂未开放新账号注册」。
   @override
-  Future<Account> provisionDataProfile(String name) => _gateRun(() async {
+  Future<Account> provisionDataProfile(String name) => _run(() async {
     final data = await client.post('/profiles', body: {'name': name});
-    final account = _gateAccount(data);
+    final account = _account(data);
     if (data case {'authToken': final String token} when token.isNotEmpty) {
       await sessionStore.write(account.username, token);
       return account;
     }
-    throw const GateFailure('请求失败');
+    throw const DataProfileFailure('请求失败');
   });
 
   /// GET /profiles：只返回当前已认证数据账号（后端不枚举其他账号）。
   @override
-  Future<List<Account>> listProfilesForGate() => _gateRun(() async {
+  Future<List<Account>> listProfiles() => _run(() async {
     final data = await client.get('/profiles');
-    if (data is List) return [for (final item in data) _gateAccount(item)];
-    throw const GateFailure('请求失败');
+    if (data is List) return [for (final item in data) _account(item)];
+    throw const DataProfileFailure('请求失败');
   });
 }

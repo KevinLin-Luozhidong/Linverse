@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'theme/deferred_fonts.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,4 +17,7 @@ Future<void> main() async {
     debugPrint('会话预热失败，后续请求将现读 store: $error');
   }
   runApp(wiring.app());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(DeferredFonts().load());
+  });
 }

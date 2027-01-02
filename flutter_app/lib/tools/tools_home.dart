@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart' show ApiError;
 import '../platform/local_storage.dart';
 import '../theme/glass.dart';
+import '../theme/glow_follow.dart';
 import '../theme/tokens.dart';
 
 /// 学习工具三页共用的原站数值（frontend/src/styles.css 逐项抄）。
@@ -1202,77 +1203,80 @@ class _ToolsHomeState extends State<ToolsHome> {
         onTap: () => open(tool),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minHeight),
-          child: GlassSurface(
-            tier: GlassTier.g2,
-            edgeLight: true,
+          child: GlowFollow(
             borderRadius: BorderRadius.circular(28),
-            padding:
-                const EdgeInsets.fromLTRB(24, 30, 24, 26) +
-                const EdgeInsets.all(1),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: tool.gradient,
+            child: GlassSurface(
+              tier: GlassTier.g2,
+              edgeLight: true,
+              borderRadius: BorderRadius.circular(28),
+              padding:
+                  const EdgeInsets.fromLTRB(24, 30, 24, 26) +
+                  const EdgeInsets.all(1),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  // .sq-icon 64x64 r20 渐变 + 白色线条图标 30，margin-bottom: auto
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: tool.gradient,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                    borderRadius: BorderRadius.circular(20),
+                    child: Center(
+                      child: LineIcon(tool.icon, size: 30, color: Colors.white),
+                    ),
                   ),
-                  child: Center(
-                    child: LineIcon(tool.icon, size: 30, color: Colors.white),
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 24, bottom: 8),
+                    child: Text(
+                      tool.name,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: colors.ink,
+                        height: 1.2,
+                      ),
+                    ),
                   ),
-                ),
-                const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.only(top: 24, bottom: 8),
-                  child: Text(
-                    tool.name,
+                  Text(
+                    tool.desc,
                     style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: colors.ink,
-                      height: 1.2,
+                      fontSize: 14,
+                      color: colors.ink2,
+                      height: 1.7,
                     ),
                   ),
-                ),
-                Text(
-                  tool.desc,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: colors.ink2,
-                    height: 1.7,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        countText(tool.id),
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          countText(tool.id),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: colors.blueDeep,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        LineIcon(
+                          LineIconName.chev,
+                          size: 16,
                           color: colors.blueDeep,
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      LineIcon(
-                        LineIconName.chev,
-                        size: 16,
-                        color: colors.blueDeep,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

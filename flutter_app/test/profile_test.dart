@@ -56,6 +56,7 @@ class FakeProfileRepository
     implements ProfileRepository, ProfileStatsRepository, SettingsRepository {
   FakeProfileRepository({
     this.failOnCall,
+    this.profileFailOnCall,
     this.favorites = const [],
     this.session,
   });
@@ -64,6 +65,7 @@ class FakeProfileRepository
 
   /// 第几次 loadStats 失败（原站统计加载失败态）。
   final int? failOnCall;
+  final int? profileFailOnCall;
   final List<AssistantFavorite> favorites;
   int calls = 0;
   int statsCalls = 0;
@@ -81,6 +83,7 @@ class FakeProfileRepository
   @override
   Future<Profile> load() async {
     calls++;
+    if (calls == profileFailOnCall) throw StateError('网络连接失败');
     return Profile(
       nickname: '小林',
       username: session?.account?.username ?? 'lin',
@@ -506,6 +509,18 @@ void main() {
     expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
     expect(repository.statsCalls, 3);
+    expect(find.text('小林'), findsWidgets);
+    expect(find.text('连续打卡'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets('个人资料加载失败显示重试，第二次成功恢复内容', (tester) async {
+    final repository = FakeProfileRepository(profileFailOnCall: 1);
+    await tester.openProfile(repository, width: 390);
+    expect(find.textContaining('加载失败：'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    await tester.selectLabel('重试');
+    expect(repository.calls, 2);
     expect(find.text('小林'), findsWidgets);
     expect(find.text('连续打卡'), findsOneWidget);
     expect(find.text('重试'), findsNothing);

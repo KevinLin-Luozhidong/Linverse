@@ -4,6 +4,28 @@ abstract interface class PdfSource {
   Future<Uint8List> load();
 }
 
+class PdfOpenSource {
+  const PdfOpenSource.bytes(this.bytes)
+    : uri = null,
+      headers = null,
+      preferRangeAccess = false;
+
+  const PdfOpenSource.uri(
+    this.uri, {
+    this.headers = const {},
+    this.preferRangeAccess = true,
+  }) : bytes = null;
+
+  final Uint8List? bytes;
+  final Uri? uri;
+  final Map<String, String>? headers;
+  final bool preferRangeAccess;
+}
+
+abstract interface class PdfUriSource {
+  Future<PdfOpenSource> openUri();
+}
+
 class PdfBytes implements PdfSource {
   const PdfBytes(this.bytes);
   final Uint8List bytes;

@@ -51,19 +51,27 @@ class UnavailableKbRepository implements KbRepository {
 /// 原书 PDF 数据源：GET /api/kb/pdf?book=（原站 kbPdfUrl 同口径，
 /// 后端代理 Supabase 私有桶，带账号头；Range 在线查阅不计下载限额，
 /// 这里整本拉取供 pdfrx 打开）。
-class HttpPdfSource implements PdfSource {
+class HttpPdfSource implements PdfSource, PdfUriSource {
   HttpPdfSource(this.client, this.book);
 
   final HttpApiClient client;
   final String book;
 
+  String get _path => '/kb/pdf?book=${Uri.encodeQueryComponent(book)}';
+
+  Uri get uri => client.resolveUri(_path);
+
+  @override
+  Future<PdfOpenSource> openUri() async => PdfOpenSource.uri(
+    uri,
+    headers: await client.headersForRequest(accept: 'application/pdf'),
+  );
+
   @override
   // 带 Range 查阅：后端只对 download=1/无 Range 整本计数，
   // bytes=0- 整本返回但不扣下载限额（原站 pdf.js Range 同口径）。
-  Future<Uint8List> load() => client.getBytes(
-    '/kb/pdf?book=${Uri.encodeQueryComponent(book)}',
-    headers: const {'Range': 'bytes=0-'},
-  );
+  Future<Uint8List> load() =>
+      client.getBytes(_path, headers: const {'Range': 'bytes=0-'});
 }
 
 /// 真实知识库仓储：GET /api/kb/books 拿已入库书名，顺序按后端返回

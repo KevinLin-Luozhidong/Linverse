@@ -87,6 +87,44 @@ List<int> webp(String chunk, List<int> payload) => [
 ];
 
 void main() {
+  test('图片入口接受 HEIC/HEIF 的 MIME 与空 MIME 扩展名', () {
+    expect(
+      ImageAttachment.acceptsSelection('photo.heic', mimeType: 'image/heic'),
+      isTrue,
+    );
+    expect(
+      ImageAttachment.acceptsSelection('photo.heif', mimeType: 'image/heif'),
+      isTrue,
+    );
+    expect(ImageAttachment.acceptsSelection('photo.heic'), isTrue);
+    expect(ImageAttachment.acceptsSelection('photo.heif'), isTrue);
+    expect(
+      ImageAttachment.acceptsSelection('photo.tiff', mimeType: 'image/tiff'),
+      isFalse,
+    );
+  });
+
+  test('HEIC 提示可以进入裁剪链路，未知格式仍明确拒绝', () {
+    final heic = ImageAttachment.fromFile((
+      name: 'photo.heic',
+      bytes: Uint8List.fromList([1, 2, 3]),
+    ), mimeType: 'image/heic');
+    expect(heic.mimeType, 'image/heic');
+    expect(
+      () => ImageAttachment.fromFile((
+        name: 'photo.tiff',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      )),
+      throwsA(
+        isA<ImageProblem>().having(
+          (problem) => problem.message,
+          'message',
+          contains('HEIC'),
+        ),
+      ),
+    );
+  });
+
   test('按文件头识别四类，拒绝空文件、伪装和超限，允许刚好 5 MB', () {
     expect(parse(jpeg(8192)).mimeType, 'image/jpeg');
     expect(parse([...'GIF89a'.codeUnits, 1, 0, 1, 0]).mimeType, 'image/gif');

@@ -20,6 +20,39 @@ class ImageAttachment {
   static const maxPixels = 16000000;
   static const _invalid = ImageProblem('这张图打不开，请换一张。');
 
+  static const acceptedMimeTypes = {
+    'image/jpeg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+    'image/heic',
+    'image/heif',
+  };
+
+  static const acceptedExtensions = {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.heic',
+    '.heif',
+  };
+
+  static String? _extension(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot < 0 ? null : name.substring(dot).toLowerCase();
+  }
+
+  static bool acceptsSelection(String name, {String? mimeType}) {
+    final mime = mimeType?.trim().toLowerCase() ?? '';
+    if (mime.isNotEmpty) return acceptedMimeTypes.contains(mime);
+    return acceptedExtensions.contains(_extension(name));
+  }
+
+  static String get acceptAttribute =>
+      '${acceptedMimeTypes.join(',')},${acceptedExtensions.join(',')}';
+
   static void checkDimensions(int width, int height) {
     if (width <= 0 || height <= 0) throw _invalid;
     if (width > maxSide || height > maxSide || width * height > maxPixels) {
@@ -107,7 +140,7 @@ class ImageAttachment {
     }
   }
 
-  factory ImageAttachment.fromFile(PickedFile file) {
+  factory ImageAttachment.fromFile(PickedFile file, {String? mimeType}) {
     final bytes = file.bytes;
     checkSize(bytes.length);
     bool matches(List<int> signature, [int offset = 0]) =>
@@ -130,7 +163,19 @@ class ImageAttachment {
         );
       }
     }
-    throw const ImageProblem('请选择 JPEG、PNG、GIF 或 WebP 图片。');
+    final hintedMime = mimeType?.trim().toLowerCase() ?? '';
+    if (hintedMime == 'image/heic' ||
+        hintedMime == 'image/heif' ||
+        (hintedMime.isEmpty &&
+            const {'.heic', '.heif'}.contains(_extension(file.name)))) {
+      return ImageAttachment._(
+        file.name,
+        bytes.asUnmodifiableView(),
+        hintedMime.isEmpty ? 'image/heic' : hintedMime,
+        null,
+      );
+    }
+    throw const ImageProblem('请选择 JPEG、PNG、GIF、WebP、HEIC 或 HEIF 图片。');
   }
 
   ImageAttachment withPreview(Uint8List thumbnail) =>

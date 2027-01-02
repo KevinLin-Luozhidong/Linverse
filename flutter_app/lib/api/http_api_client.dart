@@ -97,6 +97,17 @@ class HttpApiClient implements ApiClient {
     throw _error(response);
   }
 
+  Future<Map<String, String>> headersForRequest({
+    String accept = 'application/json',
+    Map<String, String> extraHeaders = const {},
+  }) async {
+    return {
+      'Accept': accept,
+      ...extraHeaders,
+      ...?await headersProvider?.call(),
+    };
+  }
+
   /// 站点根静态文件（离线词典包 ecdict.v2.json 在站点根，不在 /api 下）。
   Future<Uint8List> getSiteBytes(
     String path, {
@@ -171,9 +182,7 @@ class HttpApiClient implements ApiClient {
     final code = data is Map ? data['error'] : null;
     final message = data is Map ? data['message'] : null;
     return HttpApiError(
-      code is String && code.isNotEmpty
-          ? code
-          : 'http_${response.statusCode}',
+      code is String && code.isNotEmpty ? code : 'http_${response.statusCode}',
       message: message is String ? message : null,
       statusCode: response.statusCode,
     );
@@ -239,7 +248,13 @@ class HttpApiClient implements ApiClient {
     Map<String, String> headers = const {},
   }) async {
     return _decode(
-      await _send(path, method: method, body: body, timeout: timeout, extraHeaders: headers),
+      await _send(
+        path,
+        method: method,
+        body: body,
+        timeout: timeout,
+        extraHeaders: headers,
+      ),
     );
   }
 

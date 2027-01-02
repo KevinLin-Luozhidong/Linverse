@@ -188,7 +188,7 @@ void main() {
     expect(jsonDecode(fake.calls.last.body!)['known'], isFalse);
   });
 
-  test('知识库：后端书名保留、白名单带 PDF 字节源', () async {
+  test('知识库：PDF 打开使用同源 Range 数据源而不是整本 load', () async {
     final repo = HttpKbRepository(client);
     fake.reply({
       'books': [
@@ -201,10 +201,13 @@ void main() {
     expect(books.first.pages, 259);
     expect(books.last.title, '不存在的书');
     expect(books.last.pages, 0);
-    fake.reply([37, 80, 68, 70]); // %PDF
-    final bytes = await books.first.source.load();
-    expect(bytes, [37, 80, 68, 70]);
-    expect(fake.calls.last.uri, contains('/api/kb/pdf?book='));
+    final source = books.first.source as HttpPdfSource;
+    final opened = await source.openUri();
+    expect(opened.uri.toString(), contains('/api/kb/pdf?book='));
+    expect(opened.preferRangeAccess, isTrue);
+    expect(opened.headers?['x-profile-id'], '7');
+    expect(opened.headers?['x-profile-token'], 'tok');
+    expect(fake.calls, hasLength(1));
   });
 
   test('早报：最新一期与汕头看板映射、无数据回 null', () async {

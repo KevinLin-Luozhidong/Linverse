@@ -91,7 +91,7 @@ void main() {
       accountSessionStore: InMemoryProfileSessionStore(),
       transport: transport,
     );
-    expect(await wiring.siteGate.validateAccount!(), isFalse);
+    expect(await wiring.session.validateAccount!(), isFalse);
     expect(await data.read(), isNull);
     await wiring.authRepository.loginWithPassword((
       kind: IdentifierKind.username,
@@ -112,13 +112,13 @@ void main() {
     await data.write('9', 'email:old');
     await account.write('Alice_1', 'tok-account');
     final wiring = createProductionWiring(sessionStore: data, accountSessionStore: account, transport: transport);
-    expect(await wiring.siteGate.validateAccount!(), isTrue);
+    expect(await wiring.session.validateAccount!(), isTrue);
     expect(await data.read(), (profileId: '7', token: 'email:tok-account'));
     transport.expired = true;
-    expect(await wiring.siteGate.validateAccount!(), isFalse);
+    expect(await wiring.session.validateAccount!(), isFalse);
     expect(await account.read(), isNull);
     expect(await data.read(), isNull);
-    expect(wiring.siteGate.needsLogin, isTrue);
+    expect(wiring.session.needsLogin, isTrue);
   });
 
   test('改密、换绑和清空后回登录页并清双会话', () async {
@@ -135,7 +135,7 @@ void main() {
       } else {
         await wiring.profileRepository.clearSession();
       }
-      expect(wiring.siteGate.needsLogin, isTrue);
+      expect(wiring.session.needsLogin, isTrue);
       expect(await data.read(), isNull);
       expect(await account.read(), isNull);
     }
@@ -221,7 +221,7 @@ void main() {
 
     // 登出清共用 store，助手快照同步失效，再问也不发请求。
     await wiring.authRepository.logout(allDevices: false);
-    expect(wiring.siteGate.needsLogin, isTrue);
+    expect(wiring.session.needsLogin, isTrue);
     expect(wiring.store.profileId, isNull);
     expect(wiring.store.authHeaders, isEmpty);
     final afterLogout = await wiring.assistantRepository

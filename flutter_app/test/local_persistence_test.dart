@@ -5,12 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/assistant/local_store_memory.dart'
     as assistant_store;
 import 'package:linverse_app/auth/session_store_memory.dart' as session_store;
-import 'package:linverse_app/auth/site_gate_cache_memory.dart' as gate_cache;
 import 'package:linverse_app/kb/recent_store_stub.dart' as recent_store;
 import 'package:linverse_app/platform/local_storage_file.dart';
 
 /// 原生端文件持久化：写→新实例读回（模拟关应用重开）、损坏容错、
-/// 各适配层（会话/收藏/最近阅读/站点门）同表同键、目录候选逻辑。
+/// 各适配层（会话/收藏/最近阅读）同表同键、目录候选逻辑。
 void main() {
   late Directory dir;
 
@@ -121,13 +120,12 @@ void main() {
       expect((await account.read())?.token, 'tok-account');
     });
 
-    test('收藏/最近阅读/站点门写后新实例读回，键名与原站一致', () async {
+    test('收藏/最近阅读写后新实例读回，键名与原站一致', () async {
       final storage = FileLocalStorage(dir);
       await assistant_store
           .createStore(storage)
           .write('linverse.favs.42', '[{"id":1}]');
       await recent_store.createStore(storage).save(['数学', '物理']);
-      await gate_cache.createSiteGateCache(storage).writePasswordSet(true);
 
       final fresh = FileLocalStorage(dir);
       expect(
@@ -135,21 +133,8 @@ void main() {
         '[{"id":1}]',
       );
       expect(await recent_store.createStore(fresh).load(), ['数学', '物理']);
-      expect(
-        await gate_cache.createSiteGateCache(fresh).readPasswordSet(),
-        isTrue,
-      );
       // 底层键名逐字核对（与原站 localStorage 同名）。
       expect(fresh.read('linverse.kb.recent'), '["数学","物理"]');
-      expect(fresh.read('linverse.sitePwSet'), '1');
-    });
-
-    test('站点门没记过返回 null，记过没设密码返回 false', () async {
-      final cache = gate_cache.createSiteGateCache(FileLocalStorage(dir));
-      expect(await cache.readPasswordSet(), isNull);
-      await cache.writePasswordSet(false);
-      final fresh = gate_cache.createSiteGateCache(FileLocalStorage(dir));
-      expect(await fresh.readPasswordSet(), isFalse);
     });
   });
 

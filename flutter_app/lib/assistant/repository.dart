@@ -188,7 +188,6 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
     this.aiKeyFor,
     this.modelNameFor,
     this.searchKey,
-    this.onSiteLocked,
     this.onSessionExpired,
     this.timeout = const Duration(seconds: 360),
     this.idleTimeout = const Duration(seconds: 45),
@@ -229,9 +228,6 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
   final String? Function(String modelId)? modelNameFor;
   final String? Function()? searchKey;
 
-  /// ask/upload 回 need_site_password 时通知宿主弹访问密码门
-  /// （原站 api.ts linverse:site-locked）。
-  final void Function()? onSiteLocked;
   final Future<void> Function(String?)? onSessionExpired;
 
   /// 单次请求总上限（上传、流式、回落各自计时）。旧值 120 秒与
@@ -857,14 +853,14 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       final json = _tryJson(bytes);
       if (status == 401) {
         final code = json?['error'];
-        if (code == 'need_site_password') onSiteLocked?.call();
         if (code == 'need_profile_auth') {
           await onSessionExpired?.call(sessionToken);
         }
+        final message = json?['message'];
         throw _AskFailure(
-          code == 'need_site_password'
-              ? '请输入访问密码'
-              : (json?['message'] as String?) ?? '账号验证失败，请重新登录',
+          message is String && message.isNotEmpty
+              ? message
+              : '账号验证失败，请重新登录',
           auth: true,
         );
       }
@@ -987,10 +983,6 @@ class HttpAssistantRepository extends UnavailableAssistantRepository {
       final code = json?['error'];
       if (status == 401 && code == 'need_profile_auth') {
         unawaited(onSessionExpired?.call(sessionToken));
-      }
-      if (status == 401 && code == 'need_site_password') {
-        onSiteLocked?.call();
-        return const _AskFailure('请输入访问密码', auth: true);
       }
       final message = json?['message'];
       final text = message is String && message.isNotEmpty

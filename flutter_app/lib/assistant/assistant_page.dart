@@ -12,6 +12,7 @@ import '../platform/platform_adapter.dart';
 import '../theme/press_scale.dart';
 import '../theme/glass.dart';
 import '../theme/glass_input.dart';
+import '../theme/glow_follow.dart';
 import '../theme/tokens.dart';
 import 'answer_card.dart';
 import 'controller.dart';
@@ -825,50 +826,53 @@ class _Welcome extends StatelessWidget {
     return Expanded(
       child: PressScale(
         scale: .97,
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: radius,
-            border: Border.all(color: colors.line),
-            boxShadow: const [
-              BoxShadow(
-                offset: Offset(0, 4),
-                blurRadius: 14,
-                color: Color.fromRGBO(31, 64, 140, .08),
-              ),
-            ],
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
+        child: GlowFollow(
+          borderRadius: radius,
+          child: Container(
+            decoration: BoxDecoration(
+              color: colors.card,
               borderRadius: radius,
-              onTap: () => suggest(item.question),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        gradient: Tokens.gradient140(item.gradient),
+              border: Border.all(color: colors.line),
+              boxShadow: const [
+                BoxShadow(
+                  offset: Offset(0, 4),
+                  blurRadius: 14,
+                  color: Color.fromRGBO(31, 64, 140, .08),
+                ),
+              ],
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: () => suggest(item.question),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                  child: Row(
+                    spacing: 10,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          gradient: Tokens.gradient140(item.gradient),
+                        ),
+                        child: Icon(item.icon, size: 16, color: Colors.white),
                       ),
-                      child: Icon(item.icon, size: 16, color: Colors.white),
-                    ),
-                    Expanded(
-                      child: Text(
-                        item.label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: colors.ink,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Text(
+                          item.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.ink,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
