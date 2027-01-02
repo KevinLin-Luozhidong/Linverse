@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoDesktopTextSelectionToolbarButton,
+        CupertinoTextSelectionToolbarButton;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'api/api_client.dart';
 import 'api/http_api_client.dart';
@@ -311,6 +316,7 @@ class _LinverseAppState extends State<LinverseApp> {
   final _authNavKey = GlobalKey<NavigatorState>();
   late String initialRoute;
   bool _recoverAtLogin = false;
+  String _selectedText = '';
 
   @override
   void initState() {
@@ -439,6 +445,63 @@ class _LinverseAppState extends State<LinverseApp> {
       );
   }
 
+  Widget _selectionMenu(BuildContext context, SelectableRegionState region) {
+    final actions = <String, VoidCallback?>{
+      for (final item in region.contextMenuButtonItems)
+        if (item.kind == ContextMenuButtonKind.copy)
+          '复制': item.onPressed
+        else if (item.kind == ContextMenuButtonKind.selectAll)
+          '全选': item.onPressed,
+      '分享': () async {
+        final text = _selectedText;
+        region.hideToolbar();
+        region.clearSelection();
+        if (text.isEmpty) return;
+        try {
+          await widget.platform.shareText(text);
+        } catch (_) {
+          await Clipboard.setData(ClipboardData(text: text));
+        }
+      },
+    };
+    final theme = Theme.of(context);
+    Widget button(int index, MapEntry<String, VoidCallback?> action) {
+      final label = Text(action.key, style: theme.textTheme.bodyMedium);
+      return switch (theme.platform) {
+        TargetPlatform.iOS => CupertinoTextSelectionToolbarButton(
+          onPressed: action.value,
+          child: label,
+        ),
+        TargetPlatform.macOS => CupertinoDesktopTextSelectionToolbarButton(
+          onPressed: action.value,
+          child: label,
+        ),
+        TargetPlatform.android ||
+        TargetPlatform.fuchsia => TextSelectionToolbarTextButton(
+          padding: TextSelectionToolbarTextButton.getPadding(
+            index,
+            actions.length,
+          ),
+          onPressed: action.value,
+          child: label,
+        ),
+        TargetPlatform.windows ||
+        TargetPlatform.linux => DesktopTextSelectionToolbarButton(
+          onPressed: action.value,
+          child: label,
+        ),
+      };
+    }
+
+    return AdaptiveTextSelectionToolbar(
+      anchors: region.contextMenuAnchors,
+      children: [
+        for (final (index, action) in actions.entries.indexed)
+          button(index, action),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -475,15 +538,23 @@ class _LinverseAppState extends State<LinverseApp> {
                     OverlayEntry(builder: (context) => authScreen),
                   ],
                 );
+          final selectable = Overlay.wrap(
+            child: SelectionArea(
+              onSelectionChanged: (selection) =>
+                  _selectedText = selection?.plainText ?? '',
+              contextMenuBuilder: _selectionMenu,
+              child: content,
+            ),
+          );
           // 连续字号 scale（滑杆 0.85–1.3，三档为快捷点）实时生效；
           // 标准 1.0 时不套 MediaQuery，保留系统字号缩放。
           return preferences.fontScale == FontSize.standard.scale
-              ? content
+              ? selectable
               : MediaQuery(
                   data: MediaQuery.of(context).copyWith(
                     textScaler: TextScaler.linear(preferences.fontScale),
                   ),
-                  child: content,
+                  child: selectable,
                 );
         },
         initialRoute: routeTracker.lastRoute ?? initialRoute,

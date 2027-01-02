@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/api/api_client.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/auth/repository.dart' as auth;
@@ -70,6 +71,8 @@ class FakeProfileRepository
   int calls = 0;
   int statsCalls = 0;
   int checkins = 0;
+  final profileErrors = <Object>[];
+  final statsErrors = <Object>[];
 
   /// 打卡接口挂起开关：乐观更新测试用（接口没回来按钮就该变已打卡）。
   Completer<void>? checkinGate;
@@ -83,6 +86,7 @@ class FakeProfileRepository
   @override
   Future<Profile> load() async {
     calls++;
+    if (profileErrors.isNotEmpty) throw profileErrors.removeAt(0);
     if (calls == profileFailOnCall) throw StateError('网络连接失败');
     return Profile(
       nickname: '小林',
@@ -101,6 +105,7 @@ class FakeProfileRepository
   @override
   Future<ProfileStats> loadStats() async {
     statsCalls++;
+    if (statsErrors.isNotEmpty) throw statsErrors.removeAt(0);
     if (statsCalls == failOnCall) throw StateError('internal');
     final now = DateTime.now();
     return ProfileStats(
@@ -131,7 +136,7 @@ class FakeProfileRepository
   Future<void> checkin() async {
     checkins++;
     if (checkinGate != null) await checkinGate!.future;
-    if (failCheckin) throw Exception('打卡失败');
+    if (failCheckin) throw StateError('internal');
   }
 
   // ---- SettingsRepository：内存后端，设置保存/外观字体持久化走真路径 ----
@@ -501,10 +506,80 @@ void main() {
     expect(find.text('连续打卡'), findsOneWidget);
   });
 
+  test('基础 API 异常只输出用户可读消息', () {
+    for (final code in ['timeout', 'network_error', 'invalid_response']) {
+      final error = ApiError(code);
+      expect(error.toString(), error.displayMessage);
+      expect(error.toString(), isNot(contains('Instance of')));
+    }
+  });
+
+  testWidgets('资料与统计瞬时失败分别等 800ms 再读，成功不弹提示', (tester) async {
+    const timeout = ApiError('timeout', message: '请求超时');
+    const network = ApiError('network_error');
+    final repository = FakeProfileRepository()
+      ..profileErrors.add(timeout)
+      ..statsErrors.add(network);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfilePage(repository: repository, desktop: false),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 799));
+    expect((repository.calls, repository.statsCalls), (1, 1));
+    expect(find.text(timeout.displayMessage), findsNothing);
+    expect(find.text(network.displayMessage), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.settle();
+    expect((repository.calls, repository.statsCalls), (2, 2));
+    expect(find.text('连续打卡'), findsOneWidget);
+    expect(find.text('小林'), findsWidgets);
+    expect(find.text(timeout.displayMessage), findsNothing);
+    expect(find.text(network.displayMessage), findsNothing);
+  });
+
+  testWidgets('重试等待期间离开页面不再发起请求', (tester) async {
+    final repository = FakeProfileRepository()
+      ..profileErrors.add(const ApiError('network_error'))
+      ..statsErrors.add(const ApiError('timeout'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfilePage(repository: repository, desktop: false),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+    expect((repository.calls, repository.statsCalls), (1, 1));
+  });
+
+  testWidgets('统计重试仍失败只报人话，不再自动请求', (tester) async {
+    const network = ApiError('network_error');
+    final repository = FakeProfileRepository()
+      ..statsErrors.addAll([network, network]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfilePage(repository: repository, desktop: false),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.settle();
+    expect(find.text(network.displayMessage), findsOneWidget);
+    expect(find.text('加载失败：${network.displayMessage}'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect((repository.calls, repository.statsCalls), (1, 2));
+  });
+
   testWidgets('统计加载失败不伪装空态，重试恢复', (tester) async {
     final repository = FakeProfileRepository(failOnCall: 2); // 助手页先调一次
     await tester.openProfile(repository, width: 390);
-    expect(find.textContaining('加载失败：'), findsOneWidget);
+    expect(find.text('加载失败：加载失败'), findsOneWidget);
+    expect(find.textContaining('internal'), findsNothing);
     expect(find.text('先打卡'), findsOneWidget);
     expect(find.text('连续打卡'), findsNothing);
     await tester.selectLabel('重试');
@@ -517,7 +592,8 @@ void main() {
   testWidgets('个人资料加载失败显示重试，第二次成功恢复内容', (tester) async {
     final repository = FakeProfileRepository(profileFailOnCall: 1);
     await tester.openProfile(repository, width: 390);
-    expect(find.textContaining('加载失败：'), findsOneWidget);
+    expect(find.text('加载失败：加载失败'), findsOneWidget);
+    expect(find.textContaining('Bad state'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     await tester.selectLabel('重试');
     expect(repository.calls, 2);

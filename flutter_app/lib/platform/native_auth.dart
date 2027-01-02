@@ -9,8 +9,17 @@ bool get usesNativeAuth =>
     kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
 abstract interface class NativeAuthForm {
-  factory NativeAuthForm(String identity, ValueChanged<String?> onFocus) =
-      platform.PersistentAuthForm;
+  factory NativeAuthForm(
+    String identity,
+    ValueChanged<String?> onFocus, {
+    String formAutocomplete = 'on',
+    bool blurOnOutsideTap = true,
+  }) => platform.PersistentAuthForm(
+    identity,
+    onFocus,
+    formAutocomplete: formAutocomplete,
+    blurOnOutsideTap: blurOnOutsideTap,
+  );
 
   void sync(
     List<ClipboardAutofillField> fields, {

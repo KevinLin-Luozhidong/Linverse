@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../auth/account_page.dart';
 import '../auth/repository.dart'
     show Account, AuthRepository, UnavailableAuthRepository;
@@ -267,6 +268,7 @@ class _ProfilePageState extends State<ProfilePage>
   Offset? _reportDragStart;
 
   bool _started = false;
+  int _loadRevision = 0;
   bool _signedOut = false;
   Account? _account; // 正常邮箱账号（设置菜单行显示邮箱）
   Profile? _profile;
@@ -492,11 +494,8 @@ class _ProfilePageState extends State<ProfilePage>
     });
   }
 
-  String _errText(Object e, String fallback) {
-    if (e is ProfileUnavailable) return fallback;
-    final text = e.toString().replaceFirst('Exception: ', '');
-    return text.isEmpty ? fallback : text;
-  }
+  String _errText(Object error, String fallback) =>
+      error is ApiError ? error.displayMessage : fallback;
 
   static String _todayKey() {
     final d = DateTime.now();
@@ -509,10 +508,21 @@ class _ProfilePageState extends State<ProfilePage>
   /// [settings] 为假时不重读设置数据（active 刷新只刷资料/统计，
   /// 免得覆盖设置页未保存的外观/AI 字段；设置重读走 _resetSettings）。
   Future<void> _load({bool reload = false, bool settings = true}) async {
+    final revision = ++_loadRevision;
+    bool active() => mounted && revision == _loadRevision;
     final auth = widget.authRepository;
-    final account = auth == null ? null : await auth.currentAccount();
+    Account? account;
+    try {
+      if (auth != null) account = await auth.currentAccount();
+    } catch (error) {
+      if (!active()) return;
+      final message = _errText(error, '加载失败');
+      setState(() => _profileError = message);
+      _toast(message);
+      return;
+    }
+    if (!active()) return;
     if (auth != null && account == null) {
-      if (!mounted) return;
       // 未登录呈现：名字「我」、统计骨架屏、更多区照常
       setState(() {
         _signedOut = true;
@@ -528,7 +538,6 @@ class _ProfilePageState extends State<ProfilePage>
       if (settings) unawaited(_loadSettings());
       return;
     }
-    if (!mounted) return;
     setState(() {
       _signedOut = false;
       _account = account;
@@ -542,10 +551,9 @@ class _ProfilePageState extends State<ProfilePage>
     final source = _statsSource;
     // 资料与统计独立请求（原站 getStats/listProfiles 各自成败互不影响）
     unawaited(
-      widget.repository
-          .load()
+      retryTransientRead(widget.repository.load, canRetry: active)
           .then((profile) {
-            if (!mounted) return;
+            if (!active()) return;
             setState(() {
               _profile = profile;
               _profileError = null;
@@ -556,7 +564,7 @@ class _ProfilePageState extends State<ProfilePage>
             });
           })
           .catchError((Object error) {
-            if (!mounted) return;
+            if (!active()) return;
             final message = _errText(error, '加载失败');
             setState(() => _profileError = message);
             _toast(message);
@@ -573,7 +581,7 @@ class _ProfilePageState extends State<ProfilePage>
       source
           .loadBadges()
           .then((badges) {
-            if (mounted) setState(() => _badges = badges);
+            if (active()) setState(() => _badges = badges);
           })
           .catchError((Object _) {}),
     );
@@ -581,7 +589,7 @@ class _ProfilePageState extends State<ProfilePage>
       source
           .loadAccountState()
           .then((state) {
-            if (!mounted) return;
+            if (!active()) return;
             setState(() {
               _accountState = state;
               if (_profileId == null && state.id != null) {
@@ -592,15 +600,18 @@ class _ProfilePageState extends State<ProfilePage>
           .catchError((Object _) {}),
     );
     try {
-      final stats = await source.loadStats();
-      if (!mounted) return;
+      final stats = await retryTransientRead(
+        source.loadStats,
+        canRetry: active,
+      );
+      if (!active()) return;
       setState(() {
         _stats = stats;
         _statsError = null;
         if (stats.recentCheckins.contains(_todayKey())) _checkinDone = true;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!active()) return;
       final msg = _errText(e, '加载失败');
       _toast(msg);
       setState(() {
@@ -645,8 +656,10 @@ class _ProfilePageState extends State<ProfilePage>
       _toast('打卡成功');
       // 打完立刻重拉统计，连续天数和 7 天圆点当场点亮（原站同款）
       unawaited(
-        source
-            .loadStats()
+        retryTransientRead(
+              source.loadStats,
+              canRetry: () => mounted && source == _statsSource,
+            )
             .then((stats) {
               if (mounted) {
                 setState(() {

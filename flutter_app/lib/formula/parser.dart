@@ -2,13 +2,23 @@ enum PartKind { text, inline, display }
 
 typedef AnswerPart = ({PartKind kind, String content});
 
-final _tokens = RegExp(r'\\[\\$`]|`+|~{3,}|\$');
+final _tokens = RegExp(
+  r'\\[\\$`()\[\]]|\\(?:begin|end)\{[A-Za-z]+\*?\}|`+|~{3,}|\$',
+);
+
+bool hasMathDelimiter(String source) =>
+    source.contains(r'$') ||
+    source.contains(r'\(') ||
+    source.contains(r'\[') ||
+    source.contains(r'\begin{');
 
 List<AnswerPart> parseAnswer(String source) {
   final parts = <AnswerPart>[];
   var plainStart = 0;
   var opening = -1;
-  var delimiterWidth = 0;
+  var opener = '';
+  var closer = '';
+  var nested = 0;
   var code = '';
   void appendText(int end) {
     if (end > plainStart) {
@@ -32,27 +42,52 @@ List<AnswerPart> parseAnswer(String source) {
       opening = -1;
       continue;
     }
-    if (token != r'$' || match.start < plainStart) {
-      continue;
-    }
+    if (match.start < plainStart) continue;
     if (opening == -1) {
+      opener = token == r'$' && source.startsWith(r'$$', match.start)
+          ? r'$$'
+          : token;
+      closer = switch (opener) {
+        r'$' || r'$$' => opener,
+        r'\(' => r'\)',
+        r'\[' => r'\]',
+        _ when opener.startsWith(r'\begin{') => opener.replaceFirst(
+          r'\begin',
+          r'\end',
+        ),
+        _ => '',
+      };
+      if (closer.isEmpty) continue;
       opening = match.start;
-      delimiterWidth = source.startsWith(r'$$', opening) ? 2 : 1;
+      nested = 0;
       continue;
     }
-    if (delimiterWidth == 2 &&
-        (match.start == opening + 1 ||
-            !source.startsWith(r'$$', match.start))) {
+    final environment = opener.startsWith(r'\begin{');
+    if (environment && token == opener) {
+      nested++;
       continue;
     }
-    final latex = source.substring(opening + delimiterWidth, match.start);
+    if (match.start < opening + opener.length ||
+        !source.startsWith(closer, match.start)) {
+      continue;
+    }
+    if (nested > 0) {
+      nested--;
+      continue;
+    }
+    final end = match.start + closer.length;
+    final latex = environment
+        ? source.substring(opening, end)
+        : source.substring(opening + opener.length, match.start);
     if (latex.trim().isNotEmpty) {
       appendText(opening);
       parts.add((
-        kind: delimiterWidth == 2 ? PartKind.display : PartKind.inline,
+        kind: opener == r'$' || opener == r'\('
+            ? PartKind.inline
+            : PartKind.display,
         content: latex,
       ));
-      plainStart = match.start + delimiterWidth;
+      plainStart = end;
     }
     opening = -1;
   }

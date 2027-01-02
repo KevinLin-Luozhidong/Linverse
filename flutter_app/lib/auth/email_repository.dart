@@ -57,12 +57,16 @@ class EmailAuthRepository implements AuthRepository {
       }
     }
     try {
-      final data = await client.request(
-        path,
-        method: method,
-        body: body,
-        headers: headers,
-      );
+      Future<Object?> request() =>
+          client.request(path, method: method, body: body, headers: headers);
+      final data = path == '/email-auth/me' && method == 'GET'
+          ? await retryTransientRead(
+              request,
+              canRetry: () async =>
+                  (await sessionStore.read())?.token ==
+                  headers['x-session-token'],
+            )
+          : await request();
       if (authed && data is Map && data['requiresLogin'] == true &&
           path != '/email-auth/logout' &&
           (await sessionStore.read())?.token == headers['x-session-token']) {

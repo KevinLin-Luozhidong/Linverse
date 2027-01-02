@@ -47,10 +47,14 @@
       font-family: linverse-auth-native;
       src: url('assets/assets/fonts/NotoSansSC-UI-Regular.woff2') format('woff2');
     }
-    form[id^="linverse-auth-"] input::placeholder {
+    form[id^="linverse-auth-"] input::placeholder,
+    form[id^="linverse-auth-"] textarea::placeholder {
       color: var(--auth-placeholder);
       opacity: 1;
       -webkit-text-fill-color: var(--auth-placeholder);
+    }
+    form[id^="linverse-auth-"] input[type="search"]::-webkit-search-cancel-button {
+      display: none;
     }
   </style>
   <script src="formula.js"></script>

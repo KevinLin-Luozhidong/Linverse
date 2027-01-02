@@ -15,6 +15,59 @@ void main() {
     ]);
   });
 
+  test('反斜杠行内、块级与美元定界符混排，保留公式内容和空格', () {
+    const source = r'角 \(\alpha\) 与 $x$：\[ \cos(\alpha-\beta) \]$$y$$';
+    expect(parseAnswer(source), [
+      (kind: PartKind.text, content: '角 '),
+      (kind: PartKind.inline, content: r'\alpha'),
+      (kind: PartKind.text, content: ' 与 '),
+      (kind: PartKind.inline, content: 'x'),
+      (kind: PartKind.text, content: '：'),
+      (kind: PartKind.display, content: r' \cos(\alpha-\beta) '),
+      (kind: PartKind.display, content: 'y'),
+    ]);
+    expect(hasMathDelimiter(r'\(x\)'), isTrue);
+    expect(hasMathDelimiter(r'\[y\]'), isTrue);
+    expect(hasMathDelimiter('无公式'), isFalse);
+  });
+
+  test('独立多行环境保留 begin/end，嵌套与星号环境配对', () {
+    for (final env in ['aligned', 'cases', 'matrix', 'align*']) {
+      final source = '\\begin{$env}\nx & = 1\\\\\ny & = 2\n\\end{$env}';
+      expect(hasMathDelimiter(source), isTrue);
+      expect(parseAnswer(source).single, (
+        kind: PartKind.display,
+        content: source,
+      ));
+    }
+    const nested = r'\begin{matrix}a&\begin{matrix}b\end{matrix}\end{matrix}';
+    expect(parseAnswer(nested).single, (
+      kind: PartKind.display,
+      content: nested,
+    ));
+  });
+
+  test('反斜杠定界符半截、环境错配、转义和代码都不解析', () {
+    for (final source in [
+      r'\(x',
+      r'\[x\)',
+      r'\begin{aligned}x\end{cases}',
+      r'\\(x\\) 和 \$5',
+      r'''`\(x\)`
+```tex
+\[a\] \begin{matrix}b\end{matrix}
+```
+~~~
+\(y\)
+~~~''',
+    ]) {
+      expect(parseAnswer(source).single, (
+        kind: PartKind.text,
+        content: source,
+      ));
+    }
+  });
+
   test('流式半截原样保留，闭合再展示', () {
     expect(parseAnswer(r'$x$$y$$$z$$'), [
       (kind: PartKind.inline, content: 'x'),

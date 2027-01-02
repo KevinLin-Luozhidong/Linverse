@@ -62,10 +62,13 @@ class HttpPdfSource implements PdfSource, PdfUriSource {
   Uri get uri => client.resolveUri(_path);
 
   @override
-  Future<PdfOpenSource> openUri() async => PdfOpenSource.uri(
-    uri,
-    headers: await client.headersForRequest(accept: 'application/pdf'),
-  );
+  Future<PdfOpenSource> openUri() async {
+    final target = uri;
+    return PdfOpenSource.uri(
+      target.hasScheme ? target : Uri.base.resolveUri(target),
+      headers: await client.headersForRequest(accept: 'application/pdf'),
+    );
+  }
 
   @override
   // 带 Range 查阅：后端只对 download=1/无 Range 整本计数，

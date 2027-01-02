@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linverse_app/app.dart';
 import 'package:linverse_app/assistant/answer_card.dart';
@@ -357,6 +358,78 @@ void main() {
     await tester.label('分享');
     expect(find.text('分享失败'), findsOneWidget);
   });
+  for (final shareAvailable in [true, false]) {
+    testWidgets('正文长按复制、分享${shareAvailable ? '选区' : '失败退回复制'}，不拦截卡片和输入', (
+      tester,
+    ) async {
+      final platform = FakePlatform();
+      final writes = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          writes.add(call.arguments['text']);
+        }
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.start(
+        repository: fake,
+        platform: shareAvailable ? platform : const PlaceholderAdapter(),
+      );
+      await tester.label('集合的定义是什么');
+      expect(fake.requests.single.question, '集合的定义是什么');
+      const answer = 'alpha beta';
+      fake.streams.single.add(
+        const AssistantDone(
+          conversationId: 'one',
+          messageId: 'answer',
+          text: answer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toolbar = find.byType(AdaptiveTextSelectionToolbar);
+      Finder action(String title) =>
+          find.descendant(of: toolbar, matching: find.text(title));
+      Future<void> selectWord() async {
+        await tester.longPressAt(
+          tester.getTopLeft(find.text(answer)) + const Offset(22, 14),
+        );
+        await tester.pumpAndSettle();
+        expect(action('复制'), findsOneWidget);
+        expect(action('全选'), findsOneWidget);
+        expect(action('分享'), findsOneWidget);
+        expect(
+          tester.widget<Text>(action('分享')).style?.fontFamily,
+          'NotoSansSC',
+        );
+      }
+
+      await selectWord();
+      await tester.tap(action('复制'));
+      await tester.pumpAndSettle();
+      expect(writes, ['alpha']);
+      expect(toolbar, findsNothing);
+      await selectWord();
+      await tester.tap(action('分享'));
+      await tester.pumpAndSettle();
+      expect(toolbar, findsNothing);
+      expect(platform.shared, shareAvailable ? 'alpha' : null);
+      expect(writes, ['alpha', if (!shareAvailable) 'alpha']);
+      await tester.enterText(find.byType(TextField), '新问题');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '新问题',
+      );
+      if (shareAvailable) {
+        await tester.label('复制');
+        expect(platform.copied, answer);
+      }
+    });
+  }
+
   testWidgets('操作经平台与仓库，失败不假报，科目选择与收藏 toggle', (tester) async {
     final platform = FakePlatform();
     await tester.start(repository: fake, platform: platform);

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../assistant/assistant_page.dart';
 import '../assistant/models.dart';
 import '../assistant/repository.dart';
@@ -131,11 +132,8 @@ mixin _CheckinMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
-  String _checkinErr(Object e) {
-    if (e is ProfileUnavailable) return '打卡失败';
-    final text = e.toString().replaceFirst('Exception: ', '');
-    return text.isEmpty ? '打卡失败' : text;
-  }
+  String _checkinErr(Object error) =>
+      error is ApiError ? error.displayMessage : '打卡失败';
 
   void disposeCheckin() => _toastTimer?.cancel();
 

@@ -188,6 +188,17 @@ void main() {
     expect(jsonDecode(fake.calls.last.body!)['known'], isFalse);
   });
 
+  test('知识库：同源 PDF 在交给 blob worker 前解析为绝对 URI', () async {
+    const book = '人教版高中语文必修上册';
+    final source = HttpPdfSource(HttpApiClient(transport: fake), book);
+    expect(source.uri.hasScheme, isFalse);
+    final opened = await source.openUri();
+    expect(opened.uri!.isAbsolute, isTrue);
+    expect(opened.uri, Uri.base.resolveUri(source.uri));
+    expect(opened.uri!.queryParameters['book'], book);
+    expect(fake.calls, isEmpty);
+  });
+
   test('知识库：PDF 打开使用同源 Range 数据源而不是整本 load', () async {
     final repo = HttpKbRepository(client);
     fake.reply({
@@ -203,6 +214,8 @@ void main() {
     expect(books.last.pages, 0);
     final source = books.first.source as HttpPdfSource;
     final opened = await source.openUri();
+    expect(opened.uri, source.uri);
+    expect(opened.uri!.isAbsolute, isTrue);
     expect(opened.uri.toString(), contains('/api/kb/pdf?book='));
     expect(opened.preferRangeAccess, isTrue);
     expect(opened.headers?['x-profile-id'], '7');

@@ -4,7 +4,12 @@ import 'clipboard_overlay.dart';
 import 'native_auth.dart';
 
 class PersistentAuthForm implements NativeAuthForm {
-  PersistentAuthForm(String identity, ValueChanged<String?> onFocus);
+  PersistentAuthForm(
+    String identity,
+    ValueChanged<String?> onFocus, {
+    String formAutocomplete = 'on',
+    bool blurOnOutsideTap = true,
+  });
 
   @override
   void sync(

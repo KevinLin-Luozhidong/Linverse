@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../formula/formula.dart';
 import '../pdf/pdf_page.dart';
 import '../platform/platform_adapter.dart';
-import '../theme/glass.dart';
 import '../theme/press_scale.dart';
 import '../theme/tokens.dart';
 import 'controller.dart';
@@ -195,6 +194,10 @@ class _AnswerCardState extends State<AnswerCard> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final palette = Tokens.palette(context);
+    final answerStyle = theme.textTheme.bodyLarge?.copyWith(
+      color: palette.ink,
+      height: 1.75,
+    );
     final turn = widget.turn;
     final message = turn.message;
     final streaming = turn.state == ReplyState.streaming;
@@ -268,136 +271,121 @@ class _AnswerCardState extends State<AnswerCard> {
         ),
         // 原站 .m-card 是错题卡；回答随聊天长列表滚动，不逐条模糊。
         if (message?.userOnly != true)
-        GlassSurface(
-          tier: GlassTier.g2Pseudo,
-          margin: EdgeInsets.zero,
-          borderRadius: BorderRadius.circular(Tokens.radius),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                for (final part in splitPhysicsDiagrams(
-                  renderedBody,
-                  streaming: streaming || typing,
-                ))
-                  if (part.diagram case final diagram?)
-                    PhysicsDiagram(diagram)
-                  else
-                    AnswerBody(
-                      part.text,
-                      style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
-                    ),
-                if (streaming || typing)
-                  const Align(alignment: Alignment.centerLeft, child: _Caret()),
-                if (know.isNotEmpty) _KnowRow(know),
-                if (thinkText.isNotEmpty)
-                  _ThinkRow(thinkText, spinning: streaming),
-                if (message != null && !typing) ...[
-                  // 参考课本：一个块多行（原站 .ans-refs），不逐条单独盒。
-                  if (message.citations.isNotEmpty)
-                    _FadeUp(
-                      child: _RefsBlock(
-                        title: '参考课本',
-                        icon: Icons.menu_book_outlined,
-                        children: [
-                          for (final citation in message.citations)
-                            _RefRow(
-                              book: citation.book,
-                              loc: citation.loc,
-                              noPdf: citation.pdf == null,
-                              onTap: () => _openCitation(citation),
-                            ),
-                        ],
-                      ),
-                    ),
-                  // 未核验候选：原站门控——无已核验引用且
-                  // citationStatus=unverified 才折叠展示（Assistant.tsx:377）。
-                  if (message.citations.isEmpty &&
-                      message.citationStatus == 'unverified' &&
-                      message.candidates.isNotEmpty)
-                    _FadeUp(
-                      child: _RefsBlock(
-                        title: '检索候选材料（未确认引用）',
-                        icon: Icons.menu_book_outlined,
-                        titleExpanded: _candidatesOpen,
-                        onTitleTap: () =>
-                            setState(() => _candidatesOpen = !_candidatesOpen),
-                        children: [
-                          if (_candidatesOpen)
-                            for (final candidate in message.candidates)
-                              _RefRow(
-                                book: candidate.book,
-                                loc: candidate.loc,
-                                noPdf: candidate.pdf == null,
-                                onTap: () => _openCitation(candidate),
-                              ),
-                        ],
-                      ),
-                    ),
-                  if (_detail case final detail?)
-                    _FadeUp(
-                      child: _RefDetailBlock(
-                        detail: detail,
-                        onClose: () => setState(() => _detail = null),
-                      ),
-                    ),
-                  // 信息来源：和参考课本同一个块样式，行显示 URL 可点新标签。
-                  if (webSources.isNotEmpty)
-                    _FadeUp(
-                      child: _RefsBlock(
-                        title: '信息来源',
-                        icon: Icons.search,
-                        children: [
-                          for (final source in webSources)
-                            _RefRow(
-                              url: source.url.isNotEmpty
-                                  ? source.url
-                                  : source.title,
-                              onTap: () => _openSource(source),
-                            ),
-                        ],
-                      ),
-                    ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              for (final part in splitPhysicsDiagrams(
+                renderedBody,
+                streaming: streaming || typing,
+              ))
+                if (part.diagram case final diagram?)
+                  PhysicsDiagram(diagram)
+                else
+                  AnswerBody(part.text, style: answerStyle),
+              if (streaming || typing)
+                const Align(alignment: Alignment.centerLeft, child: _Caret()),
+              if (know.isNotEmpty) _KnowRow(know),
+              if (thinkText.isNotEmpty)
+                _ThinkRow(thinkText, spinning: streaming),
+              if (message != null && !typing) ...[
+                // 参考课本：一个块多行（原站 .ans-refs），不逐条单独盒。
+                if (message.citations.isNotEmpty)
                   _FadeUp(
-                    child: _Actions(
-                      chat: widget.chat,
-                      message: message,
-                      platform: widget.platform,
-                      onToast: _toast,
+                    child: _RefsBlock(
+                      title: '参考课本',
+                      icon: Icons.menu_book_outlined,
+                      children: [
+                        for (final citation in message.citations)
+                          _RefRow(
+                            book: citation.book,
+                            loc: citation.loc,
+                            noPdf: citation.pdf == null,
+                            onTap: () => _openCitation(citation),
+                          ),
+                      ],
                     ),
                   ),
-                ] else if (typing) ...[
-                  // 直接回答只在打字机中出现（原站 TypeMsg showSkip）；
-                  // 点击跳过打字机显全文，引用/操作栏随之出现。
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _CapButton(
-                      label: '直接回答',
-                      onTap: () => widget.chat.skipTyping(turn),
+                // 未核验候选：原站门控——无已核验引用且
+                // citationStatus=unverified 才折叠展示（Assistant.tsx:377）。
+                if (message.citations.isEmpty &&
+                    message.citationStatus == 'unverified' &&
+                    message.candidates.isNotEmpty)
+                  _FadeUp(
+                    child: _RefsBlock(
+                      title: '检索候选材料（未确认引用）',
+                      icon: Icons.menu_book_outlined,
+                      titleExpanded: _candidatesOpen,
+                      onTitleTap: () =>
+                          setState(() => _candidatesOpen = !_candidatesOpen),
+                      children: [
+                        if (_candidatesOpen)
+                          for (final candidate in message.candidates)
+                            _RefRow(
+                              book: candidate.book,
+                              loc: candidate.loc,
+                              noPdf: candidate.pdf == null,
+                              onTap: () => _openCitation(candidate),
+                            ),
+                      ],
                     ),
                   ),
-                ] else if (streaming) ...[
-                  // 流式状态在上方 .ans-think 行（streamStatus）；
-                  // 图片未传完时原站还没占回答位，这里保留上传提示。
-                  // 流式中原站 showSkip=false，无直接回答按钮。
-                  if (turn.awaitingImage)
-                    Text('图片上传中…', style: TextStyle(color: palette.ink3)),
-                ] else if (turn.error != null ||
-                    turn.state == ReplyState.stopped)
-                  // 错误态按原站：报错作为回答正文常驻显示，无重试行。
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      turn.error ?? '已停止接收回答。',
-                      style: TextStyle(color: palette.ink, height: 1.6),
+                if (_detail case final detail?)
+                  _FadeUp(
+                    child: _RefDetailBlock(
+                      detail: detail,
+                      onClose: () => setState(() => _detail = null),
                     ),
                   ),
-              ],
-            ),
+                // 信息来源：和参考课本同一个块样式，行显示 URL 可点新标签。
+                if (webSources.isNotEmpty)
+                  _FadeUp(
+                    child: _RefsBlock(
+                      title: '信息来源',
+                      icon: Icons.search,
+                      children: [
+                        for (final source in webSources)
+                          _RefRow(
+                            url: source.url.isNotEmpty
+                                ? source.url
+                                : source.title,
+                            onTap: () => _openSource(source),
+                          ),
+                      ],
+                    ),
+                  ),
+                _FadeUp(
+                  child: _Actions(
+                    chat: widget.chat,
+                    message: message,
+                    platform: widget.platform,
+                    onToast: _toast,
+                  ),
+                ),
+              ] else if (typing) ...[
+                // 直接回答只在打字机中出现（原站 TypeMsg showSkip）；
+                // 点击跳过打字机显全文，引用/操作栏随之出现。
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _CapButton(
+                    label: '直接回答',
+                    onTap: () => widget.chat.skipTyping(turn),
+                  ),
+                ),
+              ] else if (streaming) ...[
+                // 流式状态在上方 .ans-think 行（streamStatus）；
+                // 图片未传完时原站还没占回答位，这里保留上传提示。
+                // 流式中原站 showSkip=false，无直接回答按钮。
+                if (turn.awaitingImage)
+                  Text('图片上传中…', style: TextStyle(color: palette.ink3)),
+              ] else if (turn.error != null || turn.state == ReplyState.stopped)
+                // 错误态按原站：报错作为回答正文常驻显示，无重试行。
+                Semantics(
+                  liveRegion: true,
+                  child: Text(turn.error ?? '已停止接收回答。', style: answerStyle),
+                ),
+            ],
           ),
-        ),
       ],
     );
   }

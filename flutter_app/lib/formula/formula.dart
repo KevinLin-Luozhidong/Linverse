@@ -27,7 +27,7 @@ class AnswerBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb || !source.contains(r'$')) {
+    if (!kIsWeb || !hasMathDelimiter(source)) {
       return Text(source, style: style);
     }
     final blocks = <Widget>[];

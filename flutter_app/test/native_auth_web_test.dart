@@ -11,9 +11,11 @@ import 'package:linverse_app/platform/clipboard_overlay.dart';
 import 'package:web/web.dart' as web;
 
 import 'persistent_auth_web_cases.dart';
+import 'generic_native_auth_web_cases.dart';
 
 void main() {
   persistentAuthCases();
+  genericNativeAuthCases();
   group('legacy caret overlay', legacyOverlayCases);
 }
 

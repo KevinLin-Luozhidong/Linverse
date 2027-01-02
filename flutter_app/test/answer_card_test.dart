@@ -6,8 +6,11 @@ import 'package:linverse_app/assistant/answer_card.dart';
 import 'package:linverse_app/assistant/controller.dart';
 import 'package:linverse_app/assistant/models.dart';
 import 'package:linverse_app/assistant/repository.dart';
+import 'package:linverse_app/formula/formula.dart';
 import 'package:linverse_app/pdf/pdf_source.dart';
 import 'package:linverse_app/platform/platform_adapter.dart';
+import 'package:linverse_app/theme/glass.dart';
+import 'package:linverse_app/theme/tokens.dart';
 
 // 回答卡 P0 对照原站 Assistant.tsx AnswerCard：文案/顺序/展开/ toast 逐项核。
 class _Repo extends UnavailableAssistantRepository {
@@ -175,6 +178,26 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('回答正文通栏无玻璃气泡，使用原站字号、行高与墨色，提问保留气泡', (tester) async {
+    await pumpCard(tester);
+    await complete(tester);
+    final body = find.byType(AnswerBody);
+    final style = tester.widget<AnswerBody>(body).style!;
+    expect(style.height, 1.75);
+    expect(style.fontSize, 16);
+    expect(style.color, Tokens.light.ink);
+    expect(tester.getTopLeft(body).dx, 18);
+    expect(tester.getSize(body).width, 390 - 36);
+    expect(
+      find.ancestor(of: body, matching: find.byType(GlassSurface)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: find.text('原题'), matching: find.byType(DecoratedBox)),
+      findsWidgets,
+    );
+  });
 
   testWidgets('参考课本一个块多行、无模型名/已核验，无PDF详情就地展开', (tester) async {
     await pumpCard(tester);

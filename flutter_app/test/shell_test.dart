@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linverse_app/api/api_client.dart';
 import 'package:linverse_app/assistant/assistant_page.dart';
 import 'package:linverse_app/assistant/library_pane.dart';
 import 'package:linverse_app/profile/profile_page.dart';
@@ -19,7 +20,7 @@ class FakeProfileRepository
 
   int streak;
   bool checked;
-  bool failCheckin = false;
+  Object? checkinError;
   int checkinCalls = 0;
 
   static String todayKey() {
@@ -58,7 +59,7 @@ class FakeProfileRepository
   @override
   Future<void> checkin() async {
     checkinCalls++;
-    if (failCheckin) throw Exception('打卡失败');
+    if (checkinError case final error?) throw error;
     checked = true;
     streak++;
   }
@@ -139,13 +140,20 @@ void main() {
   });
 
   testWidgets('桌面打卡：失败回滚 + toast', (tester) async {
-    final fake = FakeProfileRepository(streak: 5)..failCheckin = true;
+    final fake = FakeProfileRepository(streak: 5)
+      ..checkinError = StateError('internal');
     await tester.pumpShell(const Size(1280, 800), profileRepository: fake);
     await tester.tap(key('sidebar-checkin'));
     await tester.settle();
     expect(find.text('连续打卡 5 天'), findsOneWidget);
     expect(find.text('今日未打卡，点一下打卡'), findsOneWidget);
     expect(find.text('打卡失败'), findsOneWidget);
+    expect(find.textContaining('internal'), findsNothing);
+    fake.checkinError = const ApiError('timeout', message: '请求超时');
+    await tester.tap(key('sidebar-checkin'));
+    await tester.settle();
+    expect(find.text('请求超时'), findsOneWidget);
+    expect(fake.checkinCalls, 2);
   });
 
   testWidgets('桌面打卡：无统计仓库禁用 opacity .6', (tester) async {
